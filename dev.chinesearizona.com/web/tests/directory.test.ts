@@ -383,6 +383,20 @@ describe('directory trust gates', () => {
     ]);
   });
 
+  it('shows an owner-claimed listing with a city even before it has contact details (#565)', () => {
+    const noContact = { phone: undefined, website: undefined, email: undefined, address: undefined, serviceAreaText: undefined };
+
+    expect(isPublicDirectoryBusiness(businessFixture({ ...noContact, verificationState: 'claimed', city: 'Phoenix' }))).toBe(true);
+    // A claim approved on an editor import keeps 'editor_verified' and adds the owner.
+    expect(
+      isPublicDirectoryBusiness(
+        businessFixture({ ...noContact, verificationState: 'editor_verified', ownerProfileSlug: 'owner-1', city: 'Phoenix' })
+      )
+    ).toBe(true);
+    // Without an owner, a city alone is still not enough to place the listing.
+    expect(isPublicDirectoryBusiness(businessFixture({ ...noContact, verificationState: 'editor_verified', city: 'Phoenix' }))).toBe(false);
+  });
+
   it('never orders listings by rating or review count, in the query or in code (#478)', () => {
     const query = new FakeDirectoryQuery();
     applyDirectoryQuerySort(query, 'featured');

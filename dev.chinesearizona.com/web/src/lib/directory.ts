@@ -816,7 +816,7 @@ export function hasPublicLocation(business: Business): boolean {
   return Boolean(
     business.address ||
       business.serviceAreaText ||
-      (business.verificationState === 'claimed' && business.city.trim())
+      (hasOwnerClaim(business) && business.city.trim())
   );
 }
 
@@ -837,7 +837,9 @@ export function isPublicDirectoryBusiness(business: Business): boolean {
     return true;
   }
 
-  return business.verificationState === 'editor_verified';
+  // An owner-claimed listing is public even before the owner adds contact
+  // details; it used to be hidden while unclaimed imports stayed visible (#565).
+  return business.verificationState === 'editor_verified' || hasOwnerClaim(business);
 }
 
 export function hasGeneratedDirectoryCopy(business: Business): boolean {
