@@ -19,6 +19,7 @@ Status:
 | Batch 3b: 4 Taiwanese food listings near TSMC (`listing-expansion-2026-11-batch3b*.sql`, issue #523) | Applied 2026-11-28 | **Applied 2026-11-28** (CEO approval, with corrections 3b): 294 → 299 rows, indexable 88 → 93, 5/5 rows match the files by md5 |
 | Corrections 3b: Greater Phoenix Chinese Christian School (`listing-expansion-2026-11-batch3b-corrections*.sql`) | Applied 2026-11-28 | **Applied 2026-11-28** (CEO approval, counted with batch 3b above) |
 | Batch 4: 7 businesses advertising in Chinese in Next Weekly (`listing-expansion-2026-11-batch4*.sql`, issue #487) | Applied 2026-11-28 | Not applied; waiting for CEO approval |
+| Batch 5a: 8 realtors and a brokerage (`listing-expansion-2026-11-batch5a*.sql`, issue #534) | Applied 2026-11-29 | Not applied; waiting for CEO approval |
 
 Production after all of the above (2026-11-28): 294 rows, 232 `live`, 234 public (`live` or `stale`), 48 `suppressed` (none claimed, sponsored or featured), 88 indexable. Suppressed pages return 404 with `noindex` and are not in the sitemap.
 
@@ -410,6 +411,30 @@ Not added from the same list:
 | Yuxuan "Korō" Xia (eXp Realty) | Not a Next Weekly advertiser. The only source is a personal GitHub-hosted page with an out-of-state phone; the eXp Realty profile is behind a bot check |
 
 To apply to production after approval: pre-check none of the 7 slugs exist; run `listing-expansion-2026-11-batch4.sql`; post-check 7 rows and indexable +7. Rollback: `listing-expansion-2026-11-batch4-rollback.sql`.
+
+## Batch 5a: Chinese-speaking realtors (issue #534, round 5)
+
+Round 5 targets the categories most likely to pay: realtors first. Same evidence rules as before; nothing loosened.
+
+| Slug | City | Languages | Language evidence (what the page shows) | Address and second source |
+|---|---|---|---|---|
+| `dr-win-realty-phoenix` | Phoenix | English, Chinese, Cantonese | Brokerage's own site (https://www.drwinrealty.com/, English, 简体, 繁體) and team page (https://www.drwinrealty.com/team/) listing each agent's "Languages Spoken" | Head office 2345 E Thomas Rd, Suite 400 on the brokerage's contact page; same address in a Next Weekly report on the firm's opening (Sept 2025) |
+| `ping-wei-dr-win-realty-phoenix` | Phoenix | English, Mandarin, Cantonese | Team page: "Fluent in Mandarin, English, and conversational Cantonese" | Brokerage office (as above) |
+| `zongfu-li-dr-win-realty-phoenix` | Phoenix | English, Chinese | Team page: "Languages Spoken English, Chinese" | Brokerage office |
+| `chengying-mahathongdy-dr-win-realty-phoenix` | Phoenix | English, Chinese, Cantonese | Team page: "English, Chinese, Cantonese" | Brokerage office |
+| `coco-xu-dr-win-realty-phoenix` | Phoenix | English, Chinese | Team page: "English, Chinese" | Brokerage office |
+| `ming-trang-dr-win-realty-phoenix` | Phoenix | English, Chinese, Cantonese | Team page: "Chinese, Hokkien, Cantonese, Vietnamese, English" (Hokkien and Vietnamese named in the copy; Hokkien is not mapped to `Taiwanese`) | Brokerage office |
+| `yan-gonzales-dr-win-realty-phoenix` | Phoenix | English, Chinese | Team page: "English, Chinese" | Brokerage office |
+| `swee-ng-realtor-gilbert` | Gilbert | English, Mandarin, Cantonese | Agent's own site (https://www.sweephoenixazhomes.com/phoenix-az-chinese-realtor/): "speaks fluent English, Mandarin and Cantonese" | **City only:** the site gives 2680 S Val Vista Dr #101, Gilbert, but no second source confirmed it |
+
+Notes:
+- The founders' Chinese names (趙鵬輝, 魏萍, 李宗福) come from the brokerage's Traditional Chinese page. The name 永利博士地產 used in Next Weekly headlines is kept only as a search alias, because the firm's own site does not use it.
+- Three Dr. Win agents are not listed: Autumn Ling and Jiaomei Liu (Tucson 520 numbers) and Luoli Tan (Oregon 971 number); their base may not be the Phoenix office.
+- `charlotte-chang-peoria` (West USA Realty, English and Mandarin) is already live from the 2026-11-26 enrichment, so it is not duplicated here.
+- Checked on dev: all 8 English and `/zh/` pages return 200 with no `noindex`; dev rows match the SQL by md5; duplicate check against production (slug, name, phone, address, website): none. Website scan: both sites load the same for a browser and the Googlebot user agent; no spam or parking.
+- Considered and left out: Gary Chen (language only on an aggregator), Joyce Huang (eXp page behind a bot check), Xiaoming Huang (Zillow only), Helen Zhang (Chinese business directory listing only), Lana Larkin (Tucson office).
+
+To apply to production after approval: pre-check none of the 8 slugs exist; run `listing-expansion-2026-11-batch5a.sql`; post-check 8 rows and indexable +8. Rollback: `listing-expansion-2026-11-batch5a-rollback.sql`.
 
 ## Follow-ups
 
