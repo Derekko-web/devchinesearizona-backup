@@ -11,11 +11,19 @@ import type { BusinessClaim } from '@/lib/types';
 export type ClaimNotificationResult = 'sent' | 'email_not_configured' | 'no_recipient' | 'failed';
 
 export function buildClaimNotificationEmail(
-  claim: Pick<BusinessClaim, 'businessName' | 'businessSlug' | 'claimantName' | 'email' | 'category' | 'city' | 'details'>
+  claim: Pick<BusinessClaim, 'businessName' | 'businessSlug' | 'claimantName' | 'email' | 'category' | 'city' | 'details'>,
+  options: { autoApproved?: boolean } = {}
 ): { subject: string; text: string } {
   const siteUrl = defaultSiteProfile.url.replace(/\/+$/, '');
   const isClaim = Boolean(claim.businessSlug);
   const lines = [
+    ...(options.autoApproved
+      ? [
+          'Approved automatically: the owner signed in with Google using the listing email on record. Undo it from /admin if it looks wrong.',
+          '已自動核准：主理人以 Google 登入，Email 與商家公開的 Email 相同。如有疑慮，可在管理頁撤銷。',
+          '',
+        ]
+      : []),
     isClaim
       ? `${claim.claimantName} asked to claim ${claim.businessName} on ChineseArizona.`
       : `${claim.claimantName} asked to add a new business, ${claim.businessName}, to ChineseArizona.`,
@@ -32,13 +40,14 @@ export function buildClaimNotificationEmail(
   ];
 
   return {
-    subject: `${isClaim ? 'New claim' : 'New listing request'}: ${claim.businessName} / ${isClaim ? '新認領' : '新增商家'}`,
+    subject: `${options.autoApproved ? 'Auto-approved claim' : isClaim ? 'New claim' : 'New listing request'}: ${claim.businessName} / ${options.autoApproved ? '已自動核准' : isClaim ? '新認領' : '新增商家'}`,
     text: lines.join('\n'),
   };
 }
 
 export async function notifyAdminOfBusinessClaim(
-  claim: Pick<BusinessClaim, 'businessName' | 'businessSlug' | 'claimantName' | 'email' | 'category' | 'city' | 'details'>
+  claim: Pick<BusinessClaim, 'businessName' | 'businessSlug' | 'claimantName' | 'email' | 'category' | 'city' | 'details'>,
+  options: { autoApproved?: boolean } = {}
 ): Promise<ClaimNotificationResult> {
   if (!isEmailConfigured()) {
     return 'email_not_configured';
@@ -50,7 +59,7 @@ export async function notifyAdminOfBusinessClaim(
   }
 
   try {
-    const email = buildClaimNotificationEmail(claim);
+    const email = buildClaimNotificationEmail(claim, options);
     await sendEmail({ to, subject: email.subject, text: email.text, replyTo: claim.email });
     return 'sent';
   } catch (error) {

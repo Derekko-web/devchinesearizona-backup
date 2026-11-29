@@ -59,7 +59,9 @@ type BusinessOwnerRow = {
 
 type ClaimApprovalInput = {
   claimId: string;
-  actorRole: ProfileRole;
+  // 'auto' is the instant-approval rule (#537). Only server code can pass it:
+  // the admin route passes the signed-in profile's role, which is never 'auto'.
+  actorRole: ProfileRole | 'auto';
   categorySlug?: string;
   city?: string;
   heroImage?: string;
@@ -403,7 +405,7 @@ async function approveBusinessClaimWrite(input: ClaimApprovalInput): Promise<Cla
     throw new Error('Business claim approval requires Supabase configuration.');
   }
 
-  if (!['moderator', 'admin'].includes(input.actorRole)) {
+  if (!['moderator', 'admin', 'auto'].includes(input.actorRole)) {
     throw new Error('Only moderators and admins can approve business claims.');
   }
 
@@ -695,6 +697,72 @@ export async function getModerationReportsSnapshot(): Promise<ModerationReport[]
   }
 
   return getModerationReports();
+}
+
+// Notes why a claim was decided, e.g. the instant-approval rule (#537). Best
+// effort: the claim is already approved, so a missing column (migration not
+// applied yet) only loses the note.
+export async function recordClaimReviewNote(claimId: string, note: string): Promise<void> {
+  const client = getSupabaseServiceClient();
+  if (!client) {
+    return;
+  }
+
+  const { error } = await client
+    .from('business_claims')
+    .update({ review_note: note.slice(0, 300), reviewed_at: new Date().toISOString() })
+    .eq('id', claimId);
+  if (error) {
+    console.error('[claims] Unable to save the review note:', error.message);
+  }
+}
+
+export type AutoApprovedClaim = {
+  id: string;
+  businessSlug?: string;
+  businessName: string;
+  claimantName: string;
+  email: string;
+  reviewNote: string;
+  reviewedAt?: string;
+};
+
+// Claims the instant-approval rule approved, newest first, for /admin.
+export async function getAutoApprovedClaims(limit = 20): Promise<AutoApprovedClaim[]> {
+  const client = getSupabaseServiceClient();
+  if (!client) {
+    return [];
+  }
+
+  const { data, error } = await client
+    .from('business_claims')
+    .select('id, business_slug, business_name, claimant_name, email, review_note, reviewed_at')
+    .like('review_note', 'auto:%')
+    .order('reviewed_at', { ascending: false })
+    .limit(limit);
+  if (error || !Array.isArray(data)) {
+    return [];
+  }
+
+  return (
+    data as Array<{
+      id: string;
+      business_slug: string | null;
+      business_name: string;
+      claimant_name: string;
+      email: string;
+      review_note: string;
+      reviewed_at: string | null;
+    }>
+  ).map((row) => ({
+    id: row.id,
+    businessSlug: row.business_slug ?? undefined,
+    businessName: row.business_name,
+    claimantName: row.claimant_name,
+    email: row.email,
+    reviewNote: row.review_note,
+    reviewedAt: row.reviewed_at ?? undefined,
+  }));
 }
 
 // Writes that change what a listing shows clear the shared directory cache (#524),

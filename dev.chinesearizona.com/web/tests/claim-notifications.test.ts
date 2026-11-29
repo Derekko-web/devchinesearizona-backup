@@ -50,6 +50,13 @@ describe('notifyAdminOfBusinessClaim', () => {
     expect(message.text).toContain('I own this restaurant.');
   });
 
+  it('says when a claim was approved automatically (#537)', async () => {
+    const { buildClaimNotificationEmail } = await import('@/lib/claim-notifications');
+    const message = buildClaimNotificationEmail(claim, { autoApproved: true });
+    expect(message.subject).toBe('Auto-approved claim: Lotus Kitchen / 已自動核准');
+    expect(message.text).toContain('Approved automatically');
+  });
+
   it('calls a request without a listing a new listing request', async () => {
     emailOn();
     const { buildClaimNotificationEmail } = await import('@/lib/claim-notifications');

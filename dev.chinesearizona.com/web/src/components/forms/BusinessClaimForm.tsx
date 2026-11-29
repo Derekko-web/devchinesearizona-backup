@@ -133,9 +133,15 @@ export function BusinessClaimForm({
       body: JSON.stringify(payload),
     });
 
-    const data = (await response.json()) as { message: string };
+    const data = (await response.json()) as { message: string; autoApproved?: boolean; dashboardHref?: string };
     setStatusTone(response.ok ? 'success' : 'error');
     setStatus(data.message);
+
+    // Approved instantly (#537): go straight to the dashboard's next steps.
+    if (response.ok && data.autoApproved && data.dashboardHref?.startsWith('/') && !data.dashboardHref.startsWith('//')) {
+      window.location.assign(data.dashboardHref);
+      return;
+    }
     setIsSubmitting(false);
   }
 

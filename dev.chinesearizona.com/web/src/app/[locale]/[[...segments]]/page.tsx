@@ -105,6 +105,7 @@ type PageProps = {
     business?: string;
     listingPlan?: string;
     session_id?: string;
+    claim?: string;
   }>;
 };
 
@@ -492,7 +493,12 @@ export default async function LocalizedPage({ params, searchParams }: PageProps)
     return (
       <DashboardPageView
         locale={locale}
-        searchParams={{ business: query.business, listingPlan: query.listingPlan, session_id: query.session_id }}
+        searchParams={{
+          business: query.business,
+          listingPlan: query.listingPlan,
+          session_id: query.session_id,
+          claim: query.claim,
+        }}
       />
     );
   }

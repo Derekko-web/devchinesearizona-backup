@@ -9,18 +9,22 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
-async function loadRoute(claim: { businessSlug?: string; businessName: string }) {
+async function loadRoute(claim: { businessSlug?: string; businessName: string }, approvedSlug: string | null = null) {
+  const autoApproveClaimIfEligible = vi.fn().mockResolvedValue(approvedSlug);
+  const notifyAdminOfBusinessClaim = vi.fn().mockResolvedValue('email_not_configured');
+  vi.doMock('@/lib/claim-auto-approval', () => ({ autoApproveClaimIfEligible }));
   vi.doMock('@/lib/api-auth', () => ({
     requireApiUser: vi.fn().mockResolvedValue({ user: { id: 'u-1', email: 'owner@example.com' }, profile: { id: 'p-1' } }),
     withApiAuthSession: (response: Response) => response,
   }));
   vi.doMock('@/lib/rate-limit', () => ({ checkRateLimit: () => true }));
   vi.doMock('@/lib/runtime-store', () => ({ recordAnalyticsEvent: vi.fn() }));
-  vi.doMock('@/lib/claim-notifications', () => ({ notifyAdminOfBusinessClaim: vi.fn().mockResolvedValue('email_not_configured') }));
+  vi.doMock('@/lib/claim-notifications', () => ({ notifyAdminOfBusinessClaim }));
   vi.doMock('@/lib/directory-moderation', () => ({
     submitBusinessClaim: vi.fn().mockResolvedValue({ id: 'c-1', claimantName: 'Grace', email: 'owner@example.com', gallery: [], status: 'pending', createdAt: '', ...claim }),
   }));
-  return (await import('@/app/api/business-claims/route')).POST;
+  const POST = (await import('@/app/api/business-claims/route')).POST;
+  return Object.assign(POST, { autoApproveClaimIfEligible, notifyAdminOfBusinessClaim });
 }
 
 function claimRequest(body: Record<string, unknown>, locale: 'en' | 'zh') {
@@ -43,5 +47,34 @@ describe('POST /api/business-claims answer', () => {
     const added = await (await newPost(claimRequest({}, 'zh'))).json();
     expect(added.message).toContain('已收到你的新增商家申請');
     expect(added.message).not.toContain('認領申請');
+  });
+});
+
+describe('POST /api/business-claims instant approval (#537)', () => {
+  it('tells the owner it is approved and sends them to the dashboard', async () => {
+    const post = await loadRoute({ businessSlug: 'lotus-kitchen', businessName: 'Lotus Kitchen' }, 'lotus-kitchen');
+    const body = await (await post(claimRequest({ businessSlug: 'lotus-kitchen' }, 'zh'))).json();
+
+    expect(body.autoApproved).toBe(true);
+    expect(body.dashboardHref).toBe('/zh/dashboard?business=lotus-kitchen&claim=approved');
+    expect(body.message).toContain('已核准');
+    expect(post.notifyAdminOfBusinessClaim).toHaveBeenCalledWith(expect.anything(), { autoApproved: true });
+
+    vi.resetModules();
+    const english = await loadRoute({ businessSlug: 'lotus-kitchen', businessName: 'Lotus Kitchen' }, 'lotus-kitchen');
+    const en = await (await english(claimRequest({ businessSlug: 'lotus-kitchen' }, 'en'))).json();
+    expect(en.message).toBe(
+      'Approved: you signed in with the email address published for this business. The listing is now in your dashboard, ready for your updates.'
+    );
+    expect(en.dashboardHref).toBe('/dashboard?business=lotus-kitchen&claim=approved');
+  });
+
+  it('keeps the manual-review answer when the rule says no', async () => {
+    const post = await loadRoute({ businessSlug: 'lotus-kitchen', businessName: 'Lotus Kitchen' }, null);
+    const body = await (await post(claimRequest({ businessSlug: 'lotus-kitchen' }, 'en'))).json();
+
+    expect(body.autoApproved).toBeUndefined();
+    expect(body.message).toContain('usually within one business day');
+    expect(post.notifyAdminOfBusinessClaim).toHaveBeenCalledWith(expect.anything(), { autoApproved: false });
   });
 });
