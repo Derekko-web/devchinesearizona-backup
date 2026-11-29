@@ -227,6 +227,7 @@ export const chineseSpeakingDoctorDentistGuide: Guide = {
       zh: '本文為一般資訊，不構成醫療建議。本站名錄列有大鳳凰城說中文的醫師、牙醫與診所，請直接向各診所確認服務語言、保險與預約情況。',
     },
     categorySlugs: ['medical'],
+    professions: ['physician', 'dentist'],
   },
   relatedBusinessSlugs: [],
   relatedEventSlugs: [],

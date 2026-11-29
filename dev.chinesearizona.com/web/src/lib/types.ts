@@ -384,6 +384,8 @@ export type GuideDetailSection = {
 export type GuideDirectoryPrompt = {
   note: LocalizedText;
   categorySlugs: string[];
+  // Professions the guide talks about; linked when their page exists (#533).
+  professions?: Profession[];
 };
 
 export type Guide = {

@@ -213,6 +213,7 @@ export const willsEstateArizonaGuide: Guide = {
       zh: '本文為一般資訊，不構成法律或稅務建議。遺產規劃律師可以依你的家庭與資產擬定文件，會計師可以協助稅務問題，特別是財產分散在不同國家時。本站名錄列有大鳳凰城說中文的法律與財務專業人士。',
     },
     categorySlugs: ['legal-finance'],
+    professions: ['attorney'],
   },
   relatedBusinessSlugs: [],
   relatedEventSlugs: [],

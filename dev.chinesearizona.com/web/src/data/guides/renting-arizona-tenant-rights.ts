@@ -176,6 +176,7 @@ export const rentingArizonaGuide: Guide = {
       zh: '本文為一般資訊，不構成法律建議。審閱租約、押金糾紛或收到驅逐通知時，請諮詢律師；找房子可以請有執照的房地產經紀人或物業管理協助。本站名錄列有大鳳凰城說中文的地產經紀與法律專業人士。',
     },
     categorySlugs: ['real-estate', 'legal-finance'],
+    professions: ['attorney'],
   },
   relatedBusinessSlugs: [],
   relatedEventSlugs: [],

@@ -8,6 +8,7 @@ import {
   cityCategoryPath,
   countChineseSpeakingListings,
   findMetroCategoryCity,
+  getBuildableProfessions,
   formatChineseSpeakingHeading,
   formatListingCountLine,
   formatOtherListingsHeading,
@@ -265,6 +266,10 @@ export async function MetroCategoryPageView({
   }
 
   const { summary, listings, otherCategories } = data;
+  // Profession pages in this category with enough listings to exist (#533).
+  const professionLinks = (await getBuildableProfessions(site)).filter(
+    (item) => item.definition.category === summary.category.slug
+  );
   const categoryRecord = summary.category;
   const path = metroCategoryPath(categoryRecord.slug);
   const pagePath = withLocale(locale, path);
@@ -330,6 +335,25 @@ export async function MetroCategoryPageView({
           </div>
 
           <CategoryCityFilters locale={locale} site={site} summary={summary} />
+          {professionLinks.length > 0 ? (
+            <nav aria-labelledby="category-professions" className="space-y-2" data-testid="category-professions">
+              <h2 id="category-professions" className="text-sm font-semibold uppercase tracking-[0.16em] text-[#8a7566]">
+                {locale === 'zh' ? '依專業瀏覽' : 'Browse by profession'}
+              </h2>
+              <div className="flex flex-wrap gap-2">
+                {professionLinks.map((item) => (
+                  <Link
+                    key={item.definition.value}
+                    href={withLocale(locale, professionPath(item.definition))}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#e3d3c2] bg-white px-3.5 py-2 text-sm font-semibold text-[#5f4b3f] transition-colors hover:border-brand-200 hover:text-brand-700"
+                  >
+                    {t(item.definition.label, locale)}
+                    <span className="text-xs font-medium text-[#9a8575]">{item.count}</span>
+                  </Link>
+                ))}
+              </div>
+            </nav>
+          ) : null}
         </div>
       </section>
 

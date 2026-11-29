@@ -40,7 +40,8 @@ import {
   t,
 } from '@/lib/i18n';
 import { getLocalizedNewsArticlePath, getLocalizedNewsPath } from '@/lib/arizona-news';
-import { getMetroCategoryHeading, metroCategoryPath } from '@/lib/metro-categories';
+import { getBuildableProfessions, getMetroCategoryHeading, metroCategoryPath } from '@/lib/metro-categories';
+import { professionPath } from '@/lib/professions';
 import { absoluteUrl } from '@/lib/seo';
 import { JsonLd } from '@/lib/schema';
 import { withLocale } from '@/lib/routing';
@@ -555,6 +556,11 @@ export async function GuideDetailPageView({ locale, slug }: { locale: Locale; sl
   const directoryCategories = (directoryPrompt?.categorySlugs ?? [])
     .map((categorySlug) => getBusinessCategories().find((category) => category.slug === categorySlug))
     .filter((category): category is BusinessCategory => Boolean(category));
+  // Only professions whose page exists (3+ listings) are linked (#533).
+  const buildableProfessions = directoryPrompt?.professions?.length ? await getBuildableProfessions() : [];
+  const professionLinks = (directoryPrompt?.professions ?? [])
+    .map((value) => buildableProfessions.find((item) => item.definition.value === value))
+    .filter((item): item is NonNullable<typeof item> => Boolean(item));
 
   return (
     <div className="overflow-x-hidden bg-[#fcf8f1] text-[#261b15]">
@@ -685,6 +691,21 @@ export async function GuideDetailPageView({ locale, slug }: { locale: Locale; sl
                   {locale === 'zh' ? '找專業人士協助' : 'Find a professional'}
                 </h2>
                 <p className="mt-3 max-w-3xl text-sm leading-7 text-[#6a5547]">{t(directoryPrompt.note, locale)}</p>
+                {professionLinks.length > 0 ? (
+                  <ul className="mt-5 flex flex-wrap gap-2" data-testid="guide-profession-links">
+                    {professionLinks.map((item) => (
+                      <li key={`${guide.slug}-profession-${item.definition.value}`}>
+                        <Link
+                          href={withLocale(locale, professionPath(item.definition))}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-[#e3d3c2] bg-white px-3.5 py-2 text-sm font-semibold text-[#2b1f18] transition-colors hover:border-brand-200 hover:text-brand-700"
+                        >
+                          {t(item.definition.label, locale)}
+                          <span className="text-xs font-medium text-[#9a8575]">{item.count}</span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
                 {directoryCategories.length > 0 ? (
                   <ul className="mt-5 grid gap-3 sm:grid-cols-2">
                     {directoryCategories.map((category) => (

@@ -229,6 +229,7 @@ export const startBusinessArizonaGuide: Guide = {
       zh: '本文為一般資訊，不構成法律或稅務建議。公司型態、營運協議、稅務選擇與許可都取決於你的行業與所在城市。商業律師或會計師可以幫你一次設定正確；本站名錄列有大鳳凰城說中文的專業人士。',
     },
     categorySlugs: ['legal-finance'],
+    professions: ['accountant', 'attorney'],
   },
   relatedBusinessSlugs: [],
   relatedEventSlugs: [],

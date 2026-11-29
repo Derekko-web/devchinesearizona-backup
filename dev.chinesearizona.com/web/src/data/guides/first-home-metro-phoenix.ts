@@ -207,6 +207,7 @@ export const firstHomeMetroPhoenixGuide: Guide = {
       zh: '本文為一般資訊，不構成法律、財務或房地產建議。有執照的房地產經紀人、貸款專員，必要時再加上房地產律師或會計師，都能協助你買房。本站名錄列有大鳳凰城說中文的地產經紀與財務專業人士。',
     },
     categorySlugs: ['real-estate', 'legal-finance'],
+    professions: ['realtor', 'mortgage'],
   },
   relatedBusinessSlugs: [],
   relatedEventSlugs: [],
