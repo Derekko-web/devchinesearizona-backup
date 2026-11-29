@@ -630,7 +630,7 @@ describe('createListingPlanCheckoutForProfile', () => {
     });
     // The receipt names the category, not its slug (#469); the metadata keeps the slug.
     expect(params.line_items[0].price_data.product_data.description).toBe(
-      'Lotus Kitchen · Chandler · Dining · Founding sponsor price'
+      'Lotus Kitchen · Chandler · Dining · Founding price'
     );
   });
 

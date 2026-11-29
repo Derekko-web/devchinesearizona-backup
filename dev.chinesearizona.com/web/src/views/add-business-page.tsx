@@ -26,11 +26,11 @@ export async function AddBusinessPageView({
   const trustFacts = [
     {
       icon: ShieldCheck,
-      title: locale === 'zh' ? '人工審核' : 'Manual review',
+      title: locale === 'zh' ? '快速核准' : 'Quick approval',
       description:
         locale === 'zh'
-          ? '認領與新增申請都會由團隊確認。'
-          : 'Every claim and new listing is checked before it goes live.',
+          ? 'Google Email 與商家登記 Email 相同時立即核准，其他申請由我們人工審核。'
+          : 'Instant when your Google email matches the listing; otherwise we review it by hand.',
     },
     {
       icon: Search,
@@ -63,8 +63,8 @@ export async function AddBusinessPageView({
       title: locale === 'zh' ? '認領既有商家' : 'Claim existing coverage',
       description:
         locale === 'zh'
-          ? '若已有資料，可送出認領並等待人工驗證。'
-          : 'If the listing exists, submit a claim and wait for manual verification.',
+          ? '若已有資料，送出認領。Google Email 與商家登記 Email 相同時立即核准，否則通常在一個工作天內完成人工審核。'
+          : 'If the listing exists, send a claim. It is approved right away when your Google email matches the listing, otherwise usually within one business day.',
     },
     {
       label: '03',
