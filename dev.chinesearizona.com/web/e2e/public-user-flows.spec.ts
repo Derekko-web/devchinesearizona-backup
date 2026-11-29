@@ -144,7 +144,7 @@ test.describe('signed-out auth and form validation', () => {
   });
 
   test('keeps add-business submission behind a signed-out account prompt', async ({ page }) => {
-    await page.goto('/add-business?businessName=China%20Chili&businessSlug=china-chili-phoenix');
+    await page.goto('/add-business');
 
     await expect(page.getByRole('heading', { level: 1, name: 'Claim or add a business' })).toBeVisible();
     await expect(page.getByText('Account required')).toBeVisible();
@@ -153,6 +153,24 @@ test.describe('signed-out auth and form validation', () => {
       'href',
       /\/auth\/login\?next=%2Fadd-business/
     );
+  });
+
+  test('names the listing and puts sign-in first when claiming from a listing page', async ({ page }) => {
+    await page.goto('/add-business?businessName=China%20Chili&businessSlug=china-chili-phoenix');
+
+    const signIn = page.getByRole('heading', { level: 2, name: 'Sign in to claim China Chili' });
+    await expect(signIn).toBeVisible();
+    await expect(page.getByText('Account required')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Log in or sign up' })).toHaveAttribute(
+      'href',
+      /\/auth\/login\?next=%2Fadd-business%3F.*china-chili-phoenix/
+    );
+
+    // The claim step comes before the page intro (#543).
+    const intro = page.getByRole('heading', { level: 1, name: 'Claim or add a business' });
+    const signInBox = await signIn.boundingBox();
+    const introBox = await intro.boundingBox();
+    expect(signInBox && introBox && signInBox.y < introBox.y).toBe(true);
   });
 
   test('validates login form fields before attempting authentication', async ({ page }) => {
