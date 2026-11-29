@@ -165,9 +165,15 @@ export async function DirectoryPageView({
       ? queryCategorySlugs
       : directoryQuickCategorySlugs.filter(linkableCategory);
   const allCitiesHref = !hasListings && filters.city ? buildDirectoryHref(locale, { ...filters, city: undefined }) : null;
+  // Chips and the category filter offer only categories with 3+ public
+  // listings (#562); a selected category stays in the filter.
+  const hasEnoughListings = (slug: string) => isIndexableListingCount(categoryCounts[slug] ?? 0);
+  const filterCategories = categories.filter(
+    (category) => hasEnoughListings(category.slug) || category.slug === filters.category
+  );
   const quickCategories = directoryQuickCategorySlugs
     .map((slug) => categoryBySlug[slug])
-    .filter((category): category is (typeof categories)[number] => Boolean(category));
+    .filter((category): category is (typeof categories)[number] => Boolean(category) && hasEnoughListings(category.slug));
   const previousPageHref =
     directoryPage.currentPage > 1
       ? buildDirectoryHref(locale, { ...filters, page: directoryPage.currentPage - 1 })
@@ -303,13 +309,9 @@ export async function DirectoryPageView({
             {quickCategories.map((category) => (
               <Link
                 key={category.slug}
-                // Categories with enough listings have an indexable landing page; send
-                // shoppers (and search engines) there instead of a filtered copy of /business.
-                href={
-                  isIndexableListingCount(categoryCounts[category.slug] ?? 0)
-                    ? withLocale(locale, metroCategoryPath(category.slug))
-                    : buildDirectoryHref(locale, { category: category.slug })
-                }
+                // Each chip's category has an indexable landing page; send shoppers
+                // (and search engines) there instead of a filtered copy of /business.
+                href={withLocale(locale, metroCategoryPath(category.slug))}
                 className="homepage-card inline-flex items-center rounded-full bg-[#f2e6d9] px-3.5 py-2 text-sm font-semibold text-[#5f4b3f] transition-colors hover:bg-[#ecdbc9] hover:text-brand-700"
               >
                 {t(category.name, locale)}
@@ -389,7 +391,7 @@ export async function DirectoryPageView({
             <aside className="lg:sticky lg:top-24 lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:self-start">
               <DirectoryFilters
                 locale={locale}
-                categories={categories}
+                categories={filterCategories}
                 cities={cities}
                 cityLabels={cityLabels}
                 values={filters}

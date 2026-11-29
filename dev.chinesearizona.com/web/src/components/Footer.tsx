@@ -12,7 +12,14 @@ function oppositeCopy(locale: string, en: string, zh: string) {
   return locale === 'zh' ? en : zh;
 }
 
-export default function Footer({ site = defaultSiteProfile }: { site?: SiteProfile }) {
+export default function Footer({
+  site = defaultSiteProfile,
+  linkedCategorySlugs = [],
+}: {
+  site?: SiteProfile;
+  // Categories with 3+ public listings; others are not linked (#562).
+  linkedCategorySlugs?: string[];
+}) {
   const pathname = usePathname();
   const locale = localeFromPath(pathname);
   const featurePillars = [
@@ -67,7 +74,7 @@ export default function Footer({ site = defaultSiteProfile }: { site?: SiteProfi
           { slug: 'medical', label: locale === 'zh' ? '醫師與診所' : 'Doctors & Clinics' },
           { slug: 'education', label: locale === 'zh' ? '學校與補習' : 'Schools & Tutoring' },
           { slug: 'home-services', label: locale === 'zh' ? '居家維修' : 'Home Services' },
-        ].filter((item) => site.directory.categorySlugs.includes(item.slug))
+        ].filter((item) => site.directory.categorySlugs.includes(item.slug) && linkedCategorySlugs.includes(item.slug))
       : [];
 
   return (

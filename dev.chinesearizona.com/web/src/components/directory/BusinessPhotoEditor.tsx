@@ -1,6 +1,6 @@
 'use client';
 
-import type { ClipboardEvent, FormEvent } from 'react';
+import type { ChangeEvent, ClipboardEvent, FormEvent } from 'react';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 
@@ -8,6 +8,9 @@ import { appendUploadedGalleryUrl, getClipboardImageFile, uploadBusinessImageFil
 import { formatBusinessGalleryInput, getBusinessHeroImageWarning } from '@/lib/business-media';
 import { isIllustrationImageUrl } from '@/lib/directory-ai-replacements';
 import type { Business, Locale } from '@/lib/types';
+
+// Types the upload route accepts. iPhones convert HEIC photos to JPEG for these.
+const PHOTO_ACCEPT = 'image/jpeg,image/png,image/webp,image/gif';
 
 type BusinessPhotoEditorProps = {
   business: Business;
@@ -68,6 +71,25 @@ export function BusinessPhotoEditor({ business, locale }: BusinessPhotoEditorPro
       );
     } finally {
       setUploadingField(null);
+    }
+  }
+
+  // Choose photos from the phone or computer (#578). Same upload as pasting;
+  // the owner still presses Save photos to put them on the page.
+  async function handleFileChoice(target: 'hero' | 'gallery', event: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = '';
+    for (const file of target === 'hero' ? files.slice(0, 1) : files) {
+      await handleClipboardUpload(target, file);
+    }
+    if (files.length > 0) {
+      setUploadStatus((current) =>
+        current && /failed|unable|無法|失敗|太大|too large|not supported|不支援/i.test(current)
+          ? current
+          : locale === 'zh'
+            ? '照片已上傳。按「儲存照片」後就會顯示在你的商家頁。'
+            : 'Photo uploaded. Press Save photos to show it on your page.'
+      );
     }
   }
 
@@ -140,8 +162,8 @@ export function BusinessPhotoEditor({ business, locale }: BusinessPhotoEditorPro
         </h3>
         <p className="text-sm leading-6 text-slate-600">
           {locale === 'zh'
-            ? '可貼上封面與其他照片網址。若封面留白，系統會自動把第一張圖集照片當成封面。'
-            : 'Paste a cover photo URL and any gallery URLs. If cover photo is blank, we will use the first gallery image as the cover.'}
+            ? '從手機或電腦選擇照片，或貼上照片網址。若封面留白，系統會自動把第一張圖集照片當成封面。'
+            : 'Choose photos from your phone or computer, or paste photo URLs. If the cover photo is blank, we will use the first gallery photo as the cover.'}
         </p>
         {showsIllustration ? (
           <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm leading-6 text-amber-900">
@@ -164,6 +186,17 @@ export function BusinessPhotoEditor({ business, locale }: BusinessPhotoEditorPro
             placeholder="https://example.com/storefront.jpg"
             className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700"
           />
+          <label className="inline-flex min-h-11 w-fit cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 transition-colors hover:border-brand-300 focus-within:ring-2 focus-within:ring-brand-200">
+            {locale === 'zh' ? '選擇封面照片' : 'Choose cover photo'}
+            <input
+              type="file"
+              accept={PHOTO_ACCEPT}
+              className="sr-only"
+              disabled={uploadingField !== null}
+              onChange={(event) => void handleFileChoice('hero', event)}
+              data-testid="photo-file-hero"
+            />
+          </label>
           <p className="text-xs leading-5 text-slate-500">
             {locale === 'zh'
               ? '封面最好用橫向、較高解析度的照片，也可以直接把圖片貼到這個欄位。'
@@ -192,6 +225,18 @@ export function BusinessPhotoEditor({ business, locale }: BusinessPhotoEditorPro
             }
             className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700"
           />
+          <label className="inline-flex min-h-11 w-fit cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 transition-colors hover:border-brand-300 focus-within:ring-2 focus-within:ring-brand-200">
+            {locale === 'zh' ? '加入照片' : 'Add photos'}
+            <input
+              type="file"
+              accept={PHOTO_ACCEPT}
+              multiple
+              className="sr-only"
+              disabled={uploadingField !== null}
+              onChange={(event) => void handleFileChoice('gallery', event)}
+              data-testid="photo-file-gallery"
+            />
+          </label>
         </label>
 
         <div className="flex flex-wrap items-center gap-3 lg:col-span-2">

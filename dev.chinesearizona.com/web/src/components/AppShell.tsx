@@ -14,9 +14,10 @@ type AppShellProps = {
   children: ReactNode;
   site: SiteProfile;
   newsIsFresh?: boolean;
+  linkedCategorySlugs?: string[];
 };
 
-export function AppShell({ children, site, newsIsFresh = false }: AppShellProps) {
+export function AppShell({ children, site, newsIsFresh = false, linkedCategorySlugs = [] }: AppShellProps) {
   const pathname = usePathname();
   const locale = localeFromPath(pathname);
   const lang = localeLangAttribute(locale);
@@ -42,7 +43,7 @@ export function AppShell({ children, site, newsIsFresh = false }: AppShellProps)
       <main lang={lang} className="flex flex-1 flex-col">
         {children}
       </main>
-      <Footer site={site} />
+      <Footer site={site} linkedCategorySlugs={linkedCategorySlugs} />
     </>
   );
 }

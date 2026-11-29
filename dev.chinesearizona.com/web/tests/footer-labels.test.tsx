@@ -30,7 +30,14 @@ describe('footer professional links (#561)', () => {
 
     for (const locale of ['zh', 'en'] as const) {
       pathname = locale === 'zh' ? '/zh' : '/';
-      const html = renderToStaticMarkup(<Footer site={siteProfiles.arizona} />);
+      // Every professional category, so each label is checked (the footer links only
+      // categories with 3+ listings, #562).
+      const html = renderToStaticMarkup(
+        <Footer
+          site={siteProfiles.arizona}
+          linkedCategorySlugs={['real-estate', 'legal-finance', 'medical', 'education', 'home-services']}
+        />
+      );
       const links = [...html.matchAll(/href="(?:\/(?:zh|en))?\/business\/category\/([a-z-]+)"[^>]*>([^<]+)</g)];
       expect(links.length).toBeGreaterThan(0);
 
