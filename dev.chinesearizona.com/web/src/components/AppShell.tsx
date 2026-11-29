@@ -13,9 +13,10 @@ import type { SiteProfile } from '@/lib/site-config';
 type AppShellProps = {
   children: ReactNode;
   site: SiteProfile;
+  newsIsFresh?: boolean;
 };
 
-export function AppShell({ children, site }: AppShellProps) {
+export function AppShell({ children, site, newsIsFresh = false }: AppShellProps) {
   const pathname = usePathname();
   const locale = localeFromPath(pathname);
   const lang = localeLangAttribute(locale);
@@ -36,7 +37,7 @@ export function AppShell({ children, site }: AppShellProps) {
   return (
     <>
       <Suspense fallback={null}>
-        <Navbar site={site} />
+        <Navbar site={site} newsIsFresh={newsIsFresh} />
       </Suspense>
       <main lang={lang} className="flex flex-1 flex-col">
         {children}

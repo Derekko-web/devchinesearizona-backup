@@ -78,7 +78,14 @@ function ChineseArizonaLogoMark() {
   );
 }
 
-export default function Navbar({ site = defaultSiteProfile }: { site?: SiteProfile }) {
+// News is linked only while its newest story is at most 30 days old (issue #546).
+export default function Navbar({
+  site = defaultSiteProfile,
+  newsIsFresh = false,
+}: {
+  site?: SiteProfile;
+  newsIsFresh?: boolean;
+}) {
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -126,7 +133,7 @@ export default function Navbar({ site = defaultSiteProfile }: { site?: SiteProfi
       label: locale === 'zh' ? '社區' : 'Community',
       subLabel: oppositeCopy(locale, 'Community', '社區'),
     },
-    ...(hasLiveNewsData(site)
+    ...(hasLiveNewsData(site) && newsIsFresh
       ? [
           {
             path: getNewsPath(site),

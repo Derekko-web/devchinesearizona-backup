@@ -166,7 +166,8 @@ export function articleSeriesLabel(series: ArticleSeries, locale: Locale): strin
 
 export function freshnessTierLabel(tier: FreshnessTier, locale: Locale): string {
   const labels: Record<FreshnessTier, LocalizedText> = {
-    breaking: { en: 'Breaking', zh: '即時' },
+    // Not "Breaking / 即時": a story keeps this tier after it is old (issue #546).
+    breaking: { en: 'News', zh: '時事' },
     weekly: { en: 'Weekly', zh: '每週' },
     monthly: { en: 'Monthly', zh: '每月' },
     evergreen: { en: 'Evergreen', zh: '長青' },

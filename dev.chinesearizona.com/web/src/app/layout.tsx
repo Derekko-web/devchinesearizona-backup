@@ -10,6 +10,7 @@ import { getAdSenseClientId } from '@/lib/adsense';
 import { localeLangAttribute } from '@/lib/i18n';
 import { buildSiteVerification } from '@/lib/seo';
 import { PAGE_LOCALE_HEADER } from '@/lib/routing';
+import { isSiteNewsFresh } from '@/lib/news-freshness.server';
 import { getCurrentSiteProfile } from '@/lib/site-config.server';
 
 const adSenseClientId = getAdSenseClientId();
@@ -43,6 +44,8 @@ export default async function RootLayout({
 }) {
   const site = await getCurrentSiteProfile();
   const pageLocale = (await headers()).get(PAGE_LOCALE_HEADER) === 'zh' ? 'zh' : 'en';
+  // News stays reachable by URL, but is linked only while it has a recent story.
+  const newsIsFresh = await isSiteNewsFresh(site);
 
   return (
     <html
@@ -69,7 +72,7 @@ export default async function RootLayout({
         suppressHydrationWarning
       >
         <AuthProvider>
-          <AppShell site={site}>{children}</AppShell>
+          <AppShell site={site} newsIsFresh={newsIsFresh}>{children}</AppShell>
         </AuthProvider>
       </body>
     </html>
