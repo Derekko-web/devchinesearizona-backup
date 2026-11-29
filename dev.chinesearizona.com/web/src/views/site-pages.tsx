@@ -1,7 +1,7 @@
 // Each page area lives in its own file under src/views. This file re-exports
 // them so existing imports from '@/views/site-pages' keep working.
 export { DirectoryPageView } from '@/views/directory-page';
-export { MetroCategoryPageView, CityCategoryPageView } from '@/views/category-pages';
+export { MetroCategoryPageView, CityCategoryPageView, ProfessionPageView } from '@/views/category-pages';
 export { BusinessDetailPageView } from '@/views/business-detail-page';
 export { RelocationGuidePageView, GuideDetailPageView } from '@/views/guide-pages';
 export { CommunityRadarPageView } from '@/views/radar-page';

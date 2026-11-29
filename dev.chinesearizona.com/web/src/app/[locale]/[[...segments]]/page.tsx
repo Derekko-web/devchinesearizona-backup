@@ -34,6 +34,7 @@ import {
   hiddenArizonaMetadata,
   homeMetadata,
   metroCategoryMetadata,
+  professionMetadata,
   profileMetadata,
   publisherPageMetadata,
   relocationMetadata,
@@ -63,6 +64,7 @@ import {
   HiddenArizonaDetailPageView,
   HiddenArizonaHubPageView,
   MetroCategoryPageView,
+  ProfessionPageView,
   NewsArchivePageView,
   ProfilePageView,
   RelocationGuidePageView,
@@ -162,6 +164,10 @@ export async function generateMetadata({ params, searchParams }: PageProps) {
 
   if (segments[0] === 'business' && segments[1] === 'category' && segments[2] && segments.length === 3) {
     return (await metroCategoryMetadata(locale, segments[2], site)) ?? {};
+  }
+
+  if (segments[0] === 'business' && segments[1] === 'category' && segments[2] && segments[3] && segments.length === 4) {
+    return (await professionMetadata(locale, segments[2], segments[3], site)) ?? {};
   }
 
   if (segments[0] === 'business' && segments[1] && segments[2]) {
@@ -324,6 +330,12 @@ export default async function LocalizedPage({ params, searchParams }: PageProps)
 
   if (segments[0] === 'business' && segments[1] === 'category' && segments[2] && segments.length === 3) {
     const rendered = await MetroCategoryPageView({ locale, category: segments[2], site });
+    if (!rendered) notFound();
+    return rendered;
+  }
+
+  if (segments[0] === 'business' && segments[1] === 'category' && segments[2] && segments[3] && segments.length === 4) {
+    const rendered = await ProfessionPageView({ locale, category: segments[2], profession: segments[3], site });
     if (!rendered) notFound();
     return rendered;
   }

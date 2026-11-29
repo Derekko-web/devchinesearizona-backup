@@ -34,12 +34,16 @@ import {
   getMetroCategoryIntro,
   getMetroCategoryPageData,
   getMetroCategoryTitle,
+  getProfessionDescription,
+  getProfessionPageData,
+  getProfessionTitle,
   hasChineseSpeakingSection,
   isIndexableListingCount,
   metroCategoryPath,
   slugifyCity,
 } from '@/lib/metro-categories';
 import { getPublisherPageCopy, type PublisherPageSlug } from '@/lib/publisher-pages';
+import { professionPath } from '@/lib/professions';
 import { buildMetadata } from '@/lib/seo';
 import {
   defaultSiteProfile,
@@ -571,6 +575,33 @@ export async function metroCategoryMetadata(
     locale,
     site,
     noIndex: !summary.indexable,
+  });
+}
+
+// Profession pages (#533) exist only with 3+ listings; "Chinese-speaking" only with 3+ that record it.
+export async function professionMetadata(
+  locale: Locale,
+  categorySlug: string,
+  professionSlug: string,
+  site: SiteProfile = defaultSiteProfile
+): Promise<Metadata | null> {
+  const data = await getProfessionPageData(categorySlug, professionSlug, site);
+  if (!data) {
+    return null;
+  }
+
+  const chineseSpeakingCount = countChineseSpeakingListings(data.listings);
+  return buildMetadata({
+    title: `${getProfessionTitle(data.definition, site, locale, {
+      chineseSpeaking: hasChineseSpeakingSection(data.listings),
+    })} | ${site.brandName}`,
+    description: getProfessionDescription(data.definition, site, locale, {
+      total: data.listings.length,
+      chineseSpeaking: chineseSpeakingCount,
+    }),
+    path: professionPath(data.definition),
+    locale,
+    site,
   });
 }
 

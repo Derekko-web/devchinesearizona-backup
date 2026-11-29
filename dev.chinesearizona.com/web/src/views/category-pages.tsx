@@ -6,6 +6,7 @@ import { TrackedLink } from '@/components/TrackedLink';
 import { advertisePath } from '@/lib/advertise';
 import {
   cityCategoryPath,
+  countChineseSpeakingListings,
   findMetroCategoryCity,
   formatChineseSpeakingHeading,
   formatListingCountLine,
@@ -17,6 +18,9 @@ import {
   getMetroCategoryIntro,
   getMetroCategoryPageData,
   getMetroCategoryTitle,
+  getProfessionDescription,
+  getProfessionPageData,
+  getProfessionTitle,
   hasChineseSpeakingSection,
   metroCategoryPath,
   slugifyCity,
@@ -25,6 +29,7 @@ import {
   type MetroCategorySummary,
 } from '@/lib/metro-categories';
 import { t } from '@/lib/i18n';
+import { professionPath } from '@/lib/professions';
 import { absoluteUrl } from '@/lib/seo';
 import { JsonLd } from '@/lib/schema';
 import { withLocale } from '@/lib/routing';
@@ -550,6 +555,151 @@ export async function CityCategoryPageView({
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+// One profession across the metro, e.g. dentists (#533). Built only with 3+
+// listings; says "Chinese-speaking" only when 3+ of them record a Chinese
+// spoken language. Same cards, labels and order as the category pages.
+export async function ProfessionPageView({
+  locale,
+  category,
+  profession,
+  site = defaultSiteProfile,
+}: {
+  locale: Locale;
+  category: string;
+  profession: string;
+  site?: SiteProfile;
+}) {
+  const data = await getProfessionPageData(category, profession, site);
+  if (!data) {
+    return null;
+  }
+
+  const { definition, listings } = data;
+  const categoryRecord = data.category;
+  const path = professionPath(definition);
+  const pagePath = withLocale(locale, path);
+  const chineseSpeaking = hasChineseSpeakingSection(listings);
+  const title = getProfessionTitle(definition, site, locale, { chineseSpeaking });
+  const description = getProfessionDescription(definition, site, locale, {
+    total: listings.length,
+    chineseSpeaking: countChineseSpeakingListings(listings),
+  });
+  const categoryHeading = getMetroCategoryHeading(categoryRecord, locale);
+  const businessesLabel = locale === 'zh' ? '華人商家' : 'Chinese Businesses';
+  const { sponsored, organic } = splitSponsoredListings(listings);
+  const jsonLd = [
+    {
+      '@context': 'https://schema.org',
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { name: locale === 'zh' ? '首頁' : 'Home', path: '/' },
+        { name: businessesLabel, path: '/business' },
+        { name: categoryHeading, path: metroCategoryPath(categoryRecord.slug) },
+        { name: t(definition.label, locale), path },
+      ].map((item, index) => ({
+        '@type': 'ListItem',
+        position: index + 1,
+        name: item.name,
+        item: absoluteUrl(localeCanonicalPath(locale, item.path), site),
+      })),
+    },
+    {
+      '@context': 'https://schema.org',
+      '@type': 'ItemList',
+      name: title,
+      numberOfItems: listings.length,
+      itemListElement: listings.slice(0, 50).map((business, index) => ({
+        '@type': 'ListItem',
+        position: index + 1,
+        name: t(business.name, locale),
+        url: absoluteUrl(localeCanonicalPath(locale, `/business/${business.slug}`), site),
+      })),
+    },
+  ];
+  const renderCards = (items: Business[]) =>
+    items.map((business) => (
+      <DirectoryListingCard
+        key={business.id}
+        business={business}
+        category={categoryRecord}
+        locale={locale}
+        pagePath={pagePath}
+        site={site}
+        stateCode={site.stateCode}
+      />
+    ));
+
+  return (
+    <div className="flex-grow overflow-x-hidden bg-transparent text-[#261b15]" data-profession={definition.value}>
+      <JsonLd data={jsonLd} />
+
+      <section className="bg-[#fcf8f1]">
+        <div className="mx-auto max-w-7xl space-y-5 px-4 py-7 sm:px-6 sm:py-8 lg:px-8">
+          <CategoryBreadcrumb
+            locale={locale}
+            items={[
+              { label: locale === 'zh' ? '首頁' : 'Home', href: withLocale(locale, '/') },
+              { label: businessesLabel, href: withLocale(locale, '/business') },
+              { label: categoryHeading, href: withLocale(locale, metroCategoryPath(categoryRecord.slug)) },
+              { label: t(definition.label, locale) },
+            ]}
+          />
+          <div className="max-w-3xl space-y-3">
+            <h1 className="text-[2.4rem] font-black leading-[0.95] tracking-tight text-[#2c2019] sm:text-[3.2rem] [font-family:var(--font-display)]">
+              {title}
+            </h1>
+            <p className="text-base leading-7 text-[#665247]">{description}</p>
+            <DirectorySponsoredDisclosure locale={locale} />
+          </div>
+        </div>
+      </section>
+
+      <section className="border-b border-[#dccbbb] bg-[#fcf8f1]">
+        <div className="mx-auto max-w-7xl space-y-6 px-4 pb-10 sm:px-6 lg:px-8">
+          {sponsored.length > 0 ? <div className="space-y-4">{renderCards(sponsored)}</div> : null}
+          <div className="space-y-4">
+            {chineseSpeaking ? (
+              <ChineseSpeakingListingGroups
+                locale={locale}
+                site={site}
+                category={categoryRecord}
+                listings={organic}
+                pagePath={pagePath}
+              />
+            ) : (
+              renderCards(organic)
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-[22px] border border-[#e1d0bd] bg-[#fffaf3] px-4 py-4 text-sm text-[#6d584c]">
+            <p>
+              {locale === 'zh'
+                ? '是這裡的業者，或知道還少了哪一家？歡迎新增或免費認領。'
+                : 'Run one of these practices, or know one that is missing? Add or claim it free.'}
+            </p>
+            <div className="flex flex-wrap gap-3">
+              <Link
+                href={withLocale(locale, metroCategoryPath(categoryRecord.slug))}
+                className="inline-flex items-center rounded-[14px] border border-[#d9c8b6] bg-white px-4 py-2 font-semibold text-[#5c493d] transition-colors hover:border-brand-200 hover:text-brand-700"
+              >
+                {locale === 'zh' ? `所有${categoryHeading}` : `All ${categoryHeading}`}
+              </Link>
+              <TrackedLink
+                href={withLocale(locale, '/add-business')}
+                eventType="claim_click"
+                className="inline-flex items-center gap-2 rounded-[14px] bg-brand-600 px-4 py-2 font-semibold text-white transition-colors hover:bg-brand-700"
+              >
+                <Building2 className="h-4 w-4" aria-hidden="true" />
+                {locale === 'zh' ? '新增／認領商家' : 'Add or claim a business'}
+              </TrackedLink>
+            </div>
+          </div>
+        </div>
+      </section>
     </div>
   );
 }
