@@ -18,8 +18,10 @@ Status:
 | Hide Panda Express (`listing-expansion-2026-11-panda-express-suppress*.sql`) | Applied 2026-11-28 | **Applied 2026-11-28** (CEO decision and approval): 1 row `live` → `suppressed` |
 | Batch 3b: 4 Taiwanese food listings near TSMC (`listing-expansion-2026-11-batch3b*.sql`, issue #523) | Applied 2026-11-28 | **Applied 2026-11-28** (CEO approval, with corrections 3b): 294 → 299 rows, indexable 88 → 93, 5/5 rows match the files by md5 |
 | Corrections 3b: Greater Phoenix Chinese Christian School (`listing-expansion-2026-11-batch3b-corrections*.sql`) | Applied 2026-11-28 | **Applied 2026-11-28** (CEO approval, counted with batch 3b above) |
-| Batch 4: 7 businesses advertising in Chinese in Next Weekly (`listing-expansion-2026-11-batch4*.sql`, issue #487) | Applied 2026-11-28 | Not applied; waiting for CEO approval |
-| Batch 5a: 8 realtors and a brokerage (`listing-expansion-2026-11-batch5a*.sql`, issue #534) | Applied 2026-11-29 | Not applied; waiting for CEO approval |
+| Batch 4: 7 businesses advertising in Chinese in Next Weekly (`listing-expansion-2026-11-batch4*.sql`, issue #487) | Applied 2026-11-28 | **Applied 2026-11-28** (CEO approval): 306 → 313 rows, indexable 100 → 107, 7/7 rows match the file by md5 |
+| Batch 5a: 8 rows, a brokerage and 7 agents (`listing-expansion-2026-11-batch5a*.sql`, issue #534) | Applied 2026-11-29 | **Applied 2026-11-29** (CEO approval): 313 → 321 rows, indexable 107 → 115, 8/8 rows match the file by md5 |
+| Batch 5a professions (`listing-expansion-2026-11-batch5a-profession*.sql`, PR #536) | Applied 2026-11-29 (column exists on dev): 8/8 rows set to `realtor` | Not applied: the `profession` column is not on production yet (checked 2026-11-29); apply after the migration, with CEO approval |
+| Batch 5b (issue #534) | No new listings | No first-party evidence found for lenders, insurance agents, contractors or more realtors; see "Batch 5b" below |
 
 Production after all of the above (2026-11-28): 294 rows, 232 `live`, 234 public (`live` or `stale`), 48 `suppressed` (none claimed, sponsored or featured), 88 indexable. Suppressed pages return 404 with `noindex` and are not in the sitemap.
 
@@ -416,6 +418,8 @@ To apply to production after approval: pre-check none of the 7 slugs exist; run 
 
 Round 5 targets the categories most likely to pay: realtors first. Same evidence rules as before; nothing loosened.
 
+Count: **8 rows**: one brokerage (Dr. Win Realty) and **7 agents** (six Dr. Win agents plus Swee Ng). Earlier wording that said "8 realtors and a brokerage" was wrong.
+
 | Slug | City | Languages | Language evidence (what the page shows) | Address and second source |
 |---|---|---|---|---|
 | `dr-win-realty-phoenix` | Phoenix | English, Chinese, Cantonese | Brokerage's own site (https://www.drwinrealty.com/, English, 简体, 繁體) and team page (https://www.drwinrealty.com/team/) listing each agent's "Languages Spoken" | Head office 2345 E Thomas Rd, Suite 400 on the brokerage's contact page; same address in a Next Weekly report on the firm's opening (Sept 2025) |
@@ -435,6 +439,24 @@ Notes:
 - Considered and left out: Gary Chen (language only on an aggregator), Joyce Huang (eXp page behind a bot check), Xiaoming Huang (Zillow only), Helen Zhang (Chinese business directory listing only), Lana Larkin (Tucson office).
 
 To apply to production after approval: pre-check none of the 8 slugs exist; run `listing-expansion-2026-11-batch5a.sql`; post-check 8 rows and indexable +8. Rollback: `listing-expansion-2026-11-batch5a-rollback.sql`.
+
+## Batch 5b: lenders, insurance agents, contractors (issue #534): none added
+
+The CEO asked for 8 to 12 listings, in this order: mortgage loan officers and insurance or financial agents, then home-service contractors, then more realtors from an agent's own site, a Chinese-language ad, or a small Chinese-run firm's team page. Routes behind a bot check were skipped, not worked around. **No business met the bar, so batch 5b adds no rows.**
+
+| Route | Result |
+|---|---|
+| Bank of America loan-officer locator (Chandler) and all 13 nearby officers' profile pages | None lists a Chinese language |
+| Wells Fargo, Chase, U.S. Bank, Flagstar, Guild Mortgage, Fairway (via search of their own pages) | No Arizona loan officer listing Mandarin or Cantonese |
+| Bell Bank (Haiying Zhang, Mandarin) | Office in Madison, Wisconsin; not Arizona |
+| CMG Home Loans (Steve Wei, Mandarin; 602 phone; team serves Arizona) | Branch office in Greenwood Village, Colorado; no Arizona city or address can be confirmed, so left out |
+| New York Life (Phoenix directory; Tucson agents Yuk-Yi Susan Lai and Peter Chan) | Profiles state no languages; the Phoenix page has only a language filter list |
+| State Farm, Farmers, American Family, Liberty Mutual | Only agents already listed (Joseph Lau, Katie Lau, Comparion/Tak Sun) |
+| Allstate (Heather Everette, Phoenix, lists Mandarin staff) | Agent pages behind a bot check; skipped |
+| Contractors: English and Chinese searches (handyman, plumbing, HVAC, movers, 裝修, 水電, 搬家), Next Weekly yellow page and classifieds via search index | No contractor states Chinese-language service on its own site or in an ad that could be read |
+| More realtors: Chinese-language searches for agents' own sites; Arizona United Realty, Delex Realty | Only already-listed agents, or language claims on aggregators (Expertise.com, Zillow, ListWithClever) |
+
+Leads that need a person (in the private handover): Heather Everette (Allstate), Steve Wei (CMG: ask whether an Arizona office or city can be published), Joyce Huang (eXp), Gary Chen and Henry Wang (aggregator claims only). Asking Next Weekly advertisers or community groups is the likeliest route to Chinese-speaking contractors.
 
 ## Follow-ups
 
