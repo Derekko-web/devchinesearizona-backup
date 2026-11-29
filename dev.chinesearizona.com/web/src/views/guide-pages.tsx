@@ -40,6 +40,7 @@ import {
   t,
 } from '@/lib/i18n';
 import { getLocalizedNewsArticlePath, getLocalizedNewsPath } from '@/lib/arizona-news';
+import { isNewsFresh } from '@/lib/news-freshness';
 import { getBuildableProfessions, getMetroCategoryHeading, metroCategoryPath } from '@/lib/metro-categories';
 import { professionPath } from '@/lib/professions';
 import { absoluteUrl } from '@/lib/seo';
@@ -52,6 +53,8 @@ import { ArticleMetaRow } from '@/views/site-page-shared';
 export async function RelocationGuidePageView({ locale }: { locale: Locale }) {
   const guideList = getGuides();
   const articleList = await getCurrentArticlesAsync(6);
+  // Same rule as the homepage: no news block once the newest story is over 30 days old.
+  const newsIsFresh = isNewsFresh(articleList.map((article) => article.publishedAt));
   const [localizedArticleText, housingRegions] = await Promise.all([
     resolveLocalizedTextList(
       articleList.flatMap((article) => [article.title, article.excerpt]),
@@ -423,6 +426,8 @@ export async function RelocationGuidePageView({ locale }: { locale: Locale }) {
 
       <section className="bg-[#fcf8f1]">
         <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8 lg:py-12">
+          {newsIsFresh ? (
+          <>
           <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
             <div>
               <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-700">
@@ -464,6 +469,8 @@ export async function RelocationGuidePageView({ locale }: { locale: Locale }) {
               </Link>
             ))}
           </div>
+          </>
+          ) : null}
 
           <div className="grid gap-6 border-b border-[#e3d4c5] py-9 lg:grid-cols-[1.1fr_0.9fr_0.9fr] lg:items-center">
             <div className="flex items-center gap-5">
