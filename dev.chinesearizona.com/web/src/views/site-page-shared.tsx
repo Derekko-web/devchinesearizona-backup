@@ -194,5 +194,6 @@ export function bilingualDetailsOf(business: Business): BusinessBilingualDetails
     acceptsWeChatPay: Boolean(business.acceptsWeChatPay),
     acceptsAlipay: Boolean(business.acceptsAlipay),
     chineseMenuOrForms: Boolean(business.chineseMenuOrForms),
+    profession: business.profession ?? null,
   };
 }
