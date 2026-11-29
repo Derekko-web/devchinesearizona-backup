@@ -8,10 +8,11 @@ const arizonaFeaturedCards: SiteFeaturedShowcaseCard[] = [
     nameEn: 'Bido Cafe',
     nameZh: 'Bido Cafe',
     imageUrl: '/directory-ai-replacements/bido-cafe.webp',
-    line1En: '2050 N Alma School Rd #11',
-    line1Zh: '2050 N Alma School Rd #11',
-    line2En: 'Chandler, AZ 85224',
-    line2Zh: 'Chandler, AZ 85224',
+    // No typed address: the listing has none on record (issue #549).
+    line1En: '',
+    line1Zh: '',
+    line2En: '',
+    line2Zh: '',
   },
   {
     slug: 'hedy-li-phoenix',

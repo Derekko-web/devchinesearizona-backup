@@ -151,6 +151,22 @@ afterEach(() => {
 });
 
 describe('HomePageView', () => {
+  it('drops a featured card whose listing the directory does not show (#549)', async () => {
+    const [{ HomePageView }, { getDirectoryBusinessBySlug }, { siteProfiles }] = await Promise.all([
+      import('@/views/home-page'),
+      import('@/lib/directory'),
+      import('@/lib/site-config'),
+    ]);
+
+    const html = renderToStaticMarkup(await HomePageView({ locale: 'en' }));
+    for (const card of siteProfiles.arizona.home.featuredCards) {
+      const listing = await getDirectoryBusinessBySlug(card.slug);
+      const linked = new RegExp(`href="(/en)?/business/${card.slug}"`).test(html);
+      expect(linked, `${card.slug}: card shown only when its listing is public`).toBe(Boolean(listing));
+    }
+    expect(siteProfiles.arizona.home.featuredCards.find((card) => card.slug === 'bido-cafe')?.line1En).toBe('');
+  });
+
   it('hides News & Community when the newest story is more than 30 days old, and shows it again when news resumes', async () => {
     const [{ HomePageView }, { getCurrentArticlesAsync }] = await Promise.all([
       import('@/views/home-page'),
