@@ -27,7 +27,10 @@ export function normalizeClaimEmail(value: unknown): string {
 }
 
 // Reads the "amr" (how the user signed in) from the session's access token.
-// Only call this with a token Supabase already accepted for this user.
+// The payload is decoded without checking the signature, so the token MUST be
+// the one Supabase validated for this user: `requireApiUser(...).accessToken`
+// (the Bearer or cookie token passed to getUser, or the refreshed session's
+// token). Never pass a token read from the request separately.
 export function sessionSignInMethods(accessToken: string | null | undefined): string[] {
   if (!accessToken) {
     return [];

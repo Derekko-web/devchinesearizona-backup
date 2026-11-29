@@ -8,6 +8,7 @@ import {
   REFRESH_TOKEN_COOKIE,
   getServerAuthFromRequest,
   readAuthTokensFromRequest,
+  resolveServerAuthTokens,
   writeSessionCookies,
 } from '@/lib/server-auth';
 import { isSupabaseConfigured } from '@/lib/supabase';
@@ -19,12 +20,18 @@ type RequireApiUserResult =
       profile: null;
       sessionToPersist: null;
       user: null;
+      accessToken: null;
     }
   | {
       profile: AppProfileRow | null;
       response: null;
       sessionToPersist: Session | null;
       user: User;
+      // The exact access token Supabase validated for `user` (a Bearer token,
+      // the cookie token, or the refreshed session's token). Code that reads
+      // claims from the token, such as how the user signed in, must use this
+      // and never re-read the request (#537).
+      accessToken: string;
     };
 
 function authRequiredMessage(locale: Locale, actionLabel?: string): string {
@@ -68,6 +75,7 @@ export async function requireApiUser(
       profile: null,
       sessionToPersist: null,
       user: null,
+      accessToken: null,
     };
   }
 
@@ -85,11 +93,15 @@ export async function requireApiUser(
       profile: null,
       sessionToPersist: null,
       user: null,
+      accessToken: null,
     };
   }
 
-  const auth = await getServerAuthFromRequest(request);
-  if (!auth.user) {
+  // A Bearer token is validated as itself; the cookie path is unchanged.
+  const bearerToken = readBearerToken(request);
+  const bearerAuth = bearerToken ? await resolveServerAuthTokens({ accessToken: bearerToken }) : null;
+  const auth = bearerAuth?.user ? bearerAuth : await getServerAuthFromRequest(request);
+  if (!auth.user || !auth.accessToken) {
     return {
       response: NextResponse.json(
         {
@@ -100,6 +112,7 @@ export async function requireApiUser(
       profile: null,
       sessionToPersist: null,
       user: null,
+      accessToken: null,
     };
   }
 
@@ -110,6 +123,7 @@ export async function requireApiUser(
     response: null,
     sessionToPersist: auth.didRefresh ? auth.session : null,
     user: auth.user,
+    accessToken: auth.accessToken,
   };
 }
 

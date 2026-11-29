@@ -8,7 +8,6 @@ import { submitBusinessClaim } from '@/lib/directory-moderation';
 import { resolveLocale } from '@/lib/i18n';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { recordAnalyticsEvent } from '@/lib/runtime-store';
-import { readAuthTokensFromRequest } from '@/lib/server-auth';
 import { withLocale } from '@/lib/routing';
 
 function requesterKey(request: NextRequest): string {
@@ -85,14 +84,10 @@ export async function POST(request: NextRequest) {
     recordAnalyticsEvent('claim_submission', claim.businessSlug ?? claim.businessName, '/add-business');
 
     // Instant approval (#537) when the owner signed in with Google using the
-    // listing's email on record. The token is the one Supabase just accepted
-    // for this user (refreshed if it had expired).
+    // listing's email on record. Only the token Supabase validated for this
+    // user is used; the request is never re-read for a token here.
     const approvedSlug = auth.user
-      ? await autoApproveClaimIfEligible({
-          user: auth.user,
-          accessToken: auth.sessionToPersist?.access_token ?? readAuthTokensFromRequest(request).accessToken,
-          claim,
-        })
+      ? await autoApproveClaimIfEligible({ user: auth.user, accessToken: auth.accessToken, claim })
       : null;
 
     // Best effort: the claim is saved even if this email fails or email is off (#464).
