@@ -1,3 +1,4 @@
+import { publicContactEmail } from '@/lib/contact-email';
 import { defaultSiteProfile, hasLiveDirectoryData, type SiteProfile } from '@/lib/site-config';
 import type { Locale } from '@/lib/types';
 
@@ -258,7 +259,8 @@ export function getAdvertisePlans(site: SiteProfile = defaultSiteProfile): Adver
 }
 
 export function getAdvertisePageCopy(locale: Locale, site: SiteProfile = defaultSiteProfile) {
-  const email = site.publisher.contactEmail;
+  // Null while the mailbox cannot receive mail (#541): the form is the way in.
+  const email = publicContactEmail(site);
 
   return {
     eyebrow: pick(locale, { en: site.brandName, zh: site.brandNameZh }),
@@ -321,10 +323,15 @@ export function getAdvertisePageCopy(locale: Locale, site: SiteProfile = default
           en: 'One-time services can be cancelled for a full refund before we start the work.',
           zh: '一次性服務在我們開始製作前取消，可全額退款。',
         }),
-        pick(locale, {
-          en: `To cancel or ask for a refund, send us a message with the form below, or email ${email}.`,
-          zh: `如需取消或退款，請用下方表單留言給我們，或寄信至 ${email}。`,
-        }),
+        email
+          ? pick(locale, {
+              en: `To cancel or ask for a refund, send us a message with the form below, or email ${email}.`,
+              zh: `如需取消或退款，請用下方表單留言給我們，或寄信至 ${email}。`,
+            })
+          : pick(locale, {
+              en: 'To cancel or ask for a refund, send us a message with the form below.',
+              zh: '如需取消或退款，請用下方表單留言給我們。',
+            }),
       ],
     },
     contact: {
@@ -350,13 +357,18 @@ export function getAdvertisePageCopy(locale: Locale, site: SiteProfile = default
   };
 }
 
-// The inquiry form opens a ready-to-send email to the site's contact address,
-// so nothing is stored on the server and nothing can be lost in transit.
+// A ready-to-send email to the site's contact address: the second option under
+// the inquiry form. Null while the mailbox cannot receive mail (#541).
 export function buildAdvertiseInquiryMailto(
   input: AdvertiseInquiryInput,
   locale: Locale,
   site: SiteProfile = defaultSiteProfile
-): string {
+): string | null {
+  const email = publicContactEmail(site);
+  if (!email) {
+    return null;
+  }
+
   const plan = getAdvertisePlans(site).find((item) => item.id === input.planId);
   const planLabel = plan
     ? `${plan.name.en} / ${plan.name.zh} (${formatAdvertisePlanPrice(plan, 'en')})`
@@ -376,5 +388,5 @@ export function buildAdvertiseInquiryMailto(
     .join('\n')
     .trimEnd();
 
-  return `mailto:${site.publisher.contactEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  return `mailto:${email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }

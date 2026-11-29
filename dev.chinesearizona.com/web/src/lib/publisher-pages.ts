@@ -1,4 +1,5 @@
 import type { Locale } from '@/lib/types';
+import { publicContactEmail } from '@/lib/contact-email';
 import { defaultSiteProfile, type SiteProfile } from '@/lib/site-config';
 
 export const publisherPageSlugs = [
@@ -43,7 +44,8 @@ export function getPublisherPageCopy(
   const regionName = site.regionName;
   const regionNameZh = site.regionNameZh;
   const domain = site.domain;
-  const contactEmail = site.publisher.contactEmail;
+  // Null while the mailbox cannot receive mail (#541): point to the form instead.
+  const contactEmail = publicContactEmail(site);
   const updatedLabel = copy(locale, site.publisher.updatedLabel.en, site.publisher.updatedLabel.zh);
 
   if (slug === 'about') {
@@ -112,16 +114,27 @@ export function getPublisherPageCopy(
         '可透過本頁聯絡我們進行內容修正、商家資料更新、商家認領、社群投稿與廣告合作詢問。'
       ),
       sections: [
-        {
-          heading: copy(locale, 'Email', '電子郵件'),
-          body: [
-            copy(
-              locale,
-              `For corrections, owner requests, privacy questions, and advertising inquiries, email ${contactEmail}.`,
-              `如需內容修正、商家主理人申請、隱私問題或廣告合作，請寄信至 ${contactEmail}。`
-            ),
-          ],
-        },
+        contactEmail
+          ? {
+              heading: copy(locale, 'Email', '電子郵件'),
+              body: [
+                copy(
+                  locale,
+                  `For corrections, owner requests, privacy questions, and advertising inquiries, email ${contactEmail}.`,
+                  `如需內容修正、商家主理人申請、隱私問題或廣告合作，請寄信至 ${contactEmail}。`
+                ),
+              ],
+            }
+          : {
+              heading: copy(locale, 'Send Us a Message', '留言給我們'),
+              body: [
+                copy(
+                  locale,
+                  'For corrections, owner requests, privacy questions, and advertising inquiries, use the message form on this page. We reply using the email or phone number you leave.',
+                  '如需內容修正、商家主理人申請、隱私問題或廣告合作，請使用本頁的留言表單，我們會透過你留下的 Email 或電話回覆。'
+                ),
+              ],
+            },
         {
           heading: copy(locale, 'Business Listings', '商家資料'),
           body: [
@@ -220,11 +233,17 @@ export function getPublisherPageCopy(
         {
           heading: copy(locale, 'Choices and Requests', '選擇與請求'),
           body: [
-            copy(
-              locale,
-              `You may request correction or removal of personal information, business listing details, or community submissions by contacting ${contactEmail}. Some records may be retained when needed for security, legal compliance, dispute handling, or abuse prevention.`,
-              `你可以寄信至 ${contactEmail} 要求修正或移除個人資訊、商家資料或社群投稿。基於安全、法規遵循、爭議處理或防止濫用，部分紀錄可能會保留。`
-            ),
+            contactEmail
+              ? copy(
+                  locale,
+                  `You may request correction or removal of personal information, business listing details, or community submissions by contacting ${contactEmail}. Some records may be retained when needed for security, legal compliance, dispute handling, or abuse prevention.`,
+                  `你可以寄信至 ${contactEmail} 要求修正或移除個人資訊、商家資料或社群投稿。基於安全、法規遵循、爭議處理或防止濫用，部分紀錄可能會保留。`
+                )
+              : copy(
+                  locale,
+                  'You may request correction or removal of personal information, business listing details, or community submissions by sending us a message through the form on our contact page. Some records may be retained when needed for security, legal compliance, dispute handling, or abuse prevention.',
+                  '你可以透過聯絡頁的留言表單，要求修正或移除個人資訊、商家資料或社群投稿。基於安全、法規遵循、爭議處理或防止濫用，部分紀錄可能會保留。'
+                ),
           ],
         },
       ],

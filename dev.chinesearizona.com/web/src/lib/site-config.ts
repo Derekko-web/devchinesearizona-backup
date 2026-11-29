@@ -122,6 +122,7 @@ function createUnconfiguredSiteProfile(host: string): SiteProfile {
     },
     publisher: {
       contactEmail: defaultSiteProfile.publisher.contactEmail,
+      contactEmailReceivesMail: defaultSiteProfile.publisher.contactEmailReceivesMail,
       updatedLabel: defaultSiteProfile.publisher.updatedLabel,
     },
     runtime: {

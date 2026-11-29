@@ -112,6 +112,9 @@ export type SiteSeoConfig = {
 
 export type SitePublisherConfig = {
   contactEmail: string;
+  // Whether contactEmail actually receives mail. While false, the site never
+  // prints the address or links to it; visitors use the on-site message form.
+  contactEmailReceivesMail: boolean;
   updatedLabel: LocalizedText;
 };
 

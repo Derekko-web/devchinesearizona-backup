@@ -185,6 +185,8 @@ export const sfBaySiteProfile: SiteProfile = {
   },
   publisher: {
     contactEmail: 'hello@chinesesfbay.com',
+    // Off until the mailbox has MX records and receives mail (#541).
+    contactEmailReceivesMail: false,
     updatedLabel: {
       en: 'Last updated: May 30, 2026',
       zh: '最後更新：2026 年 5 月 30 日',

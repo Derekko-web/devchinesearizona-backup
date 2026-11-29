@@ -145,6 +145,73 @@ describe('POST /api/advertise/inquiries', () => {
   });
 });
 
+describe('POST /api/advertise/inquiries with a /contact message (#541)', () => {
+  const contactBody = {
+    kind: 'contact',
+    name: ' Wei Chen ',
+    contact: '480-555-0199',
+    message: 'The hours on my listing are wrong.',
+    pagePath: '/zh/contact',
+    company_website: '',
+  };
+
+  it('saves the message in the inquiry table, marked as a contact message', async () => {
+    const { POST, checkRateLimit, supabase } = await loadRoute();
+
+    const response = await POST(inquiryRequest(contactBody, { host: 'chinesearizona.com', 'x-locale': 'zh' }));
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body.message).toBe('謝謝！我們已收到你的訊息，會透過你留下的 Email 或電話回覆你。');
+    // Same abuse protection as advertising inquiries.
+    expect(checkRateLimit).toHaveBeenCalledWith('advertise-inquiry:203.0.113.7', 5, 600_000);
+    const insert = supabase!.calls.find((call) => call.ops.some(([op]) => op === 'insert'));
+    expect(insert?.table).toBe('advertise_inquiries');
+    expect(opArgs(insert, 'insert')[0]).toEqual({
+      site_key: 'arizona',
+      plan_id: 'contact-form',
+      name: 'Wei Chen',
+      business_name: '(contact page message)',
+      contact: '480-555-0199',
+      message: 'The hours on my listing are wrong.',
+      locale: 'zh',
+      page_path: '/zh/contact',
+    });
+  });
+
+  it('needs a name, a way to reach them and a message, and ignores bots', async () => {
+    const { POST, supabase } = await loadRoute();
+
+    for (const missing of ['name', 'contact', 'message']) {
+      const response = await POST(inquiryRequest({ ...contactBody, [missing]: '  ' }));
+      expect(response.status).toBe(400);
+      expect((await response.json()).message).toBe('Please fill in your name, how to reach you and your message.');
+    }
+    // No business name is asked for on /contact.
+    expect((await POST(inquiryRequest(contactBody))).status).toBe(200);
+
+    const bot = await POST(inquiryRequest({ ...contactBody, company_website: 'spam.example' }));
+    expect(bot.status).toBe(200);
+    expect(supabase!.calls.filter((call) => call.ops.some(([op]) => op === 'insert'))).toHaveLength(1);
+  });
+
+  it('builds a contact message email without the advertising reply promise', async () => {
+    const { buildAdvertiseInquiryEmail, parseContactMessageInput } = await import('@/lib/advertise-inquiries');
+    const { siteProfiles } = await import('@/lib/site-config');
+
+    const email = buildAdvertiseInquiryEmail({
+      inquiry: parseContactMessageInput({ ...contactBody, contact: 'wei@example.com' }, 'en'),
+      locale: 'en',
+      site: siteProfiles.arizona,
+    });
+
+    expect(email.subject).toBe('Contact message / 聯絡訊息: Wei Chen (ChineseArizona)');
+    expect(email.text).toContain('The hours on my listing are wrong.');
+    expect(email.text).not.toContain('one business day');
+    expect(email.replyTo).toBe('wei@example.com');
+  });
+});
+
 describe('advertise inquiry email', () => {
   it('emails the admin when email is set up, replying to the business when they gave an email', async () => {
     const sendEmail = vi.fn().mockResolvedValue(undefined);
@@ -230,5 +297,36 @@ describe('getRecentAdvertiseInquiries', () => {
     });
     expect(inquiry.planName).toContain('/');
     expect(inquiry.message).toBeUndefined();
+    expect(inquiry.kind).toBe('advertise');
+  });
+
+  it('marks /contact messages so the admin list can label them (#541)', async () => {
+    const supabase = fakeSupabase({
+      rows: [
+        {
+          id: 'inq-2',
+          site_key: 'arizona',
+          plan_id: 'contact-form',
+          name: 'Wei Chen',
+          business_name: '(contact page message)',
+          contact: '480-555-0199',
+          message: 'The hours on my listing are wrong.',
+          locale: 'en',
+          created_at: '2026-11-29T20:00:00.000Z',
+          notified_at: null,
+          notify_error: 'email_not_configured',
+        },
+      ],
+    });
+    vi.doMock('@/lib/supabase', async (importOriginal) => ({
+      ...(await importOriginal<typeof import('@/lib/supabase')>()),
+      getSupabaseServiceClient: () => supabase.client,
+    }));
+    const { getRecentAdvertiseInquiries } = await import('@/lib/advertise-inquiries');
+
+    const [message] = await getRecentAdvertiseInquiries();
+
+    expect(message).toMatchObject({ kind: 'contact', siteName: 'ChineseArizona', message: 'The hours on my listing are wrong.' });
+    expect(message.planName).toBeUndefined();
   });
 });

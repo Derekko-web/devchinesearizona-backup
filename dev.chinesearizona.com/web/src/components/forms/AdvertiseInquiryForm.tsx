@@ -5,6 +5,7 @@ import { useState, type FormEvent } from 'react';
 
 import { buildAdvertiseInquiryMailto, getAdvertisePlans, isAdvertisePlanId } from '@/lib/advertise';
 import { INQUIRY_HONEYPOT_FIELD } from '@/lib/business-inquiry-fields';
+import { publicContactEmail } from '@/lib/contact-email';
 import type { SiteProfile } from '@/lib/site-config';
 import type { Locale } from '@/lib/types';
 
@@ -43,6 +44,8 @@ export function AdvertiseInquiryForm({ locale, site, initialPlanId }: AdvertiseI
   const [state, setState] = useState<SubmitState>({ kind: 'idle' });
   const plans = getAdvertisePlans(site);
   const zh = locale === 'zh';
+  // Null while the mailbox cannot receive mail (#541): no email-app option then.
+  const contactEmail = publicContactEmail(site);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -106,8 +109,10 @@ export function AdvertiseInquiryForm({ locale, site, initialPlanId }: AdvertiseI
       return;
     }
 
-    const input = readInput(form);
-    event.currentTarget.href = buildAdvertiseInquiryMailto(input, locale, site);
+    const href = buildAdvertiseInquiryMailto(readInput(form), locale, site);
+    if (href) {
+      event.currentTarget.href = href;
+    }
   }
 
   return (
@@ -214,17 +219,19 @@ export function AdvertiseInquiryForm({ locale, site, initialPlanId }: AdvertiseI
         ) : null}
       </div>
 
-      <p className="text-xs leading-5 text-[#7b685b]">
-        {zh ? '想用自己的 Email 寄出？' : 'Prefer your own email app? '}
-        <a
-          href={`mailto:${site.publisher.contactEmail}`}
-          onClick={openEmailApp}
-          className="font-semibold text-brand-700 underline underline-offset-4"
-        >
-          {zh ? '用郵件程式開啟這則訊息' : 'Open this message in your email app'}
-        </a>
-        {zh ? '。' : '.'}
-      </p>
+      {contactEmail ? (
+        <p className="text-xs leading-5 text-[#7b685b]">
+          {zh ? '想用自己的 Email 寄出？' : 'Prefer your own email app? '}
+          <a
+            href={`mailto:${contactEmail}`}
+            onClick={openEmailApp}
+            className="font-semibold text-brand-700 underline underline-offset-4"
+          >
+            {zh ? '用郵件程式開啟這則訊息' : 'Open this message in your email app'}
+          </a>
+          {zh ? '。' : '.'}
+        </p>
+      ) : null}
     </form>
   );
 }

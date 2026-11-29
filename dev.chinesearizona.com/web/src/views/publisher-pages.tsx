@@ -1,6 +1,8 @@
 import { Mail, ShieldCheck } from 'lucide-react';
 import Link from 'next/link';
 
+import { ContactMessageForm } from '@/components/forms/ContactMessageForm';
+import { publicContactEmail } from '@/lib/contact-email';
 import { getPublisherPageCopy, type PublisherPageSlug } from '@/lib/publisher-pages';
 import { withLocale } from '@/lib/routing';
 import { getCurrentSiteProfile } from '@/lib/site-config.server';
@@ -15,6 +17,8 @@ export async function PublisherPageView({
 }) {
   const site = await getCurrentSiteProfile();
   const page = getPublisherPageCopy(slug, locale, site);
+  // Null while the mailbox cannot receive mail (#541).
+  const contactEmail = publicContactEmail(site);
 
   return (
     <main className="min-h-screen bg-[#fbf7f0] text-[#2d211b]">
@@ -71,31 +75,55 @@ export async function PublisherPageView({
           ))}
         </div>
 
-        <div className="mt-8 flex flex-col gap-3 rounded-[8px] border border-[#e4d6c7] bg-[#fffaf3] p-6 sm:flex-row sm:items-center sm:justify-between">
-          <div>
+        {slug === 'contact' ? (
+          // The message form works today; the mailbox may not (#541).
+          <div id="contact-message" className="mt-8 rounded-[8px] border border-[#e4d6c7] bg-[#fffaf3] p-6">
             <h2 className="text-xl font-semibold tracking-tight text-[#2b2019]">
-              {locale === 'zh' ? '需要修正或聯絡？' : 'Need a correction or contact?'}
+              {locale === 'zh' ? '留言給我們' : 'Send us a message'}
             </h2>
             <p className="mt-2 text-sm leading-6 text-[#6b5a50]">
               {locale === 'zh'
                 ? '請附上頁面網址與具體問題，方便我們快速核對。'
                 : 'Include the page URL and the specific issue so we can review it quickly.'}
             </p>
+            <div className="mt-5">
+              <ContactMessageForm locale={locale} />
+            </div>
+            {contactEmail ? (
+              <p className="mt-4 text-sm leading-6 text-[#6b5a50]">
+                {locale === 'zh' ? '也可以寄信至 ' : 'You can also email '}
+                <a
+                  href={`mailto:${contactEmail}`}
+                  className="inline-flex items-center gap-1 font-semibold text-brand-700 underline decoration-brand-300 underline-offset-4"
+                >
+                  <Mail className="h-4 w-4" aria-hidden="true" />
+                  {contactEmail}
+                </a>
+                {locale === 'zh' ? '。' : '.'}
+              </p>
+            ) : null}
           </div>
-          <Link
-            href={slug === 'contact' ? `mailto:${site.publisher.contactEmail}` : withLocale(locale, '/contact')}
-            className="inline-flex h-11 items-center justify-center gap-2 rounded-[8px] bg-brand-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-brand-700"
-          >
-            <Mail className="h-4 w-4" aria-hidden="true" />
-            {slug === 'contact'
-              ? locale === 'zh'
-                ? '寄送 Email'
-                : 'Email Us'
-              : locale === 'zh'
-                ? '前往聯絡頁'
-                : 'Contact Page'}
-          </Link>
-        </div>
+        ) : (
+          <div className="mt-8 flex flex-col gap-3 rounded-[8px] border border-[#e4d6c7] bg-[#fffaf3] p-6 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="text-xl font-semibold tracking-tight text-[#2b2019]">
+                {locale === 'zh' ? '需要修正或聯絡？' : 'Need a correction or contact?'}
+              </h2>
+              <p className="mt-2 text-sm leading-6 text-[#6b5a50]">
+                {locale === 'zh'
+                  ? '請附上頁面網址與具體問題，方便我們快速核對。'
+                  : 'Include the page URL and the specific issue so we can review it quickly.'}
+              </p>
+            </div>
+            <Link
+              href={withLocale(locale, '/contact')}
+              className="inline-flex h-11 items-center justify-center gap-2 rounded-[8px] bg-brand-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-brand-700"
+            >
+              <Mail className="h-4 w-4" aria-hidden="true" />
+              {locale === 'zh' ? '前往聯絡頁' : 'Contact Page'}
+            </Link>
+          </div>
+        )}
       </section>
     </main>
   );

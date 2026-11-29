@@ -60,6 +60,11 @@ const allContactEmails = [
   'hello@chineseaustin.com',
 ];
 
+// The same profile with its mailbox turned on (#541): the address comes back.
+function withWorkingMailbox<T extends { publisher: object }>(site: T): T {
+  return { ...site, publisher: { ...site.publisher, contactEmailReceivesMail: true } };
+}
+
 describe('advertise plans', () => {
   it('publishes the launch prices Derek approved on Nov 25, 2026', async () => {
     const { formatAdvertisePlanPrice, getAdvertisePlans } = await import('@/lib/advertise');
@@ -112,13 +117,13 @@ describe('advertise plans', () => {
         message: 'Interested in the dining category.',
       },
       'zh',
-      siteProfiles.austin
+      withWorkingMailbox(siteProfiles.austin)
     );
-    const url = new URL(href);
+    const url = new URL(href!);
     const subject = url.searchParams.get('subject') ?? '';
     const body = url.searchParams.get('body') ?? '';
 
-    expect(href.startsWith('mailto:hello@chineseaustin.com?')).toBe(true);
+    expect(href!.startsWith('mailto:hello@chineseaustin.com?')).toBe(true);
     expect(subject).toContain('Golden Tea House');
     expect(subject).toContain('ChineseAustin');
     expect(body).toContain('Name / 姓名: Amy Chen');
@@ -128,16 +133,23 @@ describe('advertise plans', () => {
     expect(body).toContain('Interested in the dining category.');
 
     const noPlan = new URL(
-      buildAdvertiseInquiryMailto({ name: 'A', businessName: 'B', contact: 'c', planId: 'nope' }, 'en')
+      buildAdvertiseInquiryMailto(
+        { name: 'A', businessName: 'B', contact: 'c', planId: 'nope' },
+        'en',
+        withWorkingMailbox(siteProfiles.arizona)
+      )!
     );
     expect(noPlan.searchParams.get('body')).toContain('Plan / 方案: Not sure yet / 尚未決定');
     expect(noPlan.pathname).toBe('hello@chinesearizona.com');
+
+    // While the mailbox cannot receive mail, there is no email to open (#541).
+    expect(buildAdvertiseInquiryMailto({ name: 'A', businessName: 'B', contact: 'c' }, 'en')).toBeNull();
   });
 });
 
 describe('AdvertisePageView', () => {
   it.each(siteKeys.flatMap((key) => [[key, 'en'] as const, [key, 'zh'] as const]))(
-    'renders the %s site in %s with its own brand, email and prices',
+    'renders the %s site in %s with its own brand and prices, and no bouncing address',
     async (siteKey, locale) => {
       const [{ AdvertisePageView }, { siteProfiles }] = await Promise.all([
         import('@/views/advertise-page'),
@@ -147,7 +159,9 @@ describe('AdvertisePageView', () => {
       const html = renderToStaticMarkup(<AdvertisePageView locale={locale} site={site} />);
 
       expect(html).toContain(locale === 'zh' ? '廣告合作' : 'Advertise with us');
-      expect(html).toContain(site.publisher.contactEmail);
+      // The mailbox cannot receive mail yet, so the address is not shown (#541).
+      expect(html).not.toContain(site.publisher.contactEmail);
+      expect(html).not.toContain('mailto:');
       expect(html).toContain(site.brandName);
       expect(html).toContain('$199');
       expect(html).toContain('$590');
@@ -169,7 +183,10 @@ describe('AdvertisePageView', () => {
       // The form sends to our server; the email app is only a second option (#474).
       expect(html).toContain(locale === 'zh' ? '送出詢問' : 'Send inquiry');
       expect(html).toContain(locale === 'zh' ? '一個工作天內回覆' : 'We reply within one business day.');
-      expect(html).toContain(locale === 'zh' ? '用郵件程式開啟這則訊息' : 'Open this message in your email app');
+      expect(html).not.toContain(locale === 'zh' ? '用郵件程式開啟這則訊息' : 'Open this message in your email app');
+      expect(html).toContain(
+        locale === 'zh' ? '如需取消或退款，請用下方表單留言給我們。' : 'To cancel or ask for a refund, send us a message with the form below.'
+      );
       expect(html).toContain('name="company_website"');
       expect(html).not.toContain(locale === 'zh' ? '用 Email 送出詢問' : 'Send inquiry by email');
       expect(html).toContain(`href="${locale === 'zh' ? '/zh' : ''}/add-business"`);
@@ -189,6 +206,20 @@ describe('AdvertisePageView', () => {
       }
     }
   );
+
+  it.each(['en', 'zh'] as const)('shows the address again in %s once the mailbox receives mail (#541)', async (locale) => {
+    const [{ AdvertisePageView }, { siteProfiles }] = await Promise.all([
+      import('@/views/advertise-page'),
+      import('@/lib/site-config'),
+    ]);
+    const html = renderToStaticMarkup(
+      <AdvertisePageView locale={locale} site={withWorkingMailbox(siteProfiles.arizona)} />
+    );
+
+    expect(html).toContain('href="mailto:hello@chinesearizona.com"');
+    expect(html).toContain(locale === 'zh' ? '用郵件程式開啟這則訊息' : 'Open this message in your email app');
+    expect(html).toContain(locale === 'zh' ? '或寄信至 hello@chinesearizona.com' : 'or email hello@chinesearizona.com');
+  });
 
   it('preselects the plan a visitor asked about', async () => {
     const { AdvertisePageView } = await import('@/views/advertise-page');
