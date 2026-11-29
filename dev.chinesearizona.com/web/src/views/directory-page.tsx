@@ -2,7 +2,6 @@ import { Building2, MapPin, Search } from 'lucide-react';
 import Link from 'next/link';
 
 import { DirectoryFilters } from '@/components/DirectoryFilters';
-import { EmptyState } from '@/components/EmptyState';
 import { TrackedLink } from '@/components/TrackedLink';
 import {
   countActiveDirectoryFilters,
@@ -10,8 +9,9 @@ import {
   getDirectoryFilterOptions,
 } from '@/lib/directory';
 import { isPaymentFilter, isSpokenLanguage } from '@/lib/business-bilingual';
+import { searchCategorySuggestions } from '@/lib/directory-search';
 import { t } from '@/lib/i18n';
-import { isIndexableListingCount, metroCategoryPath } from '@/lib/metro-categories';
+import { getLocalizedCityName, isIndexableListingCount, metroCategoryPath } from '@/lib/metro-categories';
 import { absoluteUrl } from '@/lib/seo';
 import { JsonLd } from '@/lib/schema';
 import { withLocale } from '@/lib/routing';
@@ -151,9 +151,29 @@ export async function DirectoryPageView({
       ? site.description.zh
       : site.description.en
     : null;
+  const cityLabels = Object.fromEntries(cities.map((city) => [city, getLocalizedCityName(city, site, locale)]));
+  // When nothing matches, point at category pages instead of a dead end (#545):
+  // the ones the query names (牙醫 → medical), else the main ones.
+  const linkableCategory = (slug: string) =>
+    Boolean(categoryBySlug[slug]) && slug !== filters.category && isIndexableListingCount(categoryCounts[slug] ?? 0);
+  const queryCategorySlugs = hasListings
+    ? []
+    : searchCategorySuggestions(filters.q, { cityNamesZh: site.directory.cityNamesZh }).filter(linkableCategory);
+  const suggestedCategorySlugs = hasListings
+    ? []
+    : queryCategorySlugs.length > 0
+      ? queryCategorySlugs
+      : directoryQuickCategorySlugs.filter(linkableCategory);
+  const allCitiesHref = !hasListings && filters.city ? buildDirectoryHref(locale, { ...filters, city: undefined }) : null;
+  // Chips and the category filter offer only categories with 3+ public
+  // listings (#562); a selected category stays in the filter.
+  const hasEnoughListings = (slug: string) => isIndexableListingCount(categoryCounts[slug] ?? 0);
+  const filterCategories = categories.filter(
+    (category) => hasEnoughListings(category.slug) || category.slug === filters.category
+  );
   const quickCategories = directoryQuickCategorySlugs
     .map((slug) => categoryBySlug[slug])
-    .filter((category): category is (typeof categories)[number] => Boolean(category));
+    .filter((category): category is (typeof categories)[number] => Boolean(category) && hasEnoughListings(category.slug));
   const previousPageHref =
     directoryPage.currentPage > 1
       ? buildDirectoryHref(locale, { ...filters, page: directoryPage.currentPage - 1 })
@@ -269,7 +289,7 @@ export async function DirectoryPageView({
                   <option value="">{locale === 'zh' ? '全部城市' : 'All cities'}</option>
                   {cities.map((city) => (
                     <option key={city} value={city}>
-                      {city}
+                      {cityLabels[city]}
                     </option>
                   ))}
                 </select>
@@ -289,13 +309,9 @@ export async function DirectoryPageView({
             {quickCategories.map((category) => (
               <Link
                 key={category.slug}
-                // Categories with enough listings have an indexable landing page; send
-                // shoppers (and search engines) there instead of a filtered copy of /business.
-                href={
-                  isIndexableListingCount(categoryCounts[category.slug] ?? 0)
-                    ? withLocale(locale, metroCategoryPath(category.slug))
-                    : buildDirectoryHref(locale, { category: category.slug })
-                }
+                // Each chip's category has an indexable landing page; send shoppers
+                // (and search engines) there instead of a filtered copy of /business.
+                href={withLocale(locale, metroCategoryPath(category.slug))}
                 className="homepage-card inline-flex items-center rounded-full bg-[#f2e6d9] px-3.5 py-2 text-sm font-semibold text-[#5f4b3f] transition-colors hover:bg-[#ecdbc9] hover:text-brand-700"
               >
                 {t(category.name, locale)}
@@ -306,20 +322,14 @@ export async function DirectoryPageView({
       </section>
       <section className="border-b border-[#dccbbb] bg-[#fcf8f1]">
         <div className="mx-auto max-w-7xl px-4 py-7 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[310px_minmax(0,1fr)] xl:grid-cols-[330px_minmax(0,1fr)]">
-            <aside className="lg:sticky lg:top-24 lg:self-start">
-              <DirectoryFilters
-                locale={locale}
-                categories={categories}
-                cities={cities}
-                values={filters}
-              />
-            </aside>
-
-            <div className="space-y-4">
+          <div className="grid grid-cols-1 gap-x-6 gap-y-6 lg:grid-cols-[310px_minmax(0,1fr)] lg:grid-rows-[auto_1fr] lg:gap-y-4 xl:grid-cols-[330px_minmax(0,1fr)]">
+            {/* Count and "no results" come before the filters, so phones show them first (#545). */}
+            <div className="space-y-4 lg:col-start-2 lg:row-start-1">
               <div className="flex flex-wrap items-center justify-between gap-4 rounded-[22px] border border-[#e1d0bd] bg-[#fffaf3] px-4 py-4 text-sm text-[#6d584c] shadow-[0_20px_48px_-42px_rgba(74,49,27,0.45)]">
                 <div className="space-y-1.5">
-                  <div className="font-semibold text-[#30231c]">{summaryLine}</div>
+                  <div className="font-semibold text-[#30231c]" data-testid="directory-summary">
+                    {summaryLine}
+                  </div>
                 </div>
                 {renderDirectoryNavigation()}
               </div>
@@ -335,16 +345,62 @@ export async function DirectoryPageView({
               ) : null}
 
               {listings.length === 0 ? (
-                <EmptyState
-                  title={locale === 'zh' ? '目前沒有符合條件的結果' : 'No listings match these filters'}
-                  description={
-                    locale === 'zh'
-                      ? '可以放寬篩選條件，或直接提交你想看到的商家。'
-                      : 'Try broadening your search, or submit the business you wish existed here.'
-                  }
-                />
-              ) : (
-                listings.map((business) => (
+                <div
+                  data-testid="directory-no-results"
+                  className="rounded-[22px] border border-dashed border-[#d9c8b6] bg-white p-6 text-center shadow-sm sm:p-8"
+                >
+                  <h2 className="text-lg font-semibold text-[#30231c]">
+                    {locale === 'zh' ? '目前沒有符合條件的結果' : 'No listings match these filters'}
+                  </h2>
+                  <p className="mt-2 text-sm leading-6 text-[#6d584c]">
+                    {suggestedCategorySlugs.length > 0 || allCitiesHref
+                      ? locale === 'zh'
+                        ? allCitiesHref
+                          ? '試試全部城市，或直接看這些分類：'
+                          : '可以直接看這些分類：'
+                        : allCitiesHref
+                          ? 'Try all cities, or go straight to one of these categories:'
+                          : 'Go straight to one of these categories:'
+                      : locale === 'zh'
+                        ? '可以放寬篩選條件，或直接提交你想看到的商家。'
+                        : 'Try broadening your search, or submit the business you wish existed here.'}
+                  </p>
+                  <div className="mt-5 flex flex-wrap justify-center gap-2">
+                    {allCitiesHref ? (
+                      <Link
+                        href={allCitiesHref}
+                        className="inline-flex items-center rounded-full bg-brand-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-brand-700"
+                      >
+                        {locale === 'zh' ? '在全部城市搜尋' : 'Search all cities'}
+                      </Link>
+                    ) : null}
+                    {suggestedCategorySlugs.map((slug) => (
+                      <Link
+                        key={slug}
+                        href={withLocale(locale, metroCategoryPath(slug))}
+                        className="inline-flex items-center rounded-full bg-[#f2e6d9] px-4 py-2 text-sm font-semibold text-[#5f4b3f] transition-colors hover:bg-[#ecdbc9] hover:text-brand-700"
+                      >
+                        {t(categoryBySlug[slug].name, locale)}
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+            </div>
+
+            <aside className="lg:sticky lg:top-24 lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:self-start">
+              <DirectoryFilters
+                locale={locale}
+                categories={filterCategories}
+                cities={cities}
+                cityLabels={cityLabels}
+                values={filters}
+              />
+            </aside>
+
+            {listings.length > 0 ? (
+              <div className="space-y-4 lg:col-start-2 lg:row-start-2">
+                {listings.map((business) => (
                   <DirectoryListingCard
                     key={business.id}
                     business={business}
@@ -354,12 +410,12 @@ export async function DirectoryPageView({
                     site={site}
                     stateCode={site.stateCode}
                   />
-                ))
-              )}
-              {directoryPage.totalPages > 1 ? (
-                <div className="flex justify-end pt-2">{renderDirectoryNavigation()}</div>
-              ) : null}
-            </div>
+                ))}
+                {directoryPage.totalPages > 1 ? (
+                  <div className="flex justify-end pt-2">{renderDirectoryNavigation()}</div>
+                ) : null}
+              </div>
+            ) : null}
           </div>
         </div>
       </section>

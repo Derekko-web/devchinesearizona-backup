@@ -19,7 +19,7 @@ import { getDirectoryBusinesses } from '@/lib/directory';
 import { isIllustrationImageUrl } from '@/lib/directory-ai-replacements';
 import { localeLangAttribute, t } from '@/lib/i18n';
 import { getListingTrustLevel, listingTrustExplanation, listingTrustLabel, type ListingTrustLevel } from '@/lib/listing-trust';
-import { metroCategoryPath } from '@/lib/metro-categories';
+import { linkableCategorySlugs, metroCategoryPath } from '@/lib/metro-categories';
 import { isNewsFresh } from '@/lib/news-freshness';
 import { withLocale } from '@/lib/routing';
 import { JsonLd } from '@/lib/schema';
@@ -280,7 +280,7 @@ function FeaturedBusinessCard({
         </div>
 
         <div className="mt-auto text-[13px] leading-5 text-[#726055]">
-          <p>{copy(locale, card.line1En, card.line1Zh)}</p>
+          {copy(locale, card.line1En, card.line1Zh) ? <p>{copy(locale, card.line1En, card.line1Zh)}</p> : null}
           {copy(locale, card.line2En, card.line2Zh) ? (
             <p>{copy(locale, card.line2En, card.line2Zh)}</p>
           ) : null}
@@ -422,57 +422,34 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
           .filter((story, index, stories) => stories.findIndex((candidate) => candidate.href === story.href && candidate.title === story.title) === index)
           .slice(0, 3);
   const showNews = storyCards.length > 0 && isNewsFresh(storyCards.map((story) => story.publishedAt));
+  // Tiles and chips link only categories with 3+ public listings (#562).
+  const linkedCategories = new Set(linkableCategorySlugs(directoryListings));
+  const iconBySlug = new Map(getBusinessCategories().map((category) => [category.slug, category.icon]));
   const popularCategories = popularSearchSlugs
     .map((slug) => categoryBySlug.get(slug))
-    .filter((category): category is BusinessCategory => Boolean(category));
+    .filter((category): category is BusinessCategory => category !== undefined && linkedCategories.has(category.slug));
   const listedCount = directoryListings.length;
+  // The first seven that qualify, then "More".
+  const serviceTileCandidates: Array<{ slug: string; labelEn: string; labelZh: string }> = [
+    { slug: 'real-estate', labelEn: 'Real Estate', labelZh: '地產服務' },
+    { slug: 'legal-finance', labelEn: 'Legal', labelZh: '法律服務' },
+    { slug: 'legal-finance', labelEn: 'Finance', labelZh: '金融保險' },
+    { slug: 'medical', labelEn: 'Healthcare', labelZh: '醫療健康' },
+    { slug: 'education', labelEn: 'Education', labelZh: '教育培訓' },
+    { slug: 'home-services', labelEn: 'Home Services', labelZh: '家居服務' },
+    { slug: 'beauty-wellness', labelEn: 'Beauty & Wellness', labelZh: '美容養生' },
+    { slug: 'dining', labelEn: 'Dining', labelZh: '餐廳美食' },
+    { slug: 'shopping', labelEn: 'Shopping', labelZh: '購物零售' },
+  ];
   const trustedServiceTiles: TrustedServiceTile[] = [
-    {
-      slug: 'real-estate',
-      labelEn: 'Real Estate',
-      labelZh: '地產服務',
-      icon: categoryBySlug.get('real-estate')?.icon ?? 'briefcase',
-    },
-    {
-      slug: 'legal-finance',
-      labelEn: 'Legal',
-      labelZh: '法律服務',
-      icon: categoryBySlug.get('legal-finance')?.icon ?? 'briefcase',
-    },
-    {
-      slug: 'legal-finance',
-      labelEn: 'Finance',
-      labelZh: '金融保險',
-      icon: categoryBySlug.get('legal-finance')?.icon ?? 'briefcase',
-    },
-    {
-      slug: 'medical',
-      labelEn: 'Healthcare',
-      labelZh: '醫療健康',
-      icon: categoryBySlug.get('medical')?.icon ?? 'briefcase',
-    },
-    {
-      slug: 'education',
-      labelEn: 'Education',
-      labelZh: '教育培訓',
-      icon: categoryBySlug.get('education')?.icon ?? 'briefcase',
-    },
-    {
-      slug: 'home-services',
-      labelEn: 'Home Services',
-      labelZh: '家居服務',
-      icon: categoryBySlug.get('home-services')?.icon ?? 'briefcase',
-    },
-    {
-      slug: 'local-services',
-      labelEn: 'Auto',
-      labelZh: '汽車服務',
-      icon: categoryBySlug.get('local-services')?.icon ?? 'briefcase',
-    },
+    ...serviceTileCandidates
+      .filter((tile) => linkedCategories.has(tile.slug))
+      .slice(0, 7)
+      .map((tile) => ({ ...tile, icon: iconBySlug.get(tile.slug) ?? 'briefcase' })),
     {
       labelEn: 'More',
       labelZh: '更多分類',
-      icon: categoryBySlug.get('shopping')?.icon ?? 'briefcase',
+      icon: iconBySlug.get('shopping') ?? 'briefcase',
     },
   ];
 
@@ -529,6 +506,7 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
                       className="w-full bg-transparent pr-7 text-sm font-medium text-[#3a2b23] outline-none"
                       defaultValue={home.defaultSearchCity}
                     >
+                      <option value="">{copy(locale, 'All cities', '全部城市')}</option>
                       {home.launchCities.map((city) => (
                         <option key={city} value={city}>
                           {copy(
@@ -538,7 +516,6 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
                           )}
                         </option>
                       ))}
-                      <option value="">{copy(locale, 'All cities', '全部城市')}</option>
                     </select>
                   </label>
 
@@ -656,7 +633,8 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
               />
 
               <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                {home.featuredCards.map((card) => {
+                {/* A card links to its listing, so a listing the directory does not show gets no card (#549). */}
+                {home.featuredCards.filter((card) => Boolean(card.href) || listingBySlug.has(card.slug)).map((card) => {
                   const listing = listingBySlug.get(card.slug);
                   return (
                     <FeaturedBusinessCard
@@ -757,13 +735,7 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
                   return (
                     <Link
                       key={`${tile.labelEn}-${index}`}
-                      href={
-                        tile.slug && categoryBySlug.has(tile.slug)
-                          ? withLocale(locale, metroCategoryPath(tile.slug))
-                          : tile.slug
-                            ? buildDirectoryHref(locale, { category: tile.slug })
-                            : withLocale(locale, '/business')
-                      }
+                      href={tile.slug ? withLocale(locale, metroCategoryPath(tile.slug)) : withLocale(locale, '/business')}
                       className="homepage-card flex min-h-[94px] flex-col items-center justify-start gap-2 rounded-[18px] px-2 py-1.5 text-center transition-colors hover:text-brand-600"
                     >
                       <div className={`flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-full ${circleStyles[index % circleStyles.length]}`}>

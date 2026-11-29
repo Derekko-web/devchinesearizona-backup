@@ -12,7 +12,14 @@ function oppositeCopy(locale: string, en: string, zh: string) {
   return locale === 'zh' ? en : zh;
 }
 
-export default function Footer({ site = defaultSiteProfile }: { site?: SiteProfile }) {
+export default function Footer({
+  site = defaultSiteProfile,
+  linkedCategorySlugs = [],
+}: {
+  site?: SiteProfile;
+  // Categories with 3+ public listings; others are not linked (#562).
+  linkedCategorySlugs?: string[];
+}) {
   const pathname = usePathname();
   const locale = localeFromPath(pathname);
   const featurePillars = [
@@ -57,16 +64,17 @@ export default function Footer({ site = defaultSiteProfile }: { site?: SiteProfi
   ];
   // Every page links to the landing pages of the categories professionals pay
   // for, so search engines find and rank them. Plain labels: not every listing
-  // in a category has said it offers Chinese-language service.
+  // in a category has said it offers Chinese-language service. Labels match the
+  // headings of the pages they open (getMetroCategoryHeading; a test checks it).
   const professionalCategoryLinks =
     site.directory.listingSource.state === 'live'
       ? [
-          { slug: 'real-estate', label: locale === 'zh' ? '地產經紀' : 'Realtors' },
-          { slug: 'legal-finance', label: locale === 'zh' ? '律師與會計師' : 'Lawyers & Accountants' },
+          { slug: 'real-estate', label: locale === 'zh' ? '房地產經紀' : 'Realtors & Real Estate' },
+          { slug: 'legal-finance', label: locale === 'zh' ? '律師、會計與保險' : 'Lawyers, Accountants & Insurance' },
           { slug: 'medical', label: locale === 'zh' ? '醫師與診所' : 'Doctors & Clinics' },
-          { slug: 'education', label: locale === 'zh' ? '中文學校與補習' : 'Schools & Tutoring' },
+          { slug: 'education', label: locale === 'zh' ? '學校與補習' : 'Schools & Tutoring' },
           { slug: 'home-services', label: locale === 'zh' ? '居家維修' : 'Home Services' },
-        ].filter((item) => site.directory.categorySlugs.includes(item.slug))
+        ].filter((item) => site.directory.categorySlugs.includes(item.slug) && linkedCategorySlugs.includes(item.slug))
       : [];
 
   return (

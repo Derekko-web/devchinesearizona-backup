@@ -2440,6 +2440,76 @@ export const events: Event[] = [
     relatedBusinessSlugs: [],
     tags: ['lunar new year', 'school', 'chandler', '2027'],
   },
+  // The next two come from the CCAArizona entries in the guide
+  // lunar-new-year-2027-metro-phoenix (checked on the organizer's page on
+  // 2026-11-27); nothing beyond what the guide records (#554).
+  {
+    slug: 'ccaarizona-art-contest-award-ceremony-2027',
+    title: { en: 'CCAArizona Art Contest Award Ceremony 2027', zh: 'CCAArizona 美術比賽頒獎典禮（2027）' },
+    excerpt: {
+      en: 'The Chinese Cultural Association of Arizona lists its Art Contest Award Ceremony for Saturday, January 9, 2027, at noon at the North Tempe Multi-Generational Center in Tempe.',
+      zh: 'Chinese Cultural Association of Arizona（CCAArizona）公布，美術比賽頒獎典禮於 2027 年 1 月 9 日（星期六）中午在 Tempe 的 North Tempe Multi-Generational Center 舉行。',
+    },
+    description: [
+      {
+        en: 'CCAArizona, which holds its 37th annual Chinese New Year Festival at Tempe Beach Park on February 6 and 7, 2027, also lists this ceremony on its page.',
+        zh: 'CCAArizona 將於 2027 年 2 月 6 日與 7 日在 Tempe Beach Park 舉辦第 37 屆農曆新年文化節，也在官網公布了這場頒獎典禮。',
+      },
+      {
+        en: 'Check the organizer\'s page for details before you go.',
+        zh: '出發前請到主辦單位網頁確認細節。',
+      },
+    ],
+    heroImage:
+      'https://images.unsplash.com/photo-1513635269975-59663e0ac1ad?auto=format&fit=crop&w=1200&q=80',
+    organizer: 'Chinese Cultural Association of Arizona (CCAArizona)',
+    verifiedOrganizer: true,
+    venueName: 'North Tempe Multi-Generational Center',
+    address: 'North Tempe Multi-Generational Center, Tempe, AZ',
+    city: 'Tempe',
+    startDate: '2027-01-09T12:00:00-07:00',
+    ticketUrl: 'https://phoenixchineseweek.org/',
+    languageNote: {
+      en: 'Date, time, and place come from the organizer\'s page as of November 27, 2026. Check it again before you go.',
+      zh: '日期、時間與地點依主辦單位網頁 2026 年 11 月 27 日的內容整理，出發前請再確認。',
+    },
+    relatedBusinessSlugs: [],
+    tags: ['lunar new year', 'ccaarizona', 'art contest', 'tempe', '2027'],
+  },
+  {
+    slug: 'ccaarizona-chinese-new-year-banquet-2027',
+    title: { en: 'CCAArizona Chinese New Year Banquet Dinner 2027', zh: 'CCAArizona 新春晚宴（2027）' },
+    excerpt: {
+      en: 'The Chinese Cultural Association of Arizona lists a Chinese New Year Banquet Dinner on Saturday, February 20, 2027, from 6 to 9 p.m. at Great Wall Cuisine in Phoenix.',
+      zh: 'CCAArizona 公布，新春晚宴於 2027 年 2 月 20 日（星期六）晚上 6 點至 9 點在 Phoenix 的 Great Wall Cuisine 舉行。',
+    },
+    description: [
+      {
+        en: 'February 20, 2027 is also the Lantern Festival, the 15th day of the first lunar month, according to the Hong Kong Observatory calendar.',
+        zh: '依香港天文台曆書，2027 年 2 月 20 日也是元宵節（正月十五）。',
+      },
+      {
+        en: 'Check the organizer\'s page for details before you go.',
+        zh: '出發前請到主辦單位網頁確認細節。',
+      },
+    ],
+    heroImage:
+      'https://images.unsplash.com/photo-1513635269975-59663e0ac1ad?auto=format&fit=crop&w=1200&q=80',
+    organizer: 'Chinese Cultural Association of Arizona (CCAArizona)',
+    verifiedOrganizer: true,
+    venueName: 'Great Wall Cuisine',
+    address: 'Great Wall Cuisine, Phoenix, AZ',
+    city: 'Phoenix',
+    startDate: '2027-02-20T18:00:00-07:00',
+    endDate: '2027-02-20T21:00:00-07:00',
+    ticketUrl: 'https://phoenixchineseweek.org/',
+    languageNote: {
+      en: 'Date, time, and place come from the organizer\'s page as of November 27, 2026. Check it again before you go.',
+      zh: '日期、時間與地點依主辦單位網頁 2026 年 11 月 27 日的內容整理，出發前請再確認。',
+    },
+    relatedBusinessSlugs: [],
+    tags: ['lunar new year', 'ccaarizona', 'banquet', 'phoenix', '2027'],
+  },
   {
     slug: 'spring-festival-gala-arizona-art-academy-2026',
     title: { en: '2026 Spring Festival Gala: Chinese New Year Show', 'zh': '2026 春節聯歡晚會：中國新年演出' },

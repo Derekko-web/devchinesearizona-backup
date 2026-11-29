@@ -194,6 +194,27 @@ export function isIndexableListingCount(count: number): boolean {
   return count >= MIN_INDEXABLE_CATEGORY_LISTINGS;
 }
 
+export function countListingsByCategory(businesses: Pick<Business, 'categorySlug'>[]): Record<string, number> {
+  return businesses.reduce<Record<string, number>>((counts, business) => {
+    counts[business.categorySlug] = (counts[business.categorySlug] ?? 0) + 1;
+    return counts;
+  }, {});
+}
+
+// Categories with enough public listings to be linked from tiles, the footer
+// and filters (#562): the same threshold as an indexable category page.
+export function linkableCategorySlugs(businesses: Pick<Business, 'categorySlug'>[]): string[] {
+  const counts = countListingsByCategory(businesses);
+  return Object.keys(counts).filter((slug) => isIndexableListingCount(counts[slug]));
+}
+
+export async function getLinkableCategorySlugs(site: SiteProfile = defaultSiteProfile): Promise<string[]> {
+  if (!hasLiveDirectoryData(site) || site.directory.listingSource.state !== 'live') {
+    return [];
+  }
+  return linkableCategorySlugs(await getDirectoryBusinesses({}, { limit: METRO_DIRECTORY_FETCH_LIMIT, site }));
+}
+
 export function getMetroLabel(site: SiteProfile, locale: Locale): string {
   const label = metroLabels[site.key];
   if (label) {
@@ -461,7 +482,8 @@ export async function getMetroCategoryPageData(
 
   const { businesses, summaries } = await loadMetroDirectory(site);
   const summary = summaries.find((item) => item.category.slug === categorySlug);
-  if (!summary) {
+  // No "0 listings in 0 cities" page (#562): an empty category answers 404.
+  if (!summary || summary.count === 0) {
     return null;
   }
 

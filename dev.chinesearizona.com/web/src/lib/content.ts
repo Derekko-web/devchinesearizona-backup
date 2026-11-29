@@ -749,6 +749,40 @@ export function getEvents(): Event[] {
   );
 }
 
+const ARIZONA_UTC_OFFSET_MS = 7 * 60 * 60 * 1000; // Arizona keeps UTC-7 all year.
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// When an event is over: its end time, or without one, the end of its start
+// day in Arizona.
+function eventEndsAt(event: Pick<Event, 'startDate' | 'endDate'>): number {
+  const end = Date.parse(event.endDate ?? '');
+  if (!Number.isNaN(end)) {
+    return end;
+  }
+  const start = Date.parse(event.startDate);
+  if (Number.isNaN(start)) {
+    return Number.NaN;
+  }
+  return Math.floor((start - ARIZONA_UTC_OFFSET_MS) / DAY_MS) * DAY_MS + DAY_MS + ARIZONA_UTC_OFFSET_MS;
+}
+
+export function isPastEvent(event: Pick<Event, 'startDate' | 'endDate'>, now: Date = new Date()): boolean {
+  const endsAt = eventEndsAt(event);
+  return !Number.isNaN(endsAt) && endsAt <= now.getTime();
+}
+
+// Soonest first (#554).
+export function getUpcomingEvents(now: Date = new Date()): Event[] {
+  return getEvents().filter((event) => !isPastEvent(event, now));
+}
+
+// Most recent first.
+export function getPastEvents(now: Date = new Date()): Event[] {
+  return getEvents()
+    .filter((event) => isPastEvent(event, now))
+    .reverse();
+}
+
 export function getEventBySlug(slug: string): Event | undefined {
   return events.find((event) => event.slug === slug);
 }
@@ -809,7 +843,7 @@ export function getRelatedEvents(slugs: string[]): Event[] {
 }
 
 export function getFeaturedEvents(): Event[] {
-  return getEvents().slice(0, 3);
+  return getUpcomingEvents().slice(0, 3);
 }
 
 export function getDashboardSnapshot(ownerSlug = 'grace-lin') {

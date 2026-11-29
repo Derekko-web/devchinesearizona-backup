@@ -8,10 +8,11 @@ const arizonaFeaturedCards: SiteFeaturedShowcaseCard[] = [
     nameEn: 'Bido Cafe',
     nameZh: 'Bido Cafe',
     imageUrl: '/directory-ai-replacements/bido-cafe.webp',
-    line1En: '2050 N Alma School Rd #11',
-    line1Zh: '2050 N Alma School Rd #11',
-    line2En: 'Chandler, AZ 85224',
-    line2Zh: 'Chandler, AZ 85224',
+    // No typed address: the listing has none on record (issue #549).
+    line1En: '',
+    line1Zh: '',
+    line2En: '',
+    line2Zh: '',
   },
   {
     slug: 'hedy-li-phoenix',
@@ -129,7 +130,8 @@ export const arizonaSiteProfile: SiteProfile = {
       'moving',
     ],
     citySelectSuffix: { en: 'AZ', zh: 'AZ' },
-    defaultSearchCity: 'Tempe',
+    // All cities: a first search limited to one city usually found nothing (#545).
+    defaultSearchCity: '',
     launchCities: ['Phoenix', 'Chandler', 'Tempe', 'Mesa', 'Gilbert', 'Scottsdale'],
     cityNamesZh: {
       Phoenix: '鳳凰城',
@@ -212,7 +214,8 @@ export const arizonaSiteProfile: SiteProfile = {
       zh: '找到可信商家、在地服務與社區連結。',
     },
     citySelectSuffix: { en: 'AZ', zh: 'AZ' },
-    defaultSearchCity: 'Tempe',
+    // All cities: a first search limited to one city usually found nothing (#545).
+    defaultSearchCity: '',
     launchCities: ['Phoenix', 'Chandler', 'Tempe', 'Mesa', 'Gilbert', 'Scottsdale'],
     cityNamesZh: {
       Phoenix: '鳳凰城',

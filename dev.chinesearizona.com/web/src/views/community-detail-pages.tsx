@@ -67,7 +67,9 @@ export async function EventDetailPageView({ locale, slug }: { locale: Locale; sl
         <div className="space-y-8 p-8">
           <div className="space-y-4">
             <div className="inline-flex rounded-full bg-accent-50 px-2.5 py-1 text-xs font-semibold text-accent-600">
-              {event.verifiedOrganizer ? (locale === 'zh' ? '已驗證主辦單位' : 'Verified organizer') : event.organizer}
+              {/* The organizer's name, never a "verified" label: details are copied from a
+                  public page, and the event's note says which one (#569). */}
+              {event.organizer}
             </div>
             <h1 className="text-4xl font-bold tracking-tight text-slate-900">{t(event.title, locale)}</h1>
             <p className="max-w-3xl text-base leading-7 text-slate-600">{t(event.excerpt, locale)}</p>

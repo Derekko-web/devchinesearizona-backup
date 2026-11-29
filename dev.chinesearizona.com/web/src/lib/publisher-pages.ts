@@ -1,4 +1,5 @@
 import type { Locale } from '@/lib/types';
+import { canServeArizonaOnlyContent } from '@/lib/arizona-only-routes';
 import { publicContactEmail } from '@/lib/contact-email';
 import { defaultSiteProfile, type SiteProfile } from '@/lib/site-config';
 
@@ -35,6 +36,38 @@ function copy(locale: Locale, en: string, zh: string): string {
   return locale === 'zh' ? zh : en;
 }
 
+// The labels a listing can carry today (#457, #552). Keep in step with
+// src/lib/listing-trust.ts and the Sponsored / Featured badges.
+function listingLabelBullets(locale: Locale): string[] {
+  return [
+    copy(
+      locale,
+      'Verified / 認證商家: the business owner claimed the listing and we approved the claim.',
+      '認證商家（Verified）：業主已認領此商家頁面，並經我們審核通過。'
+    ),
+    copy(
+      locale,
+      'Listed from public sources / 資料來自公開來源: we put the listing together from public information; the owner has not confirmed it yet.',
+      '資料來自公開來源（Listed from public sources）：此頁整理自公開資訊，尚未經業主確認。'
+    ),
+    copy(
+      locale,
+      'Sponsored / 贊助: a paid placement. It is always labeled.',
+      '贊助（Sponsored）：付費版位，一律清楚標示。'
+    ),
+    copy(
+      locale,
+      'Featured / 精選: chosen by our editors. It is never sold.',
+      '精選（Featured）：由編輯挑選，絕不販售。'
+    ),
+    copy(
+      locale,
+      'No star ratings or review counts: we will show ratings only from reviews collected on this site, and we do not collect reviews yet.',
+      '不顯示星等或評論數：我們只會顯示本站收集的評論評分，目前尚未開放評論。'
+    ),
+  ];
+}
+
 export function getPublisherPageCopy(
   slug: PublisherPageSlug,
   locale: Locale,
@@ -43,7 +76,6 @@ export function getPublisherPageCopy(
   const brandName = site.brandName;
   const regionName = site.regionName;
   const regionNameZh = site.regionNameZh;
-  const domain = site.domain;
   // Null while the mailbox cannot receive mail (#541): point to the form instead.
   const contactEmail = publicContactEmail(site);
   const updatedLabel = copy(locale, site.publisher.updatedLabel.en, site.publisher.updatedLabel.zh);
@@ -55,18 +87,25 @@ export function getPublisherPageCopy(
       eyebrow: copy(locale, 'Publisher Profile', '平台介紹'),
       description: copy(
         locale,
-        `${brandName} is a bilingual ${regionName} publisher and local guide for Chinese, Taiwanese, Mandarin-speaking, and Asia-connected residents, families, students, and business owners.`,
-        `${brandName} 是服務${regionNameZh}華人、台灣人、中文使用者與亞洲連結家庭的雙語在地出版與生活指南。`
+        `${brandName} is a bilingual guide, in English and Traditional Chinese, for Chinese-speaking residents, newcomers, students, and families in ${regionName}.`,
+        `${brandName} 是以中文（繁體）與英文雙語呈現的在地指南，服務${regionNameZh}的華人居民、新移民、留學生與家庭。`
       ),
       sections: [
         {
           heading: copy(locale, 'What We Publish', '我們發布什麼'),
           body: [
-            copy(
-              locale,
-              `We publish bilingual local guides, ${regionName} news explainers, relocation resources, community listings, event information, and a practical business directory focused on ${regionName} life.`,
-              `我們發布雙語在地指南、${regionNameZh}新聞整理、搬遷資源、社群活動資訊，以及聚焦${regionNameZh}生活的實用商家目錄。`
-            ),
+            // Newcomer guides live on the Arizona site only.
+            canServeArizonaOnlyContent(site)
+              ? copy(
+                  locale,
+                  'A directory of local businesses and professionals, newcomer guides (housing, schools, health insurance, taxes and more), and community resources such as Chinese schools, churches, and clubs.',
+                  '在地商家與專業人士目錄、新移民指南（住房、學校、健康保險、報稅等），以及中文學校、教會與社團等社群資源。'
+                )
+              : copy(
+                  locale,
+                  'A directory of local businesses and professionals, and community resources such as Chinese schools, churches, and clubs.',
+                  '在地商家與專業人士目錄，以及中文學校、教會與社團等社群資源。'
+                ),
             copy(
               locale,
               `The site is built for readers who need context, not just search results: where to find a Chinese school, how to compare neighborhoods, which local services support Mandarin speakers, and what ${regionName} updates matter to newcomer families.`,
@@ -75,27 +114,23 @@ export function getPublisherPageCopy(
           ],
         },
         {
-          heading: copy(locale, 'How We Build Listings', '商家資料如何建立'),
+          heading: copy(locale, 'How Listings Are Labeled', '商家頁面的標示'),
           body: [
             copy(
               locale,
-              'Directory pages may combine owner submissions, public business information, local plaza research, community tips, and editorial review. Claimed, sponsored, and editor-verified signals are labeled separately so readers can understand why a listing appears.',
-              '商家頁面可能整合商家主理人提交、公開商家資訊、商場資料研究、社群提示與人工編輯審核。認領、贊助與編輯驗證會分開標示，讓讀者了解列表出現原因。'
+              "Most listings start from public information, such as the business's own website and map listings. Each listing page says where its information comes from.",
+              '多數商家頁面一開始整理自公開資訊，例如商家自己的網站與地圖資料。每個商家頁面都會說明資料來源。'
             ),
           ],
-          bullets: [
-            copy(locale, 'Sponsored placement does not change verification status.', '贊助排序不會改變驗證狀態。'),
-            copy(locale, 'Incomplete listings are treated as utility references until more details are confirmed.', '資訊不足的列表會以工具型參考處理，直到補齊更多資料。'),
-            copy(locale, 'Readers and owners can request corrections at any time.', '讀者與商家可隨時要求修正。'),
-          ],
+          bullets: listingLabelBullets(locale),
         },
         {
-          heading: copy(locale, 'Ownership', '網站所有權'),
+          heading: copy(locale, 'Corrections and Claims', '修正與認領'),
           body: [
             copy(
               locale,
-              `${brandName} operates at ${domain}. The production domain is the site reviewed for publishing, advertising, and community access.`,
-              `${brandName} 於 ${domain} 營運。正式主網域是發布、廣告審核與社群使用的主要網站。`
+              'Owners can claim their listing for free to correct details and add photos. Anyone can report a mistake from the listing page or send us a message from the contact page.',
+              '商家主理人可免費認領自己的頁面，更新資料並加入照片。任何人都可以在商家頁面回報錯誤，或透過聯絡頁留言給我們。'
             ),
           ],
         },
@@ -312,10 +347,11 @@ export function getPublisherPageCopy(
     eyebrow: copy(locale, 'Sources, Corrections, Advertising', '來源、修正、廣告'),
     description: copy(
       locale,
-      `${brandName} separates editorial judgment, business verification, source attribution, corrections, and sponsored placement.`,
-      `${brandName} 會區分編輯判斷、商家驗證、來源標註、內容修正與贊助排序。`
+      `${brandName} keeps editorial choices, listing labels, sources, corrections, and paid placements separate.`,
+      `${brandName} 會區分編輯選擇、商家標示、資料來源、內容修正與付費版位。`
     ),
-    updatedLabel,
+    // This page changed after the date shared with privacy and terms (#552).
+    updatedLabel: copy(locale, 'Last updated: November 29, 2026', '最後更新：2026 年 11 月 29 日'),
     sections: [
       {
         heading: copy(locale, 'Original Value', '原創價值'),
@@ -348,12 +384,23 @@ export function getPublisherPageCopy(
         ],
       },
       {
+        heading: copy(locale, 'Listing Labels', '商家標示'),
+        body: [
+          copy(
+            locale,
+            'Every label on a listing means one thing, and we show it only when it is true:',
+            '商家頁面上的每個標示都只代表一件事，而且只在屬實時顯示：'
+          ),
+        ],
+        bullets: listingLabelBullets(locale),
+      },
+      {
         heading: copy(locale, 'Advertising Separation', '廣告分離'),
         body: [
           copy(
             locale,
-            'Paid placement can affect where a sponsored item appears, but it does not make a business editor-verified, claimed, or recommended. Ads and sponsored surfaces should not overwhelm publisher content.',
-            '付費排序可能影響贊助項目的呈現位置，但不會使商家自動成為編輯驗證、已認領或推薦。廣告與贊助版位不應壓過發布者內容。'
+            'Paid placement can change where a sponsored listing appears, and it is always labeled Sponsored / 贊助. Paying does not make a business Verified or Featured, and it never adds, removes, or changes reviews or ratings.',
+            '付費版位可能改變贊助商家的顯示位置，並一律標示「Sponsored / 贊助」。付費不會讓商家成為「認證商家」或「精選」，也不會新增、移除或改變任何評論或評分。'
           ),
         ],
       },
