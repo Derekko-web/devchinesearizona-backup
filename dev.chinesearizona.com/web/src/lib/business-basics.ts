@@ -30,6 +30,14 @@ export class BusinessBasicsError extends Error {
   }
 }
 
+// A request without every field (#586). Answered with 400, not 422.
+export class BusinessBasicsMissingError extends BusinessBasicsError {
+  constructor(message: string) {
+    super(message);
+    this.name = 'BusinessBasicsMissingError';
+  }
+}
+
 function pick(locale: Locale, en: string, zh: string) {
   return locale === 'zh' ? zh : en;
 }
@@ -41,6 +49,8 @@ export function stripMarkup(value: string): string {
     value
       // Tags and comments, e.g. <b>, </a>, <!-- -->. A lone "<" as in "under < $50" stays.
       .replace(/<\/?[a-zA-Z!][^>]*>/g, '')
+      // A leftover tag start with no ">", e.g. "</script" at the end (#586).
+      .replace(/<(?=\/?[a-zA-Z!])/g, '')
       .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
   );
 }
@@ -135,7 +145,36 @@ function limited(value: unknown, max: number, locale: Locale, label: { en: strin
   return result;
 }
 
+// Every save sends every field (#586). A request that leaves one out is
+// rejected rather than saving that field as empty.
+export const REQUIRED_BASICS_KEYS = ['phone', 'website', 'address', 'hoursText'] as const;
+export const REQUIRED_BASICS_TEXT_KEYS = ['shortDescription', 'description'] as const;
+
+export function missingBasicsKeys(body: Record<string, unknown>): string[] {
+  const missing: string[] = REQUIRED_BASICS_KEYS.filter((key) => typeof body[key] !== 'string');
+  for (const group of REQUIRED_BASICS_TEXT_KEYS) {
+    const value = body[group];
+    const record = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+    for (const language of ['en', 'zh']) {
+      if (typeof record[language] !== 'string') {
+        missing.push(`${group}.${language}`);
+      }
+    }
+  }
+  return missing;
+}
+
 export function parseBusinessBasics(body: Record<string, unknown>, locale: Locale): BusinessBasics {
+  if (missingBasicsKeys(body).length > 0) {
+    throw new BusinessBasicsMissingError(
+      pick(
+        locale,
+        'Some listing details were missing, so nothing was saved. Reload the page and try again.',
+        '部分商家資料沒有送出，所以沒有儲存任何變更。請重新整理頁面後再試一次。'
+      )
+    );
+  }
+
   const shortDescription = (body.shortDescription ?? {}) as Record<string, unknown>;
   const description = (body.description ?? {}) as Record<string, unknown>;
 

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { requireApiUser, withApiAuthSession } from '@/lib/api-auth';
-import { BusinessBasicsError } from '@/lib/business-basics';
+import { BusinessBasicsError, BusinessBasicsMissingError } from '@/lib/business-basics';
 import { updateBusinessBasicsForProfile } from '@/lib/directory-owner';
 import { resolveLocale } from '@/lib/i18n';
 import { checkRateLimit } from '@/lib/rate-limit';
@@ -62,6 +62,8 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   } catch (error) {
     const message =
       error instanceof Error ? error.message : zh ? '目前無法儲存商家資料。' : 'Unable to save your listing details right now.';
-    return json({ message }, { status: error instanceof BusinessBasicsError ? 422 : 400 });
+    const status =
+      error instanceof BusinessBasicsMissingError ? 400 : error instanceof BusinessBasicsError ? 422 : 400;
+    return json({ message }, { status });
   }
 }
