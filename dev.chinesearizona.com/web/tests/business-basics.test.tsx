@@ -1,0 +1,213 @@
+import { NextRequest } from 'next/server';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+// Owners edit phone, website, opening hours and descriptions from the
+// dashboard (#576).
+
+describe('business basics input', () => {
+  it('reads opening hours as "Day: hours" lines, keeping times like 9:00 intact', async () => {
+    const { formatHoursText, parseHoursText } = await import('@/lib/business-basics');
+    const hours = parseHoursText('Monday - Friday: 9:00 - 17:00\n\n  Sunday: Closed  ', 'en');
+
+    expect(hours).toEqual([
+      { label: 'Monday - Friday', value: '9:00 - 17:00' },
+      { label: 'Sunday', value: 'Closed' },
+    ]);
+    expect(formatHoursText(hours)).toBe('Monday - Friday: 9:00 - 17:00\nSunday: Closed');
+    expect(parseHoursText('', 'en')).toEqual([]);
+    expect(() => parseHoursText('Monday 9-5', 'en')).toThrow('This line needs fixing: Monday 9-5');
+    expect(() => parseHoursText('週一 9-5', 'zh')).toThrow('這一行需要修正：週一 9-5');
+    expect(() => parseHoursText(Array.from({ length: 15 }, (_, i) => `Day ${i}: Open`).join('\n'), 'en')).toThrow('14 lines');
+  });
+
+  it('adds https:// to a website and rejects anything that is not a web address', async () => {
+    const { normalizeWebsite } = await import('@/lib/business-basics');
+
+    expect(normalizeWebsite('www.lotusdental.com', 'en')).toBe('https://www.lotusdental.com/');
+    expect(normalizeWebsite(' http://lotus.com/about ', 'en')).toBe('http://lotus.com/about');
+    expect(normalizeWebsite('', 'en')).toBeNull();
+    expect(() => normalizeWebsite('javascript:alert(1)', 'en')).toThrow('valid website');
+    expect(() => normalizeWebsite('not a site', 'zh')).toThrow('請輸入有效的網站網址');
+  });
+
+  it('accepts real phone numbers only', async () => {
+    const { normalizePhone } = await import('@/lib/business-basics');
+
+    expect(normalizePhone(' (480) 555-0100 ', 'en')).toBe('(480) 555-0100');
+    expect(normalizePhone('+1 480.555.0100 x12', 'en')).toBe('+1 480.555.0100 x12');
+    expect(normalizePhone('', 'en')).toBeNull();
+    expect(() => normalizePhone('call me', 'en')).toThrow('phone number');
+    expect(() => normalizePhone('123', 'en')).toThrow('phone number');
+  });
+
+  it('limits description lengths', async () => {
+    const { parseBusinessBasics, SHORT_DESCRIPTION_MAX } = await import('@/lib/business-basics');
+    const basics = parseBusinessBasics(
+      { phone: '480-555-0100', website: '', hoursText: '', shortDescription: { en: ' Dentist ', zh: '牙醫' }, description: { en: 'About', zh: '' } },
+      'en'
+    );
+
+    expect(basics).toEqual({
+      phone: '480-555-0100',
+      website: null,
+      hours: [],
+      shortDescription: { en: 'Dentist', zh: '牙醫' },
+      description: { en: 'About', zh: '' },
+    });
+    expect(() =>
+      parseBusinessBasics({ shortDescription: { en: 'x'.repeat(SHORT_DESCRIPTION_MAX + 1) } }, 'en')
+    ).toThrow('The English summary is too long');
+  });
+});
+
+type Update = { table: string; values: Record<string, unknown>; id?: unknown };
+
+function fakeDb(listing: { id: string; slug: string; owner_profile_id: string | null } | null) {
+  const updates: Update[] = [];
+  return {
+    updates,
+    client: {
+      from(table: string) {
+        const builder: Record<string, unknown> = {};
+        let pending: Update | null = null;
+        builder.select = () => builder;
+        builder.eq = (_column: string, value: unknown) => {
+          if (pending) {
+            pending.id = value;
+            updates.push(pending);
+            return Promise.resolve({ error: null });
+          }
+          return builder;
+        };
+        builder.maybeSingle = () => Promise.resolve({ data: listing, error: null });
+        builder.update = (values: Record<string, unknown>) => {
+          pending = { table, values };
+          return builder;
+        };
+        return builder;
+      },
+    },
+  };
+}
+
+async function loadRoute(options: { profile?: { id: string; role: string } | null; db?: ReturnType<typeof fakeDb> }) {
+  vi.resetModules();
+  const db = options.db ?? fakeDb({ id: 'b-1', slug: 'lotus-dental', owner_profile_id: 'p-1' });
+  vi.doMock('@/lib/api-auth', () => ({
+    requireApiUser: vi.fn(async () =>
+      options.profile === null
+        ? { response: new Response(JSON.stringify({ message: 'Sign in' }), { status: 401 }) }
+        : { response: null, profile: options.profile ?? { id: 'p-1', role: 'business_owner' } }
+    ),
+    withApiAuthSession: (response: Response) => response,
+  }));
+  vi.doMock('@/lib/rate-limit', () => ({ checkRateLimit: () => true }));
+  vi.doMock('@/lib/supabase', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('@/lib/supabase')>()),
+    getSupabaseServiceClient: () => db.client,
+  }));
+  vi.doMock('@/lib/directory-cache', () => ({ invalidateDirectoryCache: vi.fn() }));
+  const route = await import('@/app/api/directory/businesses/[slug]/basics/route');
+  return { PATCH: route.PATCH, db };
+}
+
+function patch(body: unknown, locale = 'en') {
+  return new NextRequest('http://127.0.0.1:3001/api/directory/businesses/lotus-dental/basics', {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json', 'x-locale': locale },
+    body: JSON.stringify(body),
+  });
+}
+
+const params = { params: Promise.resolve({ slug: 'lotus-dental' }) };
+const validBody = {
+  phone: '(480) 555-0100',
+  website: 'lotusdental.com',
+  hoursText: 'Monday - Friday: 9:00 - 17:00',
+  shortDescription: { en: 'Family dentist in Chandler', zh: '錢德勒家庭牙醫' },
+  description: { en: 'We speak Mandarin.', zh: '' },
+};
+
+afterEach(() => {
+  vi.doUnmock('@/lib/api-auth');
+  vi.doUnmock('@/lib/rate-limit');
+  vi.doUnmock('@/lib/supabase');
+  vi.doUnmock('@/lib/directory-cache');
+});
+
+describe('PATCH /api/directory/businesses/[slug]/basics', () => {
+  it('saves the owner’s phone, website, hours and descriptions', async () => {
+    const { PATCH, db } = await loadRoute({});
+    const response = await PATCH(patch(validBody), params);
+
+    expect(response.status).toBe(200);
+    expect((await response.json()).message).toBe('Saved. Your public page now shows these details.');
+    expect(db.updates).toHaveLength(1);
+    expect(db.updates[0]).toMatchObject({
+      table: 'businesses',
+      id: 'b-1',
+      values: {
+        phone: '(480) 555-0100',
+        website: 'https://lotusdental.com/',
+        hours_json: [{ label: 'Monday - Friday', value: '9:00 - 17:00' }],
+        short_description_en: 'Family dentist in Chandler',
+        short_description_zh_tw: '錢德勒家庭牙醫',
+        description_en: 'We speak Mandarin.',
+        // An empty field is stored as empty, so the page falls back to the English text.
+        description_zh_tw: null,
+      },
+    });
+  });
+
+  it('refuses someone who does not own the listing, and lets an admin edit', async () => {
+    const stranger = await loadRoute({ profile: { id: 'p-2', role: 'business_owner' } });
+    const refused = await stranger.PATCH(patch(validBody, 'zh'), params);
+    expect(refused.status).toBe(400);
+    expect((await refused.json()).message).toBe('你無法編輯這個商家。');
+    expect(stranger.db.updates).toHaveLength(0);
+
+    const admin = await loadRoute({ profile: { id: 'p-9', role: 'admin' } });
+    expect((await admin.PATCH(patch(validBody), params)).status).toBe(200);
+  });
+
+  it('explains bad input without saving, and needs a signed-in user', async () => {
+    const { PATCH, db } = await loadRoute({});
+    const bad = await PATCH(patch({ ...validBody, hoursText: 'Monday 9-5' }), params);
+    expect(bad.status).toBe(422);
+    expect((await bad.json()).message).toContain('Day: hours');
+    expect(db.updates).toHaveLength(0);
+
+    const signedOut = await loadRoute({ profile: null });
+    expect((await signedOut.PATCH(patch(validBody), params)).status).toBe(401);
+  });
+});
+
+describe('BusinessBasicsEditor', () => {
+  beforeEach(() => {
+    vi.resetModules();
+  });
+
+  it('prefills the stored details, in English and Chinese', async () => {
+    const { BusinessBasicsEditor } = await import('@/components/directory/BusinessBasicsEditor');
+    const basics = {
+      phone: '(480) 555-0100',
+      website: 'https://lotusdental.com/',
+      hours: [{ label: 'Sunday', value: 'Closed' }],
+      shortDescription: { en: 'Family dentist', zh: '' },
+      description: { en: 'We speak Mandarin.', zh: '我們說國語。' },
+    };
+
+    const en = renderToStaticMarkup(<BusinessBasicsEditor businessSlug="lotus-dental" initialBasics={basics} locale="en" />);
+    expect(en).toContain('value="(480) 555-0100"');
+    expect(en).toContain('Sunday: Closed');
+    expect(en).toContain('我們說國語。');
+    expect(en).toContain('Save listing details');
+    expect(en).toContain('To change the business name or address');
+
+    const zh = renderToStaticMarkup(<BusinessBasicsEditor businessSlug="lotus-dental" initialBasics={basics} locale="zh" />);
+    expect(zh).toContain('營業時間');
+    expect(zh).toContain('儲存商家資料');
+    expect(zh).toContain('如需更改商家名稱或地址');
+  });
+});
