@@ -280,7 +280,7 @@ function FeaturedBusinessCard({
         </div>
 
         <div className="mt-auto text-[13px] leading-5 text-[#726055]">
-          <p>{copy(locale, card.line1En, card.line1Zh)}</p>
+          {copy(locale, card.line1En, card.line1Zh) ? <p>{copy(locale, card.line1En, card.line1Zh)}</p> : null}
           {copy(locale, card.line2En, card.line2Zh) ? (
             <p>{copy(locale, card.line2En, card.line2Zh)}</p>
           ) : null}
@@ -529,6 +529,7 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
                       className="w-full bg-transparent pr-7 text-sm font-medium text-[#3a2b23] outline-none"
                       defaultValue={home.defaultSearchCity}
                     >
+                      <option value="">{copy(locale, 'All cities', '全部城市')}</option>
                       {home.launchCities.map((city) => (
                         <option key={city} value={city}>
                           {copy(
@@ -538,7 +539,6 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
                           )}
                         </option>
                       ))}
-                      <option value="">{copy(locale, 'All cities', '全部城市')}</option>
                     </select>
                   </label>
 
@@ -656,7 +656,8 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
               />
 
               <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                {home.featuredCards.map((card) => {
+                {/* A card links to its listing, so a listing the directory does not show gets no card (#549). */}
+                {home.featuredCards.filter((card) => Boolean(card.href) || listingBySlug.has(card.slug)).map((card) => {
                   const listing = listingBySlug.get(card.slug);
                   return (
                     <FeaturedBusinessCard
