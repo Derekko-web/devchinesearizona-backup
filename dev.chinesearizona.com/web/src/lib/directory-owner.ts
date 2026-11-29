@@ -56,7 +56,11 @@ async function updateBusinessPhotosForProfileWrite(input: {
   };
 }
 
-async function deleteBusinessForProfileWrite(input: {
+// "Hide this listing" on the owner's dashboard (#582). It used to delete the
+// row, which permanently removed a listing we researched and built. Now it
+// only takes the listing off the public site ("suppressed" is never public)
+// and keeps everything, so we can show it again on request.
+async function hideBusinessForProfileWrite(input: {
   businessSlug: string;
   profileId: string;
   role: ProfileRole;
@@ -79,12 +83,15 @@ async function deleteBusinessForProfileWrite(input: {
   const business = data as OwnedBusinessRow;
   const canManageAnyBusiness = input.role === 'moderator' || input.role === 'admin';
   if (!canManageAnyBusiness && business.owner_profile_id !== input.profileId) {
-    throw new Error('You cannot delete this business.');
+    throw new Error('You cannot hide this business.');
   }
 
-  const { error: deleteError } = await client.from('businesses').delete().eq('id', business.id);
-  if (deleteError) {
-    throw new Error('Unable to delete business.');
+  const { error: hideError } = await client
+    .from('businesses')
+    .update({ status: 'suppressed', last_updated: new Date().toISOString() })
+    .eq('id', business.id);
+  if (hideError) {
+    throw new Error('Unable to hide this business.');
   }
 
   return {
@@ -312,9 +319,9 @@ export async function updateBusinessPhotosForProfile(...args: Parameters<typeof 
   }
 }
 
-export async function deleteBusinessForProfile(...args: Parameters<typeof deleteBusinessForProfileWrite>) {
+export async function hideBusinessForProfile(...args: Parameters<typeof hideBusinessForProfileWrite>) {
   try {
-    return await deleteBusinessForProfileWrite(...args);
+    return await hideBusinessForProfileWrite(...args);
   } finally {
     invalidateDirectoryCache();
   }
