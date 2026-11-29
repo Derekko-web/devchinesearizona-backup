@@ -545,11 +545,22 @@ export function getProfessionTitle(
 ): string {
   const metro = getMetroLabel(site, locale);
   const label = t(definition.label, locale);
+  const chineseSpeaking = options.chineseSpeaking && !definition.omitChineseSpeaking;
   if (locale === 'zh') {
-    return options.chineseSpeaking ? `${metro}會說中文的${label}` : `${metro}${label}`;
+    return chineseSpeaking ? `${metro}會說中文的${label}` : `${metro}${label}`;
   }
 
-  return options.chineseSpeaking ? `Chinese-Speaking ${label} in ${metro}` : `${label} in ${metro}`;
+  return chineseSpeaking ? `Chinese-Speaking ${label} in ${metro}` : `${label} in ${metro}`;
+}
+
+// "Chinese-speaking dentists (4)" / 「會說中文的牙醫（4）」 for the section on a profession page.
+export function formatProfessionChineseSpeakingHeading(
+  definition: ProfessionDefinition,
+  count: number,
+  locale: Locale
+): string {
+  const label = t(definition.label, locale);
+  return locale === 'zh' ? `會說中文的${label}（${count}）` : `Chinese-speaking ${label.toLowerCase()} (${count})`;
 }
 
 export function getProfessionDescription(
@@ -560,7 +571,7 @@ export function getProfessionDescription(
 ): string {
   const metro = getMetroLabel(site, locale);
   const label = t(definition.label, locale);
-  const chineseSpeaking = counts.chineseSpeaking >= MIN_CHINESE_SPEAKING_LISTINGS;
+  const chineseSpeaking = counts.chineseSpeaking >= MIN_CHINESE_SPEAKING_LISTINGS && !definition.omitChineseSpeaking;
   if (locale === 'zh') {
     return chineseSpeaking
       ? `${metro}的${label}：共 ${counts.total} 筆，其中 ${counts.chineseSpeaking} 筆提供中文服務（國語、粵語或台語）。比較服務語言、地點與聯絡方式。`

@@ -34,6 +34,8 @@ export type ProfessionDefinition = {
   label: LocalizedText;
   // One listing, for editors: "Dentist" / 「牙醫」.
   singular: LocalizedText;
+  // Chinese is the subject itself (Chinese schools), so "Chinese-speaking" would only repeat it.
+  omitChineseSpeaking?: boolean;
 };
 
 export const professionDefinitions: ProfessionDefinition[] = [
@@ -47,7 +49,7 @@ export const professionDefinitions: ProfessionDefinition[] = [
   { value: 'financial-advisor', slug: 'financial-advisors', category: 'legal-finance', label: { en: 'Financial Advisors', zh: '理財顧問' }, singular: { en: 'Financial advisor', zh: '理財顧問' } },
   { value: 'mortgage', slug: 'mortgage-lenders', category: 'real-estate', label: { en: 'Mortgage Lenders & Brokers', zh: '房屋貸款專員' }, singular: { en: 'Mortgage lender or broker', zh: '房屋貸款專員' } },
   { value: 'realtor', slug: 'realtors', category: 'real-estate', label: { en: 'Realtors', zh: '房地產經紀人' }, singular: { en: 'Realtor', zh: '房地產經紀人' } },
-  { value: 'language-school', slug: 'language-schools', category: 'education', label: { en: 'Chinese & Language Schools', zh: '中文學校與語言學校' }, singular: { en: 'Chinese or language school', zh: '中文學校／語言學校' } },
+  { value: 'language-school', slug: 'language-schools', category: 'education', label: { en: 'Chinese & Language Schools', zh: '中文學校與語言學校' }, singular: { en: 'Chinese or language school', zh: '中文學校／語言學校' }, omitChineseSpeaking: true },
   { value: 'tutor', slug: 'tutors', category: 'education', label: { en: 'Tutors & Test Prep', zh: '家教與補習' }, singular: { en: 'Tutor or test prep', zh: '家教／補習' } },
   { value: 'contractor', slug: 'contractors', category: 'home-services', label: { en: 'Contractors', zh: '裝修承包商' }, singular: { en: 'Contractor', zh: '裝修承包商' } },
 ];

@@ -12,6 +12,7 @@ import {
   formatChineseSpeakingHeading,
   formatListingCountLine,
   formatOtherListingsHeading,
+  formatProfessionChineseSpeakingHeading,
   getCityCategoryIntro,
   getCityCategoryTitle,
   getLocalizedCityName,
@@ -212,16 +213,25 @@ function ChineseSpeakingListingGroups({
   category,
   listings,
   pagePath,
+  chineseSpeakingHeading,
 }: {
   locale: Locale;
   site: SiteProfile;
   category: BusinessCategory;
   listings: Business[];
   pagePath: string;
+  // Defaults to the category wording; profession pages pass their own.
+  chineseSpeakingHeading?: (count: number) => string;
 }) {
   const { chineseSpeaking, others } = splitChineseSpeakingListings(listings);
   const groups = [
-    { key: 'chinese-speaking', heading: formatChineseSpeakingHeading(category, chineseSpeaking.length, locale), items: chineseSpeaking },
+    {
+      key: 'chinese-speaking',
+      heading: chineseSpeakingHeading
+        ? chineseSpeakingHeading(chineseSpeaking.length)
+        : formatChineseSpeakingHeading(category, chineseSpeaking.length, locale),
+      items: chineseSpeaking,
+    },
     { key: 'other', heading: formatOtherListingsHeading(others.length, locale), items: others },
   ].filter((group) => group.items.length > 0);
 
@@ -606,7 +616,7 @@ export async function ProfessionPageView({
   const categoryRecord = data.category;
   const path = professionPath(definition);
   const pagePath = withLocale(locale, path);
-  const chineseSpeaking = hasChineseSpeakingSection(listings);
+  const chineseSpeaking = hasChineseSpeakingSection(listings) && !definition.omitChineseSpeaking;
   const title = getProfessionTitle(definition, site, locale, { chineseSpeaking });
   const description = getProfessionDescription(definition, site, locale, {
     total: listings.length,
@@ -693,6 +703,7 @@ export async function ProfessionPageView({
                 category={categoryRecord}
                 listings={organic}
                 pagePath={pagePath}
+                chineseSpeakingHeading={(count) => formatProfessionChineseSpeakingHeading(definition, count, locale)}
               />
             ) : (
               renderCards(organic)
