@@ -130,6 +130,8 @@ async function updateBusinessBilingualDetailsForProfileWrite(input: {
       accepts_wechat_pay: details.acceptsWeChatPay,
       accepts_alipay: details.acceptsAlipay,
       chinese_menu_or_forms: details.chineseMenuOrForms,
+      // Only when the owner changed it, so saving works before the column exists (#533).
+      ...(details.profession !== undefined ? { profession: details.profession } : {}),
       last_updated: new Date().toISOString(),
     })
     .eq('id', business.id);

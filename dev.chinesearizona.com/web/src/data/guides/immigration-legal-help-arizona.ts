@@ -188,6 +188,7 @@ export const immigrationLegalHelpGuide: Guide = {
       zh: '本文為一般資訊，不構成法律建議。移民案件取決於細節與期限，請就你的情況諮詢有執照的移民律師或司法部認證代表。本站名錄列有大鳳凰城說中文的法律專業人士；委任前，請務必查證律師執照。',
     },
     categorySlugs: ['legal-finance'],
+    professions: ['attorney'],
   },
   relatedBusinessSlugs: [],
   relatedEventSlugs: [],

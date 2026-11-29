@@ -209,6 +209,7 @@ export const arrivingForTsmcGuide: Guide = {
       zh: '本文為一般資訊。找房、補習與安家相關服務，本站名錄列有大鳳凰城說中文的地產經紀與教育機構；上方超市的店家資訊列在下方。',
     },
     categorySlugs: ['real-estate', 'education'],
+    professions: ['realtor'],
   },
   relatedBusinessSlugs: [
     'lee-lee-oriental-supermarket-peoria',

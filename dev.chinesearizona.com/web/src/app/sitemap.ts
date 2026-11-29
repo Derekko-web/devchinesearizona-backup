@@ -18,7 +18,9 @@ import {
   getMetroCategorySummaries,
   isIndexableListingCount,
   metroCategoryPath,
+  summarizeBuildableProfessions,
 } from '@/lib/metro-categories';
+import { professionPath } from '@/lib/professions';
 import { publisherPageSlugs } from '@/lib/publisher-pages';
 import { absoluteUrl, buildAlternates } from '@/lib/seo';
 import { withLocale } from '@/lib/routing';
@@ -118,8 +120,19 @@ export async function buildSitemap(site: SiteProfile = defaultSiteProfile): Prom
         .filter((city) => isIndexableListingCount(city.count))
         .map((city) => cityCategoryPath(city.city, summary.category.slug)),
     ]);
+  // Profession pages exist only with 3+ listings (#533).
+  const professionRoutes = summarizeBuildableProfessions(directoryBusinesses).map((summary) => {
+    const path = professionPath(summary.definition);
+    for (const business of directoryBusinesses) {
+      if (business.profession === summary.definition.value) {
+        noteLastModified(path, business.lastUpdated);
+      }
+    }
+    return path;
+  });
   const dynamicRoutes = [
     ...categoryRoutes,
+    ...professionRoutes,
     ...businessRoutes,
     // Discover Arizona category pages with no published articles are near-empty.
     ...(canShowArizonaOnlyContent

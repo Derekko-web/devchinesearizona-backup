@@ -202,6 +202,7 @@ export const firstArizonaSummerGuide: Guide = {
       zh: '本文為一般資訊，不構成法律或技術建議。冷氣保養、維修或更換，請找有執照的包商，並向 ROC 確認執照。本站名錄列有大鳳凰城說中文的居家維修服務。',
     },
     categorySlugs: ['home-services'],
+    professions: ['contractor'],
   },
   relatedBusinessSlugs: [],
   relatedEventSlugs: [],

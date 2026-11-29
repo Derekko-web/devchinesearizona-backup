@@ -3,6 +3,7 @@
 // map listings rarely have them. No server dependencies, so the dashboard and
 // admin editors can use this module too.
 
+import { isProfession, type Profession } from '@/lib/professions';
 import type { LanguageOption, Locale } from '@/lib/types';
 
 // Spoken languages an owner can pick. "Chinese" is for a source that does not
@@ -22,6 +23,8 @@ export type BusinessBilingualDetails = {
   acceptsWeChatPay: boolean;
   acceptsAlipay: boolean;
   chineseMenuOrForms: boolean;
+  // Undefined: not sent, leave as is. Null: clear it (#533).
+  profession?: Profession | null;
 };
 
 export type BilingualDetailsInput = {
@@ -30,6 +33,7 @@ export type BilingualDetailsInput = {
   acceptsWeChatPay?: unknown;
   acceptsAlipay?: unknown;
   chineseMenuOrForms?: unknown;
+  profession?: unknown;
 };
 
 export class BilingualDetailsError extends Error {
@@ -90,7 +94,18 @@ export function parseBilingualDetails(
     );
   }
 
+  let profession: Profession | null | undefined;
+  if (input.profession === null || input.profession === '') {
+    profession = null;
+  } else if (input.profession !== undefined) {
+    if (!isProfession(input.profession)) {
+      throw new BilingualDetailsError(zh ? '專業類別不正確。' : 'Unknown profession.');
+    }
+    profession = input.profession;
+  }
+
   return {
+    ...(profession !== undefined ? { profession } : {}),
     languages,
     wechatId,
     acceptsWeChatPay: input.acceptsWeChatPay === true,

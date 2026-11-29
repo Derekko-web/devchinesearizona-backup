@@ -234,6 +234,7 @@ export const taxesNewImmigrantsGuide: Guide = {
       zh: '本文為一般資訊，不構成稅務或法律建議。稅務身分、協定優惠與海外帳戶申報都取決於你的實際日期與文件。可以請熟悉非居民與雙重身分申報的會計師（CPA）、IRS 登記代理人（EA）或報稅人員協助檢視；本站名錄列有大鳳凰城說中文的專業人士。',
     },
     categorySlugs: ['legal-finance'],
+    professions: ['accountant'],
   },
   relatedBusinessSlugs: [],
   relatedEventSlugs: [],

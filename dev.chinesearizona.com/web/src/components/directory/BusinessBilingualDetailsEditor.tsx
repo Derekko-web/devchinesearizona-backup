@@ -12,6 +12,7 @@ import {
   type SpokenLanguage,
 } from '@/lib/business-bilingual';
 import { languageLabel } from '@/lib/i18n';
+import { professionDefinitions } from '@/lib/professions';
 import type { Locale } from '@/lib/types';
 
 type BusinessBilingualDetailsEditorProps = {
@@ -40,6 +41,8 @@ export function BusinessBilingualDetailsEditor({
   const [acceptsWeChatPay, setAcceptsWeChatPay] = useState(initialDetails.acceptsWeChatPay);
   const [acceptsAlipay, setAcceptsAlipay] = useState(initialDetails.acceptsAlipay);
   const [chineseMenuOrForms, setChineseMenuOrForms] = useState(initialDetails.chineseMenuOrForms);
+  const initialProfession = initialDetails.profession ?? '';
+  const [profession, setProfession] = useState<string>(initialProfession);
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<Status | null>(null);
 
@@ -58,7 +61,15 @@ export function BusinessBilingualDetailsEditor({
       const response = await fetch(`/api/directory/businesses/${encodeURIComponent(businessSlug)}/details`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', 'x-locale': locale },
-        body: JSON.stringify({ languages, wechatId, acceptsWeChatPay, acceptsAlipay, chineseMenuOrForms }),
+        body: JSON.stringify({
+          languages,
+          wechatId,
+          acceptsWeChatPay,
+          acceptsAlipay,
+          chineseMenuOrForms,
+          // Sent only when changed (#533).
+          ...(profession !== initialProfession ? { profession: profession || null } : {}),
+        }),
       });
       const data = (await response.json()) as { message?: string };
       setStatus({
@@ -165,6 +176,29 @@ export function BusinessBilingualDetailsEditor({
           </div>
         </fieldset>
       </div>
+
+      <label className="mt-5 block" htmlFor={`${businessSlug}-profession`}>
+        <span className="text-sm font-semibold text-slate-800">{zh ? '專業類別' : 'Profession'}</span>
+        <span className="mt-1 block text-xs leading-5 text-slate-500">
+          {zh
+            ? '用來把你的商家放進「牙醫」「會計師」等專業頁面。不確定就留白。'
+            : 'Puts your listing on pages such as "Dentists" or "Accountants". Leave it empty if none fits.'}
+        </span>
+        <select
+          id={`${businessSlug}-profession`}
+          name="profession"
+          value={profession}
+          onChange={(event) => setProfession(event.target.value)}
+          className="mt-2 w-full max-w-sm rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-brand-300 focus:outline-none"
+        >
+          <option value="">{zh ? '未設定' : 'Not set'}</option>
+          {professionDefinitions.map((definition) => (
+            <option key={definition.value} value={definition.value}>
+              {zh ? definition.singular.zh : definition.singular.en}
+            </option>
+          ))}
+        </select>
+      </label>
 
       {status ? (
         <p

@@ -235,6 +235,7 @@ export const chineseClassesForKidsGuide: Guide = {
       zh: '本文為一般資訊。已收錄在本站名錄的學校列在下方，「中文學校與補習」分類也整理了大鳳凰城的中文學校、補習與才藝課程。課程細節請直接向各校確認。',
     },
     categorySlugs: ['education'],
+    professions: ['language-school', 'tutor'],
   },
   relatedBusinessSlugs: [
     'chinese-linguistic-school-of-phoenix-mesa',

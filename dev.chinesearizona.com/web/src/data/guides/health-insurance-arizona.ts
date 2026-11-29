@@ -221,6 +221,7 @@ export const healthInsuranceArizonaGuide: Guide = {
       zh: '本文為一般資訊，不構成醫療、法律或保險建議。資格取決於你的收入、身分與家庭狀況。有執照的保險經紀人可以陪你比較計畫；本站名錄列有大鳳凰城說中文的醫師、診所，以及保險與理財專業人士。',
     },
     categorySlugs: ['medical', 'legal-finance'],
+    professions: ['insurance', 'physician'],
   },
   relatedBusinessSlugs: [],
   relatedEventSlugs: [],

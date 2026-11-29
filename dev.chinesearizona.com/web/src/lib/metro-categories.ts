@@ -2,6 +2,12 @@ import { businessCategories } from '@/data/platform-data';
 import { getDirectoryBusinesses, getDirectoryCategories } from '@/lib/directory';
 import { t } from '@/lib/i18n';
 import { hasChineseSpokenLanguage } from '@/lib/listing-trust';
+import {
+  findProfessionBySlug,
+  MIN_PROFESSION_LISTINGS,
+  professionDefinitions,
+  type ProfessionDefinition,
+} from '@/lib/professions';
 import { defaultSiteProfile, hasLiveDirectoryData, type SiteProfile } from '@/lib/site-config';
 import type { Business, BusinessCategory, Locale } from '@/lib/types';
 
@@ -464,4 +470,115 @@ export async function getMetroCategoryPageData(
     listings: businesses.filter((business) => business.categorySlug === categorySlug),
     otherCategories: summaries.filter((item) => item.category.slug !== categorySlug && item.count > 0),
   };
+}
+
+// Profession pages (#533): one profession across the metro, e.g. dentists.
+
+export type ProfessionSummary = {
+  definition: ProfessionDefinition;
+  count: number;
+  chineseSpeakingCount: number;
+};
+
+export type ProfessionPageData = {
+  definition: ProfessionDefinition;
+  category: BusinessCategory;
+  listings: Business[];
+};
+
+// Professions with enough listings for a page; fewer are not built, linked or in the sitemap.
+export function summarizeBuildableProfessions(businesses: Business[]): ProfessionSummary[] {
+  return professionDefinitions
+    .map((definition) => {
+      const listings = businesses.filter((business) => business.profession === definition.value);
+      return {
+        definition,
+        count: listings.length,
+        chineseSpeakingCount: countChineseSpeakingListings(listings),
+      };
+    })
+    .filter((summary) => summary.count >= MIN_PROFESSION_LISTINGS);
+}
+
+export async function getBuildableProfessions(
+  site: SiteProfile = defaultSiteProfile,
+  businesses?: Business[]
+): Promise<ProfessionSummary[]> {
+  if (!hasLiveDirectoryData(site)) {
+    return [];
+  }
+
+  return summarizeBuildableProfessions(businesses ?? (await loadMetroDirectory(site)).businesses);
+}
+
+export async function getProfessionPageData(
+  categorySlug: string,
+  professionSlug: string,
+  site: SiteProfile = defaultSiteProfile
+): Promise<ProfessionPageData | null> {
+  const definition = findProfessionBySlug(categorySlug, professionSlug);
+  if (!definition || !hasLiveDirectoryData(site)) {
+    return null;
+  }
+
+  const { businesses, summaries } = await loadMetroDirectory(site);
+  const listings = businesses.filter((business) => business.profession === definition.value);
+  if (listings.length < MIN_PROFESSION_LISTINGS) {
+    return null;
+  }
+
+  const category =
+    summaries.find((summary) => summary.category.slug === definition.category)?.category ??
+    businessCategories.find((item) => item.slug === definition.category);
+  return category ? { definition, category, listings } : null;
+}
+
+type ProfessionTitleOptions = { chineseSpeaking?: boolean };
+
+// "Chinese-Speaking Dentists in Phoenix Metro & Arizona" / 「大鳳凰城與亞利桑那會說中文的牙醫」;
+// the Chinese-speaking wording only with 3+ listings that record a Chinese spoken language.
+export function getProfessionTitle(
+  definition: ProfessionDefinition,
+  site: SiteProfile,
+  locale: Locale,
+  options: ProfessionTitleOptions = {}
+): string {
+  const metro = getMetroLabel(site, locale);
+  const label = t(definition.label, locale);
+  const chineseSpeaking = options.chineseSpeaking && !definition.omitChineseSpeaking;
+  if (locale === 'zh') {
+    return chineseSpeaking ? `${metro}會說中文的${label}` : `${metro}${label}`;
+  }
+
+  return chineseSpeaking ? `Chinese-Speaking ${label} in ${metro}` : `${label} in ${metro}`;
+}
+
+// "Chinese-speaking dentists (4)" / 「會說中文的牙醫（4）」 for the section on a profession page.
+export function formatProfessionChineseSpeakingHeading(
+  definition: ProfessionDefinition,
+  count: number,
+  locale: Locale
+): string {
+  const label = t(definition.label, locale);
+  return locale === 'zh' ? `會說中文的${label}（${count}）` : `Chinese-speaking ${label.toLowerCase()} (${count})`;
+}
+
+export function getProfessionDescription(
+  definition: ProfessionDefinition,
+  site: SiteProfile,
+  locale: Locale,
+  counts: { total: number; chineseSpeaking: number }
+): string {
+  const metro = getMetroLabel(site, locale);
+  const label = t(definition.label, locale);
+  const chineseSpeaking = counts.chineseSpeaking >= MIN_CHINESE_SPEAKING_LISTINGS && !definition.omitChineseSpeaking;
+  if (locale === 'zh') {
+    return chineseSpeaking
+      ? `${metro}的${label}：共 ${counts.total} 筆，其中 ${counts.chineseSpeaking} 筆登記可用中文服務（國語、粵語、台語或中文）。比較服務語言、地點與聯絡方式。`
+      : `${metro}的${label}：共 ${counts.total} 筆。比較已知的服務語言、地點與聯絡方式。`;
+  }
+
+  return chineseSpeaking
+    ? `${label} in ${metro}: ${counts.total} listings, ${counts.chineseSpeaking} of them with a Chinese language on record (Mandarin, Cantonese, Taiwanese or Chinese). Compare languages, locations and how to get in touch.`
+    : `${label} in ${metro}: ${counts.total} listings. Compare the languages on record, locations and how to get in touch.`;
 }
