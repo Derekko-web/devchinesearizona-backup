@@ -35,7 +35,7 @@ describe('footer links to professional category pages', () => {
     for (const slug of ['real-estate', 'legal-finance', 'medical', 'education', 'home-services']) {
       expect(html).toMatch(en(`/business/category/${slug}`));
     }
-    expect(html).toMatch(/>Realtors</);
+    expect(html).toContain('>Realtors &amp; Real Estate<');
   });
 
   it('uses Chinese labels and /zh links on Chinese pages', async () => {
@@ -47,7 +47,7 @@ describe('footer links to professional category pages', () => {
 
     expect(html).toContain('找專業服務');
     expect(html).toContain('href="/zh/business/category/medical"');
-    expect(html).toContain('>律師與會計師<');
+    expect(html).toContain('>律師、會計與保險<');
   });
 
   it('only links categories a city site offers, and none on a site without live listings', async () => {

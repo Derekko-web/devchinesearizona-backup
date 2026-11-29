@@ -130,7 +130,8 @@ export const arizonaSiteProfile: SiteProfile = {
       'moving',
     ],
     citySelectSuffix: { en: 'AZ', zh: 'AZ' },
-    defaultSearchCity: 'Tempe',
+    // All cities: a first search limited to one city usually found nothing (#545).
+    defaultSearchCity: '',
     launchCities: ['Phoenix', 'Chandler', 'Tempe', 'Mesa', 'Gilbert', 'Scottsdale'],
     cityNamesZh: {
       Phoenix: '鳳凰城',
@@ -213,7 +214,8 @@ export const arizonaSiteProfile: SiteProfile = {
       zh: '找到可信商家、在地服務與社區連結。',
     },
     citySelectSuffix: { en: 'AZ', zh: 'AZ' },
-    defaultSearchCity: 'Tempe',
+    // All cities: a first search limited to one city usually found nothing (#545).
+    defaultSearchCity: '',
     launchCities: ['Phoenix', 'Chandler', 'Tempe', 'Mesa', 'Gilbert', 'Scottsdale'],
     cityNamesZh: {
       Phoenix: '鳳凰城',

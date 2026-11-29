@@ -348,7 +348,7 @@ describe('directory trust gates', () => {
     ).toBe('unknown');
   });
 
-  it('pushes directory filters into the Supabase query before limiting results', () => {
+  it('pushes directory filters into the Supabase query before limiting results, but not the search words (#545)', () => {
     const query = new FakeDirectoryQuery();
 
     applyDirectoryQueryFilters(
@@ -376,10 +376,6 @@ describe('directory trust gates', () => {
       { method: 'contains', args: ['languages', ['Mandarin']] },
       { method: 'gte', args: ['rating', 4.5] },
       { method: 'eq', args: ['newcomer_friendly', true] },
-      {
-        method: 'textSearch',
-        args: ['search_document', 'family doctor', { config: 'simple', type: 'websearch' }],
-      },
     ]);
   });
 
