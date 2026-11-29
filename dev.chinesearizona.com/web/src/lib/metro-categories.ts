@@ -574,11 +574,11 @@ export function getProfessionDescription(
   const chineseSpeaking = counts.chineseSpeaking >= MIN_CHINESE_SPEAKING_LISTINGS && !definition.omitChineseSpeaking;
   if (locale === 'zh') {
     return chineseSpeaking
-      ? `${metro}的${label}：共 ${counts.total} 筆，其中 ${counts.chineseSpeaking} 筆提供中文服務（國語、粵語或台語）。比較服務語言、地點與聯絡方式。`
+      ? `${metro}的${label}：共 ${counts.total} 筆，其中 ${counts.chineseSpeaking} 筆登記可用中文服務（國語、粵語、台語或中文）。比較服務語言、地點與聯絡方式。`
       : `${metro}的${label}：共 ${counts.total} 筆。比較已知的服務語言、地點與聯絡方式。`;
   }
 
   return chineseSpeaking
-    ? `${label} in ${metro}: ${counts.total} listings, ${counts.chineseSpeaking} of them Chinese-speaking (Mandarin, Cantonese or Taiwanese on record). Compare languages, locations and how to get in touch.`
+    ? `${label} in ${metro}: ${counts.total} listings, ${counts.chineseSpeaking} of them with a Chinese language on record (Mandarin, Cantonese, Taiwanese or Chinese). Compare languages, locations and how to get in touch.`
     : `${label} in ${metro}: ${counts.total} listings. Compare the languages on record, locations and how to get in touch.`;
 }

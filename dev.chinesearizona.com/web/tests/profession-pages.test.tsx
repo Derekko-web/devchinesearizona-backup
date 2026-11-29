@@ -115,9 +115,9 @@ describe('profession pages', () => {
     const en = await professionMetadata('en', 'medical', 'dentists', site);
     const zh = await professionMetadata('zh', 'medical', 'dentists', site);
     expect(en?.title).toBe('Chinese-Speaking Dentists in Phoenix Metro & Arizona | ChineseArizona');
-    expect(en?.description).toContain('4 listings, 3 of them Chinese-speaking');
+    expect(en?.description).toContain('4 listings, 3 of them with a Chinese language on record (Mandarin, Cantonese, Taiwanese or Chinese)');
     expect(zh?.title).toBe('大鳳凰城與亞利桑那會說中文的牙醫 | ChineseArizona');
-    expect(zh?.description).toContain('其中 3 筆提供中文服務');
+    expect(zh?.description).toContain('其中 3 筆登記可用中文服務（國語、粵語、台語或中文）');
     expect(en?.alternates).toMatchObject({
       canonical: 'https://chinesearizona.com/business/category/medical/dentists',
       languages: { zh: 'https://chinesearizona.com/zh/business/category/medical/dentists' },
@@ -131,6 +131,7 @@ describe('profession pages', () => {
     const en = await professionMetadata('en', 'medical', 'dentists', site);
     expect(en?.title).toBe('Dentists in Phoenix Metro & Arizona | ChineseArizona');
     expect(en?.description).not.toContain('Chinese-speaking');
+    expect(en?.description).not.toContain('Chinese language on record');
   });
 
   it('list only that profession, with breadcrumbs and the claim prompt', async () => {
