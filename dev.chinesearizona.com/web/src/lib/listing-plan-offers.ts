@@ -109,6 +109,11 @@ export function listingPlanReturnMessage(
   locale: Locale
 ): { message: string; tone: 'error' | 'success' } {
   const zh = locale === 'zh';
+  // A factual next step after paying (#587), with no timing promise. The two
+  // sections it names are on the same dashboard page.
+  const nextStep = zh
+    ? '接下來，可以在這一頁的「商家資料」與「商家照片」加入照片和介紹。'
+    : 'Next, add your photos and description in the Listing details and Business photos sections on this page.';
   if (returned === 'cancelled') {
     return {
       tone: 'error',
@@ -119,7 +124,7 @@ export function listingPlanReturnMessage(
   if (outcome === 'saved' || outcome === 'duplicate') {
     return {
       tone: 'success',
-      message: zh ? '已收到付款，謝謝！你的方案已經啟用。' : 'Payment received, thank you! Your plan is now on.',
+      message: zh ? `已收到付款，謝謝！你的方案已經啟用。${nextStep}` : `Payment received, thank you! Your plan is now on. ${nextStep}`,
     };
   }
 
@@ -127,16 +132,16 @@ export function listingPlanReturnMessage(
     return {
       tone: 'success',
       message: zh
-        ? '謝謝！你的銀行付款仍在處理中，款項確認後方案會自動啟用。'
-        : 'Thank you! Your bank payment is still processing. The plan turns on by itself once the payment clears.',
+        ? `謝謝！你的銀行付款仍在處理中，款項確認後方案會自動啟用。${nextStep}`
+        : `Thank you! Your bank payment is still processing. The plan turns on by itself once the payment clears. ${nextStep}`,
     };
   }
 
   return {
     tone: 'success',
     message: zh
-      ? '已收到付款，謝謝！方案會在一分鐘內啟用，重新整理頁面即可看到。'
-      : 'Payment received, thank you! Your plan turns on within a minute. Refresh this page to see it.',
+      ? `已收到付款，謝謝！方案會在一分鐘內啟用，重新整理頁面即可看到。${nextStep}`
+      : `Payment received, thank you! Your plan turns on within a minute. Refresh this page to see it. ${nextStep}`,
   };
 }
 

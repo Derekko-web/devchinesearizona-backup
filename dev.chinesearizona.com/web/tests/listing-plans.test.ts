@@ -553,6 +553,16 @@ describe('listingPlanReturnMessage', () => {
     expect(listingPlanReturnMessage('success', 'duplicate', 'zh').message).toContain('你的方案已經啟用');
     expect(listingPlanReturnMessage('success', 'pending', 'en').message).toContain('bank payment is still processing');
     expect(listingPlanReturnMessage('success', undefined, 'en').message).toContain('turns on within a minute');
+    // A factual next step after paying, with no timing promise (#587).
+    for (const outcome of ['saved', 'duplicate', 'pending', undefined] as const) {
+      expect(listingPlanReturnMessage('success', outcome, 'en').message).toMatch(
+        / Next, add your photos and description in the Listing details and Business photos sections on this page\.$/
+      );
+      expect(listingPlanReturnMessage('success', outcome, 'zh').message).toMatch(
+        /接下來，可以在這一頁的「商家資料」與「商家照片」加入照片和介紹。$/
+      );
+    }
+    expect(listingPlanReturnMessage('cancelled', undefined, 'en').message).not.toContain('Next,');
     expect(listingPlanReturnMessage('cancelled', undefined, 'zh')).toEqual({
       tone: 'error',
       message: '已取消結帳，沒有收取任何費用。',
