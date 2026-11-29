@@ -124,11 +124,10 @@ describe('metro category pages', () => {
     expect(organic.map((business) => business.id)).toEqual(['d', 'e']);
   });
 
-  it('renders a category the Arizona config lists even before it has listings, and 404s unknown ones', async () => {
-    const moving = await renderMetro('en', 'moving');
-
-    expect(moving).toContain('Movers in Phoenix Metro &amp; Arizona');
-    expect(moving).toContain('This category is still growing');
+  it('answers 404 for a category with no listings, even one the config lists, and for unknown ones (#562)', async () => {
+    // No "0 listings in 0 cities" page: moving is configured but has no listings.
+    expect(await renderMetro('en', 'moving')).toBeNull();
+    expect(await renderMetro('zh', 'moving')).toBeNull();
     expect(await renderMetro('en', 'not-a-category')).toBeNull();
     expect(await renderMetro('en', 'travel')).toBeNull();
   });
@@ -174,7 +173,7 @@ describe('metro category metadata and sitemap', () => {
     expect(en?.alternates?.canonical).toBe('https://chinesearizona.com/business/category/real-estate');
     expect(zh?.title).toBe('大鳳凰城與亞利桑那房地產經紀 | ChineseArizona');
     expect(zh?.alternates?.canonical).toBe('https://chinesearizona.com/zh/business/category/real-estate');
-    expect(moving?.robots).toEqual({ index: false, follow: false });
+    expect(moving).toBeNull();
     expect(await metroCategoryMetadata('en', 'not-a-category')).toBeNull();
   });
 
@@ -294,9 +293,10 @@ describe('links into metro category pages', () => {
     expect(arizona).toContain('href="/business/category/real-estate"');
     expect(arizona).toContain('href="/business/category/home-services"');
     expect(losAngeles).toContain('href="/zh/business/category/medical"');
-    // LA does not offer home services, so that tile keeps the filtered directory link.
-    expect(losAngeles).toContain('href="/zh/business?category=home-services&amp;sort=featured"');
+    // LA has no home services and one real estate listing, so no tile for them (#562).
+    expect(losAngeles).not.toContain('category=home-services');
     expect(losAngeles).not.toContain('href="/zh/business/category/home-services"');
+    expect(losAngeles).not.toContain('href="/zh/business/category/real-estate"');
   });
 
   it('links business pages to their metro category page', async () => {

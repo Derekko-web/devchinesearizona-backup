@@ -10,6 +10,7 @@ import { getAdSenseClientId } from '@/lib/adsense';
 import { localeLangAttribute } from '@/lib/i18n';
 import { buildSiteVerification } from '@/lib/seo';
 import { PAGE_LOCALE_HEADER } from '@/lib/routing';
+import { getLinkableCategorySlugs } from '@/lib/metro-categories';
 import { isSiteNewsFresh } from '@/lib/news-freshness.server';
 import { getCurrentSiteProfile } from '@/lib/site-config.server';
 
@@ -46,6 +47,8 @@ export default async function RootLayout({
   const pageLocale = (await headers()).get(PAGE_LOCALE_HEADER) === 'zh' ? 'zh' : 'en';
   // News stays reachable by URL, but is linked only while it has a recent story.
   const newsIsFresh = await isSiteNewsFresh(site);
+  // The footer links only categories with 3+ public listings (#562).
+  const linkedCategorySlugs = await getLinkableCategorySlugs(site);
 
   return (
     <html
@@ -72,7 +75,9 @@ export default async function RootLayout({
         suppressHydrationWarning
       >
         <AuthProvider>
-          <AppShell site={site} newsIsFresh={newsIsFresh}>{children}</AppShell>
+          <AppShell site={site} newsIsFresh={newsIsFresh} linkedCategorySlugs={linkedCategorySlugs}>
+            {children}
+          </AppShell>
         </AuthProvider>
       </body>
     </html>
