@@ -79,6 +79,27 @@ describe('claim page opened from a listing', () => {
     expect(zh).toContain('認領「Tak Sun, Comparion Insurance Agency」');
   });
 
+  it('says how claims are really approved, and labels the button for a claim (#584)', async () => {
+    authMock.mockReturnValue({ user: { email: 'owner@example.com', user_metadata: {} }, isLoading: false });
+
+    const claim = await render('en', claimParams);
+    expect(claim).toContain('your Google email matches the email on the listing, your claim is approved right away');
+    expect(claim).toContain('usually within one business day');
+    expect(claim).toContain('Send claim');
+    expect(claim).not.toContain('We verify by email');
+    expect(claim).not.toContain('wait for manual verification');
+    expect(claim).toContain('Quick approval');
+
+    const zh = await render('zh', claimParams);
+    expect(zh).toContain('認領會立即核准');
+    expect(zh).toContain('送出認領');
+    expect(zh).not.toContain('以 email 確認');
+
+    // Without a named listing the form can be a claim or a new listing.
+    const general = await render('en');
+    expect(general).toContain('Submit claim / new listing');
+  });
+
   it('opened directly, without a listing: keeps the intro first and the general wording', async () => {
     const html = await render('en');
     const signIn = html.indexOf('Log in to claim or add a business');
