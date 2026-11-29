@@ -145,15 +145,31 @@ export function BusinessClaimForm({
     setIsSubmitting(false);
   }
 
+  // Arriving from "Claim this listing free" on a listing page (#543): name the
+  // business so the owner knows they are in the right place.
+  const claimingName = initialBusinessSlug ? initialBusinessName.trim() : '';
+
   if (!user) {
     return (
       <AuthActionPrompt
         locale={locale}
-        title={locale === 'zh' ? '登入以認領或新增商家' : 'Log in to claim or add a business'}
+        title={
+          claimingName
+            ? locale === 'zh'
+              ? `登入以認領「${claimingName}」`
+              : `Sign in to claim ${claimingName}`
+            : locale === 'zh'
+              ? '登入以認領或新增商家'
+              : 'Log in to claim or add a business'
+        }
         description={
-          locale === 'zh'
-            ? '商家目錄本身對所有訪客開放，但認領、新增、後續編輯與商家後台需要綁定到一個商家主理人帳號。登入後會帶你回到這個流程。'
-            : 'Directory browsing stays open to everyone, but claims, new listings, future edits, and dashboard access are tied to an owner account. After login, we will bring you right back to this flow.'
+          claimingName
+            ? locale === 'zh'
+              ? '認領免費。可以用 Google 或 Email 登入，登入後會直接帶你回到這個認領表單。'
+              : 'Claiming is free. Sign in with Google or your email, and we bring you straight back to this claim form.'
+            : locale === 'zh'
+              ? '商家目錄本身對所有訪客開放，但認領、新增、後續編輯與商家後台需要綁定到一個商家主理人帳號。登入後會帶你回到這個流程。'
+              : 'Directory browsing stays open to everyone, but claims, new listings, future edits, and dashboard access are tied to an owner account. After login, we will bring you right back to this flow.'
         }
         ctaLabel={locale === 'zh' ? '登入或註冊' : 'Log in or sign up'}
       />
@@ -170,15 +186,31 @@ export function BusinessClaimForm({
         <div>
           <p className="inline-flex items-center gap-2 text-xs font-semibold tracking-[0.16em] text-[#8b8176]">
             <Search className="h-4 w-4 text-[#bd2730]" aria-hidden="true" />
-            {locale === 'zh' ? '先查重複，再送出申請' : 'SEARCH FIRST, THEN SUBMIT'}
+            {claimingName
+              ? locale === 'zh'
+                ? '認領商家'
+                : 'CLAIM YOUR LISTING'
+              : locale === 'zh'
+                ? '先查重複，再送出申請'
+                : 'SEARCH FIRST, THEN SUBMIT'}
           </p>
           <h2 id="business-claim-form-title" className="mt-2 text-3xl font-semibold leading-tight tracking-tight text-[#2c2722] [font-family:var(--font-display)]">
-            {locale === 'zh' ? '商家申請與重複檢查' : 'Business request intake'}
+            {claimingName
+              ? locale === 'zh'
+                ? `認領「${claimingName}」`
+                : `Claim ${claimingName}`
+              : locale === 'zh'
+                ? '商家申請與重複檢查'
+                : 'Business request intake'}
           </h2>
           <p className="mt-3 max-w-3xl text-sm leading-6 text-[#6d6258]">
-            {locale === 'zh'
-              ? '先搜尋是否已存在相似商家。若已有資料，可直接送出認領；若沒有，送出新商家申請後，我們會在核准後直接上架到目錄。'
-              : 'Search first for an existing listing. If we already have the business, submit a claim. If not, send a new business request and we will publish it to the directory once approved.'}
+            {claimingName
+              ? locale === 'zh'
+                ? '確認下方資料，填寫簡單的驗證題後送出認領。'
+                : 'Check the details below, answer the quick check, and send your claim.'
+              : locale === 'zh'
+                ? '先搜尋是否已存在相似商家。若已有資料，可直接送出認領；若沒有，送出新商家申請後，我們會在核准後直接上架到目錄。'
+                : 'Search first for an existing listing. If we already have the business, submit a claim. If not, send a new business request and we will publish it to the directory once approved.'}
           </p>
         </div>
 
