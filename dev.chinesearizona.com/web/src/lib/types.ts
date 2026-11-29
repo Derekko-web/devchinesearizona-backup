@@ -1,3 +1,4 @@
+import type { Profession } from '@/lib/professions';
 import type { ListingPlanId } from '@/lib/listing-plan-offers';
 
 export const locales = ['en', 'zh'] as const;
@@ -121,6 +122,8 @@ export type Business = {
   acceptsWeChatPay?: boolean;
   acceptsAlipay?: boolean;
   chineseMenuOrForms?: boolean;
+  // What the listing is, more precisely than its category (#533). Unset when unknown.
+  profession?: Profession;
   searchAliases: string[];
   verified: boolean;
   bilingual: boolean;

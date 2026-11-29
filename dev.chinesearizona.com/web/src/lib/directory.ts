@@ -21,6 +21,7 @@ import type {
   VerificationState,
 } from '@/lib/types';
 import { CHINESE_SPOKEN_LANGUAGE_VALUES, hasOwnerClaim, matchesLanguageFilter } from '@/lib/listing-trust';
+import { isProfession } from '@/lib/professions';
 import { formatPhoneNumber } from '@/lib/phone';
 import { getDirectoryAiReplacementImage, resolveDirectoryHeroImage } from '@/lib/directory-ai-replacements';
 import {
@@ -110,6 +111,7 @@ export type DirectoryBusinessRow = {
   accepts_wechat_pay?: boolean | null;
   accepts_alipay?: boolean | null;
   chinese_menu_or_forms?: boolean | null;
+  profession?: string | null;
   search_aliases?: string[] | null;
   verified?: boolean | null;
   bilingual?: boolean | null;
@@ -208,6 +210,15 @@ const DIRECTORY_SELECT_FIELDS = `
   accepts_alipay,
   chinese_menu_or_forms
 `;
+
+// Tried first; if the profession column is not there yet (migration not
+// applied), queries fall back to the field lists above (#533).
+const PROFESSION_DIRECTORY_SELECT_FIELDS = `
+  ${DIRECTORY_SELECT_FIELDS},
+  profession
+`;
+
+const SELECT_FIELD_TIERS = [PROFESSION_DIRECTORY_SELECT_FIELDS, DIRECTORY_SELECT_FIELDS, BASE_DIRECTORY_SELECT_FIELDS];
 
 function normalize(value?: string | null): string {
   return value?.trim().toLowerCase() ?? '';
@@ -744,6 +755,7 @@ export function rowToBusiness(row: DirectoryBusinessRow): Business {
     acceptsWeChatPay: row.accepts_wechat_pay ?? false,
     acceptsAlipay: row.accepts_alipay ?? false,
     chineseMenuOrForms: row.chinese_menu_or_forms ?? false,
+    profession: isProfession(row.profession) ? row.profession : undefined,
     searchAliases: row.search_aliases ?? [],
     verified: row.verified ?? verificationState !== 'unverified',
     bilingual: row.bilingual ?? Boolean(row.languages?.some((item) => /mandarin|cantonese|chinese|taiwanese/i.test(item))),
@@ -1119,12 +1131,14 @@ async function runSupabaseBusinessQueryWithFallback(
   filters: DirectoryFilters,
   options: DirectoryQueryOptions = {}
 ): Promise<DirectoryBusinessRow[] | null> {
-  let result = await runSupabaseBusinessQuery(filters, options, DIRECTORY_SELECT_FIELDS);
-  if (result.error || !result.data) {
-    result = await runSupabaseBusinessQuery(filters, options, BASE_DIRECTORY_SELECT_FIELDS);
+  for (const fields of SELECT_FIELD_TIERS) {
+    const result = await runSupabaseBusinessQuery(filters, options, fields);
+    if (!result.error && result.data) {
+      return result.data;
+    }
   }
 
-  return result.error || !result.data ? null : result.data;
+  return null;
 }
 
 async function querySupabaseMostPopularBusinesses(
@@ -1371,26 +1385,20 @@ async function loadSupabaseBusinessBySlug(
   client: NonNullable<ReturnType<typeof getDirectoryDbClient>>,
   slug: string
 ): Promise<Business | null> {
-  const initialResult = await client
-    .from('businesses')
-    .select(DIRECTORY_SELECT_FIELDS)
-    .eq('slug', slug)
-    .maybeSingle();
-  let data = initialResult.data as DirectoryBusinessRow | null;
-  let error = initialResult.error;
-
-  if (error || !data) {
-    const legacyResult = await client
-      .from('businesses')
-      .select(BASE_DIRECTORY_SELECT_FIELDS)
-      .eq('slug', slug)
-      .maybeSingle();
-
-    data = legacyResult.data as DirectoryBusinessRow | null;
-    error = legacyResult.error;
+  let data: DirectoryBusinessRow | null = null;
+  for (const fields of SELECT_FIELD_TIERS) {
+    const result = await client.from('businesses').select(fields).eq('slug', slug).maybeSingle();
+    if (!result.error && result.data) {
+      data = result.data as unknown as DirectoryBusinessRow;
+      break;
+    }
+    if (!result.error) {
+      // The query worked and found nothing: no listing with this slug.
+      return null;
+    }
   }
 
-  if (error || !data) {
+  if (!data) {
     return null;
   }
 
