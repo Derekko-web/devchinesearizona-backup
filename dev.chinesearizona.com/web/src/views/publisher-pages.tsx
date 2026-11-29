@@ -1,4 +1,4 @@
-import { Mail, ShieldCheck } from 'lucide-react';
+import { Mail } from 'lucide-react';
 import Link from 'next/link';
 
 import { ContactMessageForm } from '@/components/forms/ContactMessageForm';
@@ -23,7 +23,7 @@ export async function PublisherPageView({
   return (
     <main className="min-h-screen bg-[#fbf7f0] text-[#2d211b]">
       <section className="border-b border-[#e1d2c1] bg-[#fffaf3]">
-        <div className="mx-auto grid max-w-6xl gap-8 px-5 py-14 sm:px-6 lg:grid-cols-[0.78fr_0.22fr] lg:px-8 lg:py-18">
+        <div className="mx-auto max-w-6xl px-5 py-14 sm:px-6 lg:px-8 lg:py-18">
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-600">
               {page.eyebrow}
@@ -39,15 +39,6 @@ export async function PublisherPageView({
             ) : null}
           </div>
 
-          <div className="flex h-fit flex-col gap-3 rounded-[8px] border border-[#e3d4c4] bg-white p-5 text-sm leading-6 text-[#6b5a50]">
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#f5e6df] text-brand-600">
-              <ShieldCheck className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <p className="font-semibold text-[#2d211b]">
-              {locale === 'zh' ? '正式主網域' : 'Production domain'}
-            </p>
-            <p>{site.domain}</p>
-          </div>
         </div>
       </section>
 
