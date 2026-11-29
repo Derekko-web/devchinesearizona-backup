@@ -9,7 +9,7 @@ import {
 import Link from 'next/link';
 
 import { EmptyState } from '@/components/EmptyState';
-import { getEvents } from '@/lib/content';
+import { getPastEvents, getUpcomingEvents } from '@/lib/content';
 import { t } from '@/lib/i18n';
 import { withLocale } from '@/lib/routing';
 import { defaultSiteProfile, type SiteProfile } from '@/lib/site-config';
@@ -40,6 +40,8 @@ type EventSpotlight = {
   title: LocalizedText;
   eyebrow: LocalizedText;
   dateLabel: LocalizedText;
+  // Last day (Arizona date); the card is hidden after it (#554).
+  endsOn: string;
   city: string;
   venue: LocalizedText;
   imageUrl: string;
@@ -302,6 +304,7 @@ const eventSpotlights: EventSpotlight[] = [
     title: { en: 'Phoenix Wushu Nationals 2026', zh: '2026 鳳凰城武術全國賽' },
     eyebrow: { en: 'Chinese martial arts', zh: '中華武術' },
     dateLabel: { en: 'May 23-24, 2026', zh: '2026 年 5 月 23-24 日' },
+    endsOn: '2026-05-24',
     city: 'Phoenix',
     venue: { en: 'Phoenix Convention Center South Building', zh: 'Phoenix Convention Center South Building' },
     imageUrl: '/community/events/phoenix-wushu-nationals.jpg',
@@ -317,6 +320,7 @@ const eventSpotlights: EventSpotlight[] = [
     title: { en: 'Arizona State Table Tennis Championship', zh: '亞利桑那州乒乓球錦標賽' },
     eyebrow: { en: 'Tournament watch', zh: '賽事關注' },
     dateLabel: { en: 'July 25-26, 2026', zh: '2026 年 7 月 25-26 日' },
+    endsOn: '2026-07-26',
     city: 'Phoenix',
     venue: { en: 'Hosted by Phoenix Table Tennis Club', zh: 'Phoenix Table Tennis Club 主辦' },
     imageUrl: '/community/events/arizona-state-table-tennis-championship.jpg',
@@ -332,6 +336,7 @@ const eventSpotlights: EventSpotlight[] = [
     title: { en: 'Phoenix Chinese Week Lunar New Year Festival', zh: '鳳凰城中國周農曆新年文化節' },
     eyebrow: { en: 'Annual cultural festival', zh: '年度文化節' },
     dateLabel: { en: '2026 edition: Feb. 14-15', zh: '2026 場次：2 月 14-15 日' },
+    endsOn: '2026-02-15',
     city: 'Phoenix',
     venue: { en: 'Heritage Square', zh: 'Heritage Square' },
     imageUrl: '/community/events/phoenix-chinese-week.jpg',
@@ -347,6 +352,7 @@ const eventSpotlights: EventSpotlight[] = [
     title: { en: 'Arizona Dragon Boat Festival', zh: '亞利桑那龍舟節' },
     eyebrow: { en: 'Tempe water festival', zh: 'Tempe 水上文化節' },
     dateLabel: { en: '2026 edition: Mar. 28-29', zh: '2026 場次：3 月 28-29 日' },
+    endsOn: '2026-03-29',
     city: 'Tempe',
     venue: { en: 'Tempe Town Lake', zh: 'Tempe Town Lake' },
     imageUrl: '/community/events/arizona-dragon-boat-festival.jpg',
@@ -526,6 +532,11 @@ function EventSpotlightCard({ event, locale }: { event: EventSpotlight; locale: 
   );
 }
 
+function isPastSpotlight(spotlight: EventSpotlight, now: Date): boolean {
+  // Over at the end of its last day in Arizona (UTC-7 all year).
+  return Date.parse(`${spotlight.endsOn}T23:59:59-07:00`) < now.getTime();
+}
+
 function PublishedEventLink({ event, locale }: { event: Event; locale: Locale }) {
   return (
     <Link
@@ -564,7 +575,43 @@ export function CommunityPageView({ locale, site = defaultSiteProfile }: Communi
     );
   }
 
-  const publishedEvents = getEvents().slice(0, 4);
+  // Upcoming events first; past ones only under their own heading (#554).
+  const now = new Date();
+  const upcomingEvents = getUpcomingEvents(now);
+  const pastEvents = getPastEvents(now).slice(0, 4);
+  const upcomingSpotlights = eventSpotlights.filter((spotlight) => !isPastSpotlight(spotlight, now));
+  const upcomingCard = (
+    <div className="rounded-[24px] border border-[#ddcbb8] bg-[#fffaf3] p-5" data-testid="upcoming-events">
+      <h3 className="text-sm font-semibold text-[#2c2019]">
+        {copy(locale, { en: 'Upcoming events', zh: '即將舉行的活動' })}
+      </h3>
+      {upcomingEvents.length > 0 ? (
+        <div className="mt-4 space-y-3">
+          {upcomingEvents.map((event) => (
+            <PublishedEventLink key={event.slug} event={event} locale={locale} />
+          ))}
+        </div>
+      ) : (
+        <p className="mt-3 text-sm leading-6 text-[#6d584c]">
+          {copy(locale, {
+            en: 'No upcoming events are listed yet. Know one? Submit it below.',
+            zh: '目前還沒有收錄即將舉行的活動。知道活動嗎？歡迎在下方提交。',
+          })}
+        </p>
+      )}
+    </div>
+  );
+  const pastCard =
+    pastEvents.length > 0 ? (
+      <div className="rounded-[24px] border border-[#e3d3c2] bg-[#f9f1e7] p-5" data-testid="past-events">
+        <h3 className="text-sm font-semibold text-[#6d584c]">{copy(locale, { en: 'Past events', zh: '已結束的活動' })}</h3>
+        <div className="mt-4 space-y-3 opacity-80">
+          {pastEvents.map((event) => (
+            <PublishedEventLink key={event.slug} event={event} locale={locale} />
+          ))}
+        </div>
+      </div>
+    ) : null;
 
   return (
     <div className="flex-1 overflow-x-hidden bg-transparent text-[#261b15]">
@@ -659,30 +706,28 @@ export function CommunityPageView({ locale, site = defaultSiteProfile }: Communi
       </section>
 
       <section id="events" className="border-b border-[#dccbbb] bg-[#f6eadc] px-6 py-12 sm:px-8 xl:px-10">
-        <div className="grid gap-8 xl:grid-cols-[0.82fr_1.18fr]">
-          <div>
-            <h2 className="text-[2.05rem] font-semibold leading-none tracking-tight text-[#261b15] sm:text-[2.55rem] [font-family:var(--font-display)]">
-              {copy(locale, { en: 'Events', zh: '活動' })}
-            </h2>
+        <h2 className="text-[2.05rem] font-semibold leading-none tracking-tight text-[#261b15] sm:text-[2.55rem] [font-family:var(--font-display)]">
+          {copy(locale, { en: 'Events', zh: '活動' })}
+        </h2>
 
-            <div className="mt-7 rounded-[24px] border border-[#ddcbb8] bg-[#fffaf3] p-5">
-              <p className="text-sm font-semibold text-[#2c2019]">
-                {copy(locale, { en: 'Published on ChineseArizona', zh: 'ChineseArizona 已收錄活動' })}
-              </p>
-              <div className="mt-4 space-y-3">
-                {publishedEvents.map((event) => (
-                  <PublishedEventLink key={event.slug} event={event} locale={locale} />
-                ))}
-              </div>
+        {upcomingSpotlights.length > 0 ? (
+          <div className="mt-7 grid gap-8 xl:grid-cols-[0.82fr_1.18fr]">
+            <div className="space-y-5">
+              {upcomingCard}
+              {pastCard}
+            </div>
+            <div className="grid gap-4 lg:grid-cols-2">
+              {upcomingSpotlights.map((event) => (
+                <EventSpotlightCard key={event.title.en} event={event} locale={locale} />
+              ))}
             </div>
           </div>
-
-          <div className="grid gap-4 lg:grid-cols-2">
-            {eventSpotlights.map((event) => (
-              <EventSpotlightCard key={event.title.en} event={event} locale={locale} />
-            ))}
+        ) : (
+          <div className="mt-7 grid gap-5 lg:grid-cols-2 lg:items-start">
+            {upcomingCard}
+            {pastCard}
           </div>
-        </div>
+        )}
       </section>
 
       <section className="bg-[#fcf8f1] px-6 py-12 sm:px-8 xl:px-10">
