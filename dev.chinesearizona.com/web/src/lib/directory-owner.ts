@@ -150,6 +150,7 @@ type BusinessBasicsRow = {
   id: string;
   phone: string | null;
   website: string | null;
+  address: string | null;
   hours_json: Business['hours'] | null;
   short_description_en: string | null;
   short_description_zh_tw: string | null;
@@ -169,7 +170,7 @@ export async function getStoredBusinessBasics(businessIds: string[]): Promise<Ma
 
   const { data, error } = await client
     .from('businesses')
-    .select('id, phone, website, hours_json, short_description_en, short_description_zh_tw, description_en, description_zh_tw')
+    .select('id, phone, website, address, hours_json, short_description_en, short_description_zh_tw, description_en, description_zh_tw')
     .in('id', businessIds);
   if (error || !Array.isArray(data)) {
     return result;
@@ -179,6 +180,7 @@ export async function getStoredBusinessBasics(businessIds: string[]): Promise<Ma
     result.set(row.id, {
       phone: row.phone,
       website: row.website,
+      address: row.address,
       hours: Array.isArray(row.hours_json)
         ? row.hours_json.filter((item) => item && typeof item.label === 'string' && typeof item.value === 'string')
         : [],
@@ -189,8 +191,39 @@ export async function getStoredBusinessBasics(businessIds: string[]): Promise<Ma
   return result;
 }
 
-// Phone, website, opening hours and descriptions, changed by the approved owner
-// (or an admin) from the dashboard (#576). Live right away, like other edits.
+// The columns owners edit (#576), as stored, for the change log.
+const BASICS_COLUMNS = [
+  'phone',
+  'website',
+  'address',
+  'hours_json',
+  'short_description_en',
+  'short_description_zh_tw',
+  'description_en',
+  'description_zh_tw',
+] as const;
+type BasicsColumn = (typeof BASICS_COLUMNS)[number];
+
+export type BusinessEditChanges = Partial<Record<BasicsColumn, { from: unknown; to: unknown }>>;
+
+export function diffBusinessBasics(
+  before: Partial<Record<BasicsColumn, unknown>>,
+  after: Record<BasicsColumn, unknown>
+): BusinessEditChanges {
+  const changes: BusinessEditChanges = {};
+  for (const column of BASICS_COLUMNS) {
+    const from = before[column] ?? null;
+    const to = after[column] ?? null;
+    if (JSON.stringify(from) !== JSON.stringify(to)) {
+      changes[column] = { from, to };
+    }
+  }
+  return changes;
+}
+
+// Phone, website, address, opening hours and descriptions, changed by the
+// approved owner (or an admin) from the dashboard (#576). Live right away;
+// every save that changes something is recorded in business_edit_log.
 async function updateBusinessBasicsForProfileWrite(input: {
   businessSlug: string;
   profileId: string;
@@ -205,7 +238,7 @@ async function updateBusinessBasicsForProfileWrite(input: {
 
   const { data, error } = await client
     .from('businesses')
-    .select('id, slug, owner_profile_id')
+    .select(`id, slug, owner_profile_id, ${BASICS_COLUMNS.join(', ')}`)
     .eq('slug', input.businessSlug)
     .maybeSingle();
 
@@ -213,23 +246,33 @@ async function updateBusinessBasicsForProfileWrite(input: {
     throw new Error(input.locale === 'zh' ? '找不到這個商家。' : 'Business not found.');
   }
 
-  const business = data as OwnedBusinessRow;
+  const business = data as unknown as OwnedBusinessRow & Partial<Record<BasicsColumn, unknown>>;
   const canManageAnyBusiness = input.role === 'moderator' || input.role === 'admin';
   if (!canManageAnyBusiness && business.owner_profile_id !== input.profileId) {
     throw new Error(input.locale === 'zh' ? '你無法編輯這個商家。' : 'You cannot edit this business.');
   }
 
   const basics = parseBusinessBasics(input.basics, input.locale);
+  const next: Record<BasicsColumn, unknown> = {
+    phone: basics.phone,
+    website: basics.website,
+    address: basics.address,
+    hours_json: basics.hours,
+    short_description_en: basics.shortDescription.en || null,
+    short_description_zh_tw: basics.shortDescription.zh || null,
+    description_en: basics.description.en || null,
+    description_zh_tw: basics.description.zh || null,
+  };
+  const changes = diffBusinessBasics(business, next);
+  // A new address makes the saved map point wrong, so directions fall back to
+  // the address text until someone sets the point again.
+  const clearMapPoint = 'address' in changes;
+
   const { error: updateError } = await client
     .from('businesses')
     .update({
-      phone: basics.phone,
-      website: basics.website,
-      hours_json: basics.hours,
-      short_description_en: basics.shortDescription.en || null,
-      short_description_zh_tw: basics.shortDescription.zh || null,
-      description_en: basics.description.en || null,
-      description_zh_tw: basics.description.zh || null,
+      ...next,
+      ...(clearMapPoint ? { lat: null, lng: null } : {}),
       last_updated: new Date().toISOString(),
     })
     .eq('id', business.id);
@@ -238,7 +281,25 @@ async function updateBusinessBasicsForProfileWrite(input: {
     throw new Error(input.locale === 'zh' ? '目前無法儲存商家資料。' : 'Unable to save your listing details right now.');
   }
 
-  return { businessSlug: business.slug, basics };
+  if (Object.keys(changes).length > 0) {
+    // Best effort: a missing log table must never block an owner's save.
+    try {
+      const { error: logError } = await client.from('business_edit_log').insert({
+        business_id: business.id,
+        business_slug: business.slug,
+        profile_id: input.profileId,
+        actor_role: input.role,
+        changes,
+      });
+      if (logError) {
+        console.error('[business-edit-log] Could not record the edit:', logError.message);
+      }
+    } catch (logError) {
+      console.error('[business-edit-log] Could not record the edit:', logError);
+    }
+  }
+
+  return { businessSlug: business.slug, basics, changedFields: Object.keys(changes) };
 }
 
 // Writes that change what a listing shows clear the shared directory cache (#524),

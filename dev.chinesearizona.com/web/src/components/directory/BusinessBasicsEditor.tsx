@@ -3,6 +3,7 @@
 import { useState } from 'react';
 
 import {
+  ADDRESS_MAX,
   DESCRIPTION_MAX,
   HOURS_MAX_ROWS,
   PHONE_MAX,
@@ -20,7 +21,8 @@ const inputClass =
 const labelClass = 'text-sm font-semibold text-slate-800';
 const hintClass = 'mt-1 text-xs leading-5 text-slate-500';
 
-// Phone, website, opening hours and descriptions for the approved owner (#576).
+// Phone, website, address, opening hours and descriptions for the approved
+// owner (#576). Saves go live at once and are recorded in the change log.
 // The listing page promises "Claim it free to update your details"; these are
 // the details owners most often need to fix.
 export function BusinessBasicsEditor({
@@ -35,6 +37,7 @@ export function BusinessBasicsEditor({
   const zh = locale === 'zh';
   const [phone, setPhone] = useState(initialBasics.phone ?? '');
   const [website, setWebsite] = useState(initialBasics.website ?? '');
+  const [address, setAddress] = useState(initialBasics.address ?? '');
   const [hoursText, setHoursText] = useState(formatHoursText(initialBasics.hours));
   const [shortEn, setShortEn] = useState(initialBasics.shortDescription.en);
   const [shortZh, setShortZh] = useState(initialBasics.shortDescription.zh);
@@ -56,6 +59,7 @@ export function BusinessBasicsEditor({
         body: JSON.stringify({
           phone,
           website,
+          address,
           hoursText,
           shortDescription: { en: shortEn, zh: shortZh },
           description: { en: descriptionEn, zh: descriptionZh },
@@ -65,6 +69,7 @@ export function BusinessBasicsEditor({
       if (response.ok && data.basics) {
         // Show what was saved, e.g. the website with https:// added.
         setWebsite(data.basics.website ?? '');
+        setAddress(data.basics.address ?? '');
         setHoursText(formatHoursText(data.basics.hours));
       }
       setStatus({
@@ -93,8 +98,8 @@ export function BusinessBasicsEditor({
         </div>
         <p className="max-w-2xl text-sm leading-6 text-slate-600">
           {zh
-            ? '電話、網站、營業時間與介紹。儲存後會立即顯示在你的公開商家頁。如需更改商家名稱或地址，請到聯絡頁留言給我們。'
-            : 'Phone, website, opening hours and description. Changes show on your public page as soon as you save. To change the business name or address, send us a message on the contact page.'}
+            ? '電話、網站、地址、營業時間與介紹。儲存後會立即顯示在你的公開商家頁。如需更改商家名稱或城市，請到聯絡頁留言給我們。'
+            : 'Phone, website, address, opening hours and description. Changes show on your public page as soon as you save. To change the business name or city, send us a message on the contact page.'}
         </p>
       </div>
 
@@ -132,6 +137,26 @@ export function BusinessBasicsEditor({
           />
           <p className={hintClass}>{zh ? '留空則不顯示。' : 'Leave empty to hide it.'}</p>
         </div>
+      </div>
+
+      <div className="mt-5">
+        <label htmlFor={id('address')} className={labelClass}>
+          {zh ? '地址' : 'Street address'}
+        </label>
+        <input
+          id={id('address')}
+          autoComplete="street-address"
+          value={address}
+          maxLength={ADDRESS_MAX}
+          onChange={(event) => setAddress(event.target.value)}
+          placeholder="180 S Arizona Ave, Suite 102, Chandler, AZ 85225"
+          className={inputClass}
+        />
+        <p className={hintClass}>
+          {zh
+            ? '留空則只顯示城市，適合到府服務或在家工作的商家。'
+            : 'Leave empty to show only your city, for example if you visit customers or work from home.'}
+        </p>
       </div>
 
       <div className="mt-5">

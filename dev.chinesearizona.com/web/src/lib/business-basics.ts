@@ -1,12 +1,13 @@
 import type { Business, Locale } from '@/lib/types';
 
 // The listing basics an approved owner can change from the dashboard (#576):
-// phone, website, opening hours, and the short and full description in English
-// and Chinese. Address and name changes still go through us, since they move
-// the listing on maps and in search.
+// phone, website, street address, opening hours, and the short and full
+// description in English and Chinese. Edits go live at once and are recorded
+// in business_edit_log. The name and city still go through us.
 
 export const PHONE_MAX = 40;
 export const WEBSITE_MAX = 300;
+export const ADDRESS_MAX = 200;
 export const SHORT_DESCRIPTION_MAX = 240;
 export const DESCRIPTION_MAX = 3000;
 export const HOURS_MAX_ROWS = 14;
@@ -16,6 +17,7 @@ export const HOURS_VALUE_MAX = 80;
 export type BusinessBasics = {
   phone: string | null;
   website: string | null;
+  address: string | null;
   hours: Business['hours'];
   shortDescription: { en: string; zh: string };
   description: { en: string; zh: string };
@@ -32,8 +34,19 @@ function pick(locale: Locale, en: string, zh: string) {
   return locale === 'zh' ? zh : en;
 }
 
+// Owners type plain text. Tags and control characters are removed, so nothing
+// typed here can become markup anywhere the text is reused.
+export function stripMarkup(value: string): string {
+  return (
+    value
+      // Tags and comments, e.g. <b>, </a>, <!-- -->. A lone "<" as in "under < $50" stays.
+      .replace(/<\/?[a-zA-Z!][^>]*>/g, '')
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+  );
+}
+
 function text(value: unknown): string {
-  return typeof value === 'string' ? value.trim() : '';
+  return typeof value === 'string' ? stripMarkup(value).trim() : '';
 }
 
 // Hours are edited as one line per row, "Label: value", for example
@@ -129,6 +142,7 @@ export function parseBusinessBasics(body: Record<string, unknown>, locale: Local
   return {
     phone: normalizePhone(body.phone, locale),
     website: normalizeWebsite(body.website, locale),
+    address: limited(body.address, ADDRESS_MAX, locale, { en: 'The address', zh: '地址' }) || null,
     hours: parseHoursText(body.hoursText, locale),
     shortDescription: {
       en: limited(shortDescription.en, SHORT_DESCRIPTION_MAX, locale, { en: 'The English summary', zh: '英文簡介' }),
@@ -145,6 +159,7 @@ export function businessBasicsOf(business: Business): BusinessBasics {
   return {
     phone: business.phone ?? null,
     website: business.website ?? null,
+    address: business.address ?? null,
     hours: business.hours ?? [],
     shortDescription: { en: business.shortDescription?.en ?? '', zh: business.shortDescription?.zh ?? '' },
     description: { en: business.description?.en ?? '', zh: business.description?.zh ?? '' },

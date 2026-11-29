@@ -41,6 +41,19 @@ describe('business basics input', () => {
     expect(() => normalizePhone('123', 'en')).toThrow('phone number');
   });
 
+  it('strips tags and control characters but keeps a lone "<"', async () => {
+    const { parseBusinessBasics, stripMarkup } = await import('@/lib/business-basics');
+
+    expect(stripMarkup('<b>Open</b> late<script>alert(1)</script><!-- x -->\u0007')).toBe('Open latealert(1)');
+    expect(stripMarkup('Cleanings under < $50')).toBe('Cleanings under < $50');
+    expect(
+      parseBusinessBasics(
+        { address: '<i>180 S Arizona Ave</i>', hoursText: '<b>Sunday</b>: Closed', description: { en: '<a href="x">Hi</a>' } },
+        'en'
+      )
+    ).toMatchObject({ address: '180 S Arizona Ave', hours: [{ label: 'Sunday', value: 'Closed' }], description: { en: 'Hi' } });
+  });
+
   it('limits description lengths', async () => {
     const { parseBusinessBasics, SHORT_DESCRIPTION_MAX } = await import('@/lib/business-basics');
     const basics = parseBusinessBasics(
@@ -51,6 +64,7 @@ describe('business basics input', () => {
     expect(basics).toEqual({
       phone: '480-555-0100',
       website: null,
+      address: null,
       hours: [],
       shortDescription: { en: 'Dentist', zh: '牙醫' },
       description: { en: 'About', zh: '' },
@@ -62,11 +76,31 @@ describe('business basics input', () => {
 });
 
 type Update = { table: string; values: Record<string, unknown>; id?: unknown };
+type Insert = { table: string; values: Record<string, unknown> };
 
-function fakeDb(listing: { id: string; slug: string; owner_profile_id: string | null } | null) {
+const storedListing = {
+  id: 'b-1',
+  slug: 'lotus-dental',
+  owner_profile_id: 'p-1',
+  phone: '(480) 555-0199',
+  website: 'https://lotusdental.com/',
+  address: '100 W Main St, Mesa, AZ 85201',
+  hours_json: [{ label: 'Monday - Friday', value: '9:00 - 17:00' }],
+  short_description_en: 'Family dentist in Chandler',
+  short_description_zh_tw: '錢德勒家庭牙醫',
+  description_en: 'We speak Mandarin.',
+  description_zh_tw: null,
+};
+
+function fakeDb(
+  listing: Record<string, unknown> | null,
+  options: { logError?: { message: string } } = {}
+) {
   const updates: Update[] = [];
+  const inserts: Insert[] = [];
   return {
     updates,
+    inserts,
     client: {
       from(table: string) {
         const builder: Record<string, unknown> = {};
@@ -85,6 +119,10 @@ function fakeDb(listing: { id: string; slug: string; owner_profile_id: string | 
           pending = { table, values };
           return builder;
         };
+        builder.insert = (values: Record<string, unknown>) => {
+          inserts.push({ table, values });
+          return Promise.resolve({ error: options.logError ?? null });
+        };
         return builder;
       },
     },
@@ -93,7 +131,7 @@ function fakeDb(listing: { id: string; slug: string; owner_profile_id: string | 
 
 async function loadRoute(options: { profile?: { id: string; role: string } | null; db?: ReturnType<typeof fakeDb> }) {
   vi.resetModules();
-  const db = options.db ?? fakeDb({ id: 'b-1', slug: 'lotus-dental', owner_profile_id: 'p-1' });
+  const db = options.db ?? fakeDb(storedListing);
   vi.doMock('@/lib/api-auth', () => ({
     requireApiUser: vi.fn(async () =>
       options.profile === null
@@ -124,6 +162,7 @@ const params = { params: Promise.resolve({ slug: 'lotus-dental' }) };
 const validBody = {
   phone: '(480) 555-0100',
   website: 'lotusdental.com',
+  address: '180 S Arizona Ave, Suite 102, Chandler, AZ 85225',
   hoursText: 'Monday - Friday: 9:00 - 17:00',
   shortDescription: { en: 'Family dentist in Chandler', zh: '錢德勒家庭牙醫' },
   description: { en: 'We speak Mandarin.', zh: '' },
@@ -137,7 +176,7 @@ afterEach(() => {
 });
 
 describe('PATCH /api/directory/businesses/[slug]/basics', () => {
-  it('saves the owner’s phone, website, hours and descriptions', async () => {
+  it('saves the owner’s details and records what changed in the change log', async () => {
     const { PATCH, db } = await loadRoute({});
     const response = await PATCH(patch(validBody), params);
 
@@ -150,14 +189,50 @@ describe('PATCH /api/directory/businesses/[slug]/basics', () => {
       values: {
         phone: '(480) 555-0100',
         website: 'https://lotusdental.com/',
+        address: '180 S Arizona Ave, Suite 102, Chandler, AZ 85225',
         hours_json: [{ label: 'Monday - Friday', value: '9:00 - 17:00' }],
         short_description_en: 'Family dentist in Chandler',
         short_description_zh_tw: '錢德勒家庭牙醫',
         description_en: 'We speak Mandarin.',
         // An empty field is stored as empty, so the page falls back to the English text.
         description_zh_tw: null,
+        // The address changed, so the old map point is cleared.
+        lat: null,
+        lng: null,
       },
     });
+    expect(db.inserts).toEqual([
+      {
+        table: 'business_edit_log',
+        values: {
+          business_id: 'b-1',
+          business_slug: 'lotus-dental',
+          profile_id: 'p-1',
+          actor_role: 'business_owner',
+          changes: {
+            phone: { from: '(480) 555-0199', to: '(480) 555-0100' },
+            address: { from: '100 W Main St, Mesa, AZ 85201', to: '180 S Arizona Ave, Suite 102, Chandler, AZ 85225' },
+          },
+        },
+      },
+    ]);
+  });
+
+  it('keeps the map point when the address is unchanged, and logs nothing when nothing changed', async () => {
+    const { PATCH, db } = await loadRoute({});
+    const same = { ...validBody, phone: storedListing.phone, address: storedListing.address };
+    expect((await PATCH(patch(same), params)).status).toBe(200);
+
+    expect(db.updates[0].values).not.toHaveProperty('lat');
+    expect(db.inserts).toHaveLength(0);
+  });
+
+  it('still saves when the change log cannot be written', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { PATCH, db } = await loadRoute({ db: fakeDb(storedListing, { logError: { message: 'relation does not exist' } }) });
+
+    expect((await PATCH(patch(validBody), params)).status).toBe(200);
+    expect(db.updates).toHaveLength(1);
   });
 
   it('refuses someone who does not own the listing, and lets an admin edit', async () => {
@@ -193,6 +268,7 @@ describe('BusinessBasicsEditor', () => {
     const basics = {
       phone: '(480) 555-0100',
       website: 'https://lotusdental.com/',
+      address: '180 S Arizona Ave, Chandler, AZ 85225',
       hours: [{ label: 'Sunday', value: 'Closed' }],
       shortDescription: { en: 'Family dentist', zh: '' },
       description: { en: 'We speak Mandarin.', zh: '我們說國語。' },
@@ -203,11 +279,12 @@ describe('BusinessBasicsEditor', () => {
     expect(en).toContain('Sunday: Closed');
     expect(en).toContain('我們說國語。');
     expect(en).toContain('Save listing details');
-    expect(en).toContain('To change the business name or address');
+    expect(en).toContain('value="180 S Arizona Ave, Chandler, AZ 85225"');
+    expect(en).toContain('To change the business name or city');
 
     const zh = renderToStaticMarkup(<BusinessBasicsEditor businessSlug="lotus-dental" initialBasics={basics} locale="zh" />);
     expect(zh).toContain('營業時間');
     expect(zh).toContain('儲存商家資料');
-    expect(zh).toContain('如需更改商家名稱或地址');
+    expect(zh).toContain('如需更改商家名稱或城市');
   });
 });
