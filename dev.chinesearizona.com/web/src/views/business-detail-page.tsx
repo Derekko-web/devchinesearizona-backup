@@ -221,12 +221,10 @@ export async function BusinessDetailPageView({
       item: absoluteUrl(canonicalPath(item.path), site),
     })),
   };
-  const alternateName =
-    business.name.zh && business.name.zh !== business.name.en
-      ? business.name.zh
-      : locale === 'zh' && business.name.en !== displayName
-      ? business.name.en
-      : undefined;
+  // The name in the other language, shown under the title only when it differs
+  // (#574: the Chinese page used to repeat the Chinese name here).
+  const otherLanguageName = (locale === 'zh' ? business.name.en : business.name.zh)?.trim();
+  const alternateName = otherLanguageName && otherLanguageName !== displayName ? otherLanguageName : undefined;
   const categoryLabel = category ? t(category.name, locale) : locale === 'zh' ? '本地商家' : 'Local business';
   const cityStateLabel = formatCityStateLabel(business.city, site);
   const addressLabel = business.address ?? business.serviceAreaText ?? cityStateLabel;
