@@ -31,6 +31,7 @@ import {
 } from '@/lib/city-site-business-images';
 import { defaultSiteProfile, hasLiveDirectoryData, type SiteProfile } from '@/lib/site-config';
 import { cachedDirectoryRead } from '@/lib/directory-cache';
+import { matchesDirectorySearch, parseDirectorySearch, type DirectorySearchContext } from '@/lib/directory-search';
 import { getSupabaseClient, getSupabaseServiceClient, isSupabaseConfigured } from '@/lib/supabase';
 
 export type DirectoryFilters = {
@@ -944,14 +945,6 @@ type DirectorySupabaseQuery = {
   neq(column: string, value: unknown): DirectorySupabaseQuery;
   order(column: string, options: { ascending: boolean }): DirectorySupabaseQuery;
   overlaps(column: string, value: readonly unknown[]): DirectorySupabaseQuery;
-  textSearch(
-    column: string,
-    query: string,
-    options: {
-      config: 'simple';
-      type: 'websearch';
-    }
-  ): DirectorySupabaseQuery;
 };
 
 export function applyDirectoryQueryFilters<T extends DirectorySupabaseQuery>(
@@ -1001,14 +994,8 @@ export function applyDirectoryQueryFilters<T extends DirectorySupabaseQuery>(
     nextQuery = nextQuery.eq('newcomer_friendly', true) as T;
   }
 
-  const search = normalize(filters.q);
-  if (search) {
-    nextQuery = nextQuery.textSearch('search_document', search, {
-      config: 'simple',
-      type: 'websearch',
-    }) as T;
-  }
-
+  // filters.q is not sent to the database: its word index cannot split Chinese,
+  // so search runs in code over the loaded listings (#545).
   return nextQuery;
 }
 
@@ -1228,7 +1215,8 @@ function queryStaticBusinesses(
   options: DirectoryQueryOptions = {}
 ): Business[] {
   const sort = filters.sort ?? 'featured';
-  const search = normalize(filters.q);
+  const searchContext = directorySearchContext(options.site);
+  const search = parseDirectorySearch(filters.q, searchContext);
   const mapped = sourceBusinesses.map((business) => mapFixtureBusiness(business, options.site));
   const referencePoint = getDistanceReferencePoint(mapped, filters);
   const filtered = mapped.filter((business) => {
@@ -1278,25 +1266,7 @@ function queryStaticBusinesses(
       return false;
     }
 
-    if (!search) {
-      return true;
-    }
-
-    const haystack = [
-      business.name.en,
-      business.name.zh ?? '',
-      business.shortDescription.en,
-      business.shortDescription.zh ?? '',
-      business.description.en,
-      business.description.zh ?? '',
-      business.city,
-      business.region,
-      ...business.searchAliases,
-    ]
-      .join(' ')
-      .toLowerCase();
-
-    return haystack.includes(search);
+    return !search || matchesDirectorySearch(business, search, searchContext);
   });
 
   // A lookup by slug needs no order; sorting every listing per lookup is slow.
@@ -1304,6 +1274,10 @@ function queryStaticBusinesses(
     ? filtered
     : filtered.sort((left, right) => sortBusinesses(left, right, sort, referencePoint, options));
   return ordered.slice(0, options.limit);
+}
+
+function directorySearchContext(site?: SiteProfile): DirectorySearchContext {
+  return { cityNamesZh: (site ?? defaultSiteProfile).directory.cityNamesZh };
 }
 
 function queryFixtureBusinesses(filters: DirectoryFilters, options: DirectoryQueryOptions = {}): Business[] {
@@ -1344,9 +1318,19 @@ export async function getDirectoryBusinesses(
     return queryFixtureBusinesses(filters, options);
   }
 
-  const results = await querySupabaseBusinesses(filters, options);
+  // Search runs in code (#545): load the listings without the query, so every
+  // search shares one cached load, then keep the matches.
+  const { q, ...databaseFilters } = filters;
+  const searchContext = directorySearchContext(site);
+  const search = parseDirectorySearch(q, searchContext);
+  const results = await querySupabaseBusinesses(
+    databaseFilters,
+    search ? { ...options, limit: DIRECTORY_PAGE_FETCH_LIMIT } : options
+  );
   if (results) {
-    return results;
+    return search
+      ? results.filter((business) => matchesDirectorySearch(business, search, searchContext)).slice(0, options.limit)
+      : results;
   }
 
   return queryFixtureBusinesses(filters, options);
