@@ -5,6 +5,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // Owners edit phone, website, opening hours and descriptions from the
 // dashboard (#576).
 
+// A complete request body: every save sends every field (#586).
+function fullBody(overrides: Record<string, unknown> = {}) {
+  return {
+    phone: '',
+    website: '',
+    address: '',
+    hoursText: '',
+    shortDescription: { en: '', zh: '' },
+    description: { en: '', zh: '' },
+    ...overrides,
+  };
+}
+
 describe('business basics input', () => {
   it('reads opening hours as "Day: hours" lines, keeping times like 9:00 intact', async () => {
     const { formatHoursText, parseHoursText } = await import('@/lib/business-basics');
@@ -48,16 +61,60 @@ describe('business basics input', () => {
     expect(stripMarkup('Cleanings under < $50')).toBe('Cleanings under < $50');
     expect(
       parseBusinessBasics(
-        { address: '<i>180 S Arizona Ave</i>', hoursText: '<b>Sunday</b>: Closed', description: { en: '<a href="x">Hi</a>' } },
+        fullBody({
+          address: '<i>180 S Arizona Ave</i>',
+          hoursText: '<b>Sunday</b>: Closed',
+          description: { en: '<a href="x">Hi</a>', zh: '' },
+        }),
         'en'
       )
     ).toMatchObject({ address: '180 S Arizona Ave', hours: [{ label: 'Sunday', value: 'Closed' }], description: { en: 'Hi' } });
   });
 
+  it('rejects a request that leaves out any field, instead of saving it as empty (#586)', async () => {
+    const { missingBasicsKeys, parseBusinessBasics } = await import('@/lib/business-basics');
+
+    expect(missingBasicsKeys(fullBody())).toEqual([]);
+    const { hoursText: _hours, ...noHours } = fullBody();
+    void _hours;
+    expect(missingBasicsKeys(noHours)).toEqual(['hoursText']);
+    expect(missingBasicsKeys(fullBody({ description: { en: 'About' } }))).toEqual(['description.zh']);
+    expect(missingBasicsKeys({})).toEqual([
+      'phone',
+      'website',
+      'address',
+      'hoursText',
+      'shortDescription.en',
+      'shortDescription.zh',
+      'description.en',
+      'description.zh',
+    ]);
+    expect(() => parseBusinessBasics(noHours, 'en')).toThrow('Some listing details were missing, so nothing was saved.');
+    expect(() => parseBusinessBasics({}, 'zh')).toThrow('部分商家資料沒有送出');
+  });
+
+  it('stores a description with a closing script tag as plain text (#586)', async () => {
+    const { parseBusinessBasics } = await import('@/lib/business-basics');
+    const basics = parseBusinessBasics(
+      fullBody({
+        description: { en: 'Great care.</script><script>alert(1)</script>', zh: '服務很好</script' },
+        shortDescription: { en: 'Open late </SCRIPT >', zh: '' },
+      }),
+      'en'
+    );
+
+    expect(basics.description).toEqual({ en: 'Great care.alert(1)', zh: '服務很好/script' });
+    expect(basics.shortDescription.en).toBe('Open late');
+    for (const value of [basics.description.en, basics.description.zh, basics.shortDescription.en]) {
+      expect(value).not.toMatch(/<\/?script/i);
+      expect(value).not.toContain('<');
+    }
+  });
+
   it('limits description lengths', async () => {
     const { parseBusinessBasics, SHORT_DESCRIPTION_MAX } = await import('@/lib/business-basics');
     const basics = parseBusinessBasics(
-      { phone: '480-555-0100', website: '', hoursText: '', shortDescription: { en: ' Dentist ', zh: '牙醫' }, description: { en: 'About', zh: '' } },
+      fullBody({ phone: '480-555-0100', shortDescription: { en: ' Dentist ', zh: '牙醫' }, description: { en: 'About', zh: '' } }),
       'en'
     );
 
@@ -70,7 +127,7 @@ describe('business basics input', () => {
       description: { en: 'About', zh: '' },
     });
     expect(() =>
-      parseBusinessBasics({ shortDescription: { en: 'x'.repeat(SHORT_DESCRIPTION_MAX + 1) } }, 'en')
+      parseBusinessBasics(fullBody({ shortDescription: { en: 'x'.repeat(SHORT_DESCRIPTION_MAX + 1), zh: '' } }), 'en')
     ).toThrow('The English summary is too long');
   });
 });
@@ -244,6 +301,35 @@ describe('PATCH /api/directory/businesses/[slug]/basics', () => {
 
     const admin = await loadRoute({ profile: { id: 'p-9', role: 'admin' } });
     expect((await admin.PATCH(patch(validBody), params)).status).toBe(200);
+  });
+
+  it('rejects a body that leaves out a field and saves nothing (#586)', async () => {
+    const { PATCH, db } = await loadRoute({});
+    const { hoursText: _hours, ...partial } = validBody;
+    void _hours;
+    const response = await PATCH(patch(partial), params);
+
+    expect(response.status).toBe(400);
+    expect((await response.json()).message).toBe(
+      'Some listing details were missing, so nothing was saved. Reload the page and try again.'
+    );
+    expect(db.updates).toHaveLength(0);
+    expect(db.inserts).toHaveLength(0);
+
+    const noChinese = await PATCH(patch({ ...validBody, description: { en: 'We speak Mandarin.' } }), params);
+    expect(noChinese.status).toBe(400);
+    expect(db.updates).toHaveLength(0);
+  });
+
+  it('saves a description with a closing script tag as plain text (#586)', async () => {
+    const { PATCH, db } = await loadRoute({});
+    const response = await PATCH(
+      patch({ ...validBody, description: { en: 'Great care.</script><script>alert(1)</script>', zh: '' } }),
+      params
+    );
+
+    expect(response.status).toBe(200);
+    expect(db.updates[0].values.description_en).toBe('Great care.alert(1)');
   });
 
   it('explains bad input without saving, and needs a signed-in user', async () => {

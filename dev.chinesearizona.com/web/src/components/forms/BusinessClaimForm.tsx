@@ -426,9 +426,11 @@ export function BusinessClaimForm({
           <p className="flex items-start gap-2 text-xs leading-5 text-[#6d6258]">
             <CheckCircle2 className="mt-0.5 h-4 w-4 flex-shrink-0 text-[#bd2730]" aria-hidden="true" />
             <span>
+              {/* What really happens (#584): instant approval when the Google email
+                  equals the listing's email (#537), otherwise a manual review. */}
               {locale === 'zh'
-                ? '所有認領與新增申請都會進入人工審核。提交後，我們會以 email 確認並安排後續。'
-                : 'All claims and new business submissions enter manual review. We verify by email before ownership is approved.'}
+                ? '如果你用 Google 登入，且 Google Email 與這家商家登記的 Email 相同，認領會立即核准。其他認領與新增申請由我們人工審核，通常在一個工作天內完成。'
+                : "If you signed in with Google and your Google email matches the email on the listing, your claim is approved right away. Other claims and new listings are reviewed by hand, usually within one business day."}
             </span>
           </p>
 
@@ -445,9 +447,13 @@ export function BusinessClaimForm({
                 ? locale === 'zh'
                   ? '圖片上傳中...'
                   : 'Uploading image...'
-                : locale === 'zh'
-                  ? '送出認領／新增申請'
-                  : 'Submit claim / new listing'}
+                : claimingName
+                  ? locale === 'zh'
+                    ? '送出認領'
+                    : 'Send claim'
+                  : locale === 'zh'
+                    ? '送出認領／新增申請'
+                    : 'Submit claim / new listing'}
           </button>
         </div>
 
