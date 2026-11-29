@@ -13,6 +13,7 @@ import { CategoryIcon } from '@/components/CategoryIcon';
 import { IllustrationLabel } from '@/components/IllustrationLabel';
 import { getLocalizedNewsArticlePath, getLocalizedNewsPath } from '@/lib/arizona-news';
 import { canServeArizonaOnlyContent } from '@/lib/arizona-only-routes';
+import { publicContactEmail } from '@/lib/contact-email';
 import { getBusinessCategories, getCurrentArticlesAsync } from '@/lib/content';
 import { getDirectoryBusinesses } from '@/lib/directory';
 import { isIllustrationImageUrl } from '@/lib/directory-ai-replacements';
@@ -347,6 +348,7 @@ function StoryCard({ story }: { story: HomeStoryCard }) {
 // Who publishes the site and what it is, for search engines (finding 14).
 export function buildHomeJsonLd(site: SiteProfile, locale: Locale): Array<Record<string, unknown>> {
   const organizationId = `${site.url}/#organization`;
+  const email = publicContactEmail(site);
   return [
     {
       '@context': 'https://schema.org',
@@ -356,7 +358,8 @@ export function buildHomeJsonLd(site: SiteProfile, locale: Locale): Array<Record
       alternateName: site.brandNameZh,
       url: site.url,
       logo: absoluteUrl('/apple-touch-icon.png', site),
-      email: site.publisher.contactEmail,
+      // Only while the mailbox receives mail (#541).
+      ...(email ? { email } : {}),
     },
     {
       '@context': 'https://schema.org',

@@ -94,6 +94,8 @@ export const austinSiteProfile: SiteProfile = {
   },
   publisher: {
     contactEmail: 'hello@chineseaustin.com',
+    // Off until the mailbox has MX records and receives mail (#541).
+    contactEmailReceivesMail: false,
     updatedLabel: {
       en: 'Austin directory and news sources connected: May 30, 2026',
       zh: '奧斯汀商家目錄與新聞來源已接入：2026 年 5 月 30 日',

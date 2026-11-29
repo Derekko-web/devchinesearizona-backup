@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import {
   AdvertiseInquiryError,
   parseAdvertiseInquiryInput,
+  parseContactMessageInput,
   submitAdvertiseInquiry,
 } from '@/lib/advertise-inquiries';
 import { INQUIRY_HONEYPOT_FIELD } from '@/lib/business-inquiry-fields';
@@ -16,7 +17,13 @@ import type { Locale } from '@/lib/types';
 const INQUIRY_LIMIT = 5;
 const INQUIRY_WINDOW_MS = 10 * 60_000;
 
-function successMessage(locale: Locale) {
+function successMessage(locale: Locale, kind: 'advertise' | 'contact' = 'advertise') {
+  if (kind === 'contact') {
+    return locale === 'zh'
+      ? '謝謝！我們已收到你的訊息，會透過你留下的 Email 或電話回覆你。'
+      : 'Thank you! We have your message and will reply using the email or phone number you gave us.';
+  }
+
   return locale === 'zh'
     ? '謝謝！我們已收到你的訊息，會在一個工作天內透過你留下的 Email、電話或微信回覆你。'
     : 'Thank you! We have your message and will reply within one business day, using the email, phone or WeChat you gave us.';
@@ -24,6 +31,8 @@ function successMessage(locale: Locale) {
 
 // Advertising inquiries from /advertise (#474). Saved on our side, so they no
 // longer depend on the visitor's email app or on a mailbox that can't receive.
+// General messages from the /contact form (#541) come here too, with
+// `kind: 'contact'`, so they share the same storage, rate limit and bot field.
 export async function POST(request: NextRequest) {
   const locale = resolveLocale(request.headers.get('x-locale') ?? undefined);
   const visitorAddress = getClientAddress(request);
@@ -50,20 +59,23 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const honeypot = (body as Record<string, unknown> | null)?.[INQUIRY_HONEYPOT_FIELD];
+  const record = body as Record<string, unknown> | null;
+  const kind = record?.kind === 'contact' ? 'contact' : 'advertise';
+  const honeypot = record?.[INQUIRY_HONEYPOT_FIELD];
   if (typeof honeypot === 'string' && honeypot.trim().length > 0) {
     // Look successful so the bot moves on, but save and send nothing.
-    return NextResponse.json({ message: successMessage(locale) });
+    return NextResponse.json({ message: successMessage(locale, kind) });
   }
 
   try {
-    const inquiry = parseAdvertiseInquiryInput(body, locale);
+    const inquiry =
+      kind === 'contact' ? parseContactMessageInput(body, locale) : parseAdvertiseInquiryInput(body, locale);
     const site = resolveSiteProfileFromRequestHosts({
       host: request.headers.get('host'),
       forwardedHost: request.headers.get('x-forwarded-host'),
     });
     await submitAdvertiseInquiry({ inquiry, locale, site });
-    return NextResponse.json({ message: successMessage(locale) });
+    return NextResponse.json({ message: successMessage(locale, kind) });
   } catch (error) {
     if (error instanceof AdvertiseInquiryError) {
       return NextResponse.json({ message: error.message }, { status: error.status });

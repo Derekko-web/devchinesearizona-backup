@@ -53,8 +53,11 @@ describe('home page structured data', () => {
       name: 'ChineseArizona',
       url: 'https://chinesearizona.com',
       logo: 'https://chinesearizona.com/apple-touch-icon.png',
-      email: 'hello@chinesearizona.com',
     });
+    // The mailbox cannot receive mail yet, so no email is published (#541).
+    expect(organization).not.toHaveProperty('email');
+    const withMailbox = { ...siteProfiles.arizona, publisher: { ...siteProfiles.arizona.publisher, contactEmailReceivesMail: true } };
+    expect(buildHomeJsonLd(withMailbox, 'en')[0]).toMatchObject({ email: 'hello@chinesearizona.com' });
     expect(website).toMatchObject({
       '@type': 'WebSite',
       url: 'https://chinesearizona.com/zh',

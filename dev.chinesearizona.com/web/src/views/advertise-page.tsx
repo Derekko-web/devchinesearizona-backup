@@ -251,18 +251,20 @@ export function AdvertisePageView({
                 ) : null}
               </div>
             ) : null}
-            <div className="rounded-[8px] border border-[#e4d6c7] bg-white p-5">
-              <p className="flex items-center gap-2 text-sm font-semibold text-[#2d211b]">
-                <Mail className="h-4 w-4 text-brand-600" aria-hidden="true" />
-                {copy.contact.emailHeading}
-              </p>
-              <a
-                href={`mailto:${copy.contact.email}`}
-                className="mt-2 block break-all text-base font-semibold text-brand-700 underline decoration-brand-300 underline-offset-4"
-              >
-                {copy.contact.email}
-              </a>
-            </div>
+            {copy.contact.email ? (
+              <div className="rounded-[8px] border border-[#e4d6c7] bg-white p-5">
+                <p className="flex items-center gap-2 text-sm font-semibold text-[#2d211b]">
+                  <Mail className="h-4 w-4 text-brand-600" aria-hidden="true" />
+                  {copy.contact.emailHeading}
+                </p>
+                <a
+                  href={`mailto:${copy.contact.email}`}
+                  className="mt-2 block break-all text-base font-semibold text-brand-700 underline decoration-brand-300 underline-offset-4"
+                >
+                  {copy.contact.email}
+                </a>
+              </div>
+            ) : null}
             <div id="wechat" className="rounded-[8px] border border-[#e4d6c7] bg-white p-5">
               <p className="flex items-center gap-2 text-sm font-semibold text-[#2d211b]">
                 <MessageCircle className="h-4 w-4 text-[#2f8f4e]" aria-hidden="true" />

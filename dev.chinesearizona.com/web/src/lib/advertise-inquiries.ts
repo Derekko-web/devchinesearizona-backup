@@ -10,6 +10,10 @@ import type { Locale } from '@/lib/types';
 // used to open an email to the site's hello@ address, which cannot receive
 // mail, so they were lost. Now each one is saved, shown on /admin, and emailed
 // to ADMIN_NOTIFICATION_EMAIL when email is set up.
+//
+// General messages from the /contact form (#541) use the same table, route,
+// rate limit and hidden bot field, so no schema change is needed. They are
+// marked with plan_id = CONTACT_MESSAGE_PLAN_ID and a fixed business_name.
 
 const NAME_MAX = 120;
 const BUSINESS_NAME_MAX = 160;
@@ -17,6 +21,9 @@ const CONTACT_MAX = 200;
 const MESSAGE_MAX = 2000;
 const PAGE_PATH_MAX = 300;
 const EMAIL_PATTERN = /^[^\s@<>()[\]\\,;:"]+@[^\s@<>()[\]\\,;:"]+\.[^\s@<>()[\]\\,;:"]{2,}$/;
+
+export const CONTACT_MESSAGE_PLAN_ID = 'contact-form';
+export const CONTACT_MESSAGE_BUSINESS_NAME = '(contact page message)';
 
 export class AdvertiseInquiryError extends Error {
   readonly status: number;
@@ -37,6 +44,8 @@ function readText(value: unknown): string {
 }
 
 export type AdvertiseInquiryInput = {
+  // 'contact' is a general message from /contact; anything else is advertising.
+  kind?: 'advertise' | 'contact';
   name: string;
   businessName: string;
   contact: string;
@@ -95,6 +104,46 @@ export function parseAdvertiseInquiryInput(body: unknown, locale: Locale): Adver
   };
 }
 
+// A general message from the /contact form: name, how to reach them, message.
+export function parseContactMessageInput(body: unknown, locale: Locale): AdvertiseInquiryInput {
+  const record = body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
+  const name = readText(record.name);
+  const contact = readText(record.contact);
+  const message = readText(record.message);
+  const pagePath = readText(record.pagePath);
+
+  if (!name || !contact || !message) {
+    throw new AdvertiseInquiryError(
+      localized(
+        locale,
+        'Please fill in your name, how to reach you and your message.',
+        '請填寫姓名、聯絡方式與訊息內容。'
+      ),
+      400
+    );
+  }
+
+  if (name.length > NAME_MAX || contact.length > CONTACT_MAX || message.length > MESSAGE_MAX) {
+    throw new AdvertiseInquiryError(
+      localized(
+        locale,
+        `Please keep your message under ${MESSAGE_MAX} characters and each other field shorter.`,
+        `訊息請少於 ${MESSAGE_MAX} 字，其他欄位也請精簡。`
+      ),
+      400
+    );
+  }
+
+  return {
+    kind: 'contact',
+    name,
+    businessName: CONTACT_MESSAGE_BUSINESS_NAME,
+    contact,
+    message,
+    pagePath: pagePath.startsWith('/') ? pagePath.slice(0, PAGE_PATH_MAX) : undefined,
+  };
+}
+
 export function buildAdvertiseInquiryEmail(input: {
   inquiry: AdvertiseInquiryInput;
   locale: Locale;
@@ -103,6 +152,29 @@ export function buildAdvertiseInquiryEmail(input: {
   const { inquiry, locale, site } = input;
   const plan = inquiry.planId ? getAdvertisePlans(site).find((item) => item.id === inquiry.planId) : undefined;
   const siteUrl = defaultSiteProfile.url.replace(/\/+$/, '');
+  const replyTo = EMAIL_PATTERN.test(inquiry.contact) ? inquiry.contact : undefined;
+
+  if (inquiry.kind === 'contact') {
+    return {
+      subject: `Contact message / 聯絡訊息: ${inquiry.name} (${site.brandName})`,
+      text: [
+        `${inquiry.name} sent a message from the ${site.brandName} contact page.`,
+        `${inquiry.name} 從 ${site.brandNameZh} 聯絡頁留言。`,
+        '',
+        `Name 姓名: ${inquiry.name}`,
+        `Reach them at 聯絡方式: ${inquiry.contact}`,
+        `Site 網站: ${site.domain}`,
+        `Language 語言: ${locale === 'zh' ? '中文' : 'English'}`,
+        '',
+        'Message 訊息:',
+        inquiry.message ?? '',
+        '',
+        `All messages / 所有訊息: ${siteUrl}/admin`,
+      ].join('\n'),
+      replyTo,
+    };
+  }
+
   const lines = [
     `${inquiry.name} from ${inquiry.businessName} asked about advertising on ${site.brandName}.`,
     `${inquiry.businessName} 想了解在 ${site.brandNameZh} 的廣告合作。`,
@@ -122,7 +194,7 @@ export function buildAdvertiseInquiryEmail(input: {
   return {
     subject: `Advertising inquiry / 廣告合作詢問: ${inquiry.businessName} (${site.brandName})`,
     text: lines.join('\n'),
-    replyTo: EMAIL_PATTERN.test(inquiry.contact) ? inquiry.contact : undefined,
+    replyTo,
   };
 }
 
@@ -148,7 +220,7 @@ export async function submitAdvertiseInquiry(input: {
     .from('advertise_inquiries')
     .insert({
       site_key: site.key,
-      plan_id: inquiry.planId ?? null,
+      plan_id: inquiry.kind === 'contact' ? CONTACT_MESSAGE_PLAN_ID : (inquiry.planId ?? null),
       name: inquiry.name,
       business_name: inquiry.businessName,
       contact: inquiry.contact,
@@ -193,6 +265,7 @@ export async function submitAdvertiseInquiry(input: {
 
 export type AdvertiseInquirySummary = {
   id: string;
+  kind: 'advertise' | 'contact';
   siteKey: string;
   siteName: string;
   planName?: string;
@@ -243,6 +316,7 @@ export async function getRecentAdvertiseInquiries(limit = 20): Promise<Advertise
       : undefined;
     return {
       id: row.id,
+      kind: row.plan_id === CONTACT_MESSAGE_PLAN_ID ? 'contact' : 'advertise',
       siteKey: row.site_key,
       siteName: site?.brandName ?? row.site_key,
       planName: plan ? `${plan.name.en} / ${plan.name.zh}` : undefined,
