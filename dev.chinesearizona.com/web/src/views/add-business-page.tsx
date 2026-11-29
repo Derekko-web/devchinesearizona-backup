@@ -26,11 +26,11 @@ export async function AddBusinessPageView({
   const trustFacts = [
     {
       icon: ShieldCheck,
-      title: locale === 'zh' ? '人工審核' : 'Manual review',
+      title: locale === 'zh' ? '快速核准' : 'Quick approval',
       description:
         locale === 'zh'
-          ? '認領與新增申請都會由團隊確認。'
-          : 'Every claim and new listing is checked before it goes live.',
+          ? 'Google Email 與商家登記 Email 相同時立即核准，其他申請由我們人工審核。'
+          : 'Instant when your Google email matches the listing; otherwise we review it by hand.',
     },
     {
       icon: Search,
@@ -63,8 +63,8 @@ export async function AddBusinessPageView({
       title: locale === 'zh' ? '認領既有商家' : 'Claim existing coverage',
       description:
         locale === 'zh'
-          ? '若已有資料，可送出認領並等待人工驗證。'
-          : 'If the listing exists, submit a claim and wait for manual verification.',
+          ? '若已有資料，送出認領。Google Email 與商家登記 Email 相同時立即核准，否則通常在一個工作天內完成人工審核。'
+          : 'If the listing exists, send a claim. It is approved right away when your Google email matches the listing, otherwise usually within one business day.',
     },
     {
       label: '03',
@@ -113,8 +113,87 @@ export async function AddBusinessPageView({
       : 'Arizona Chinese business storefront'
     : t(site.home.heroImageAlt, locale);
 
+  // From a listing's "Claim this listing free" link (#543), the claim step
+  // comes first, so the owner sees it without scrolling past the intro.
+  const claimingExisting = Boolean(searchParams?.businessSlug);
+  const formSection = (
+    <section className="border-b border-[#ded5c9] bg-[#fbf7f0]">
+      <div className="mx-auto max-w-7xl px-4 py-7 sm:px-6 sm:py-9 lg:px-8">
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start xl:grid-cols-[minmax(0,1fr)_400px]">
+          <BusinessClaimForm
+            locale={locale}
+            businesses={businesses}
+            initialBusinessName={searchParams?.businessName}
+            initialBusinessSlug={searchParams?.businessSlug}
+          />
+
+          <aside className="homepage-rise homepage-rise-delay-2 lg:sticky lg:top-24 lg:self-start">
+            <div className="border-y border-[#d9cbbd] bg-[#f7f1e8]">
+              <div className="border-b border-[#ded2c5] p-5">
+                <p className="text-xs font-semibold tracking-[0.16em] text-[#8b8176]">
+                  {locale === 'zh' ? '上架流程' : 'LISTING WORKFLOW'}
+                </p>
+                <h2 className="mt-2 text-2xl font-semibold leading-tight tracking-tight text-[#2c2722] [font-family:var(--font-display)]">
+                  {locale === 'zh' ? '從提交到上架的節奏' : 'From request to live profile'}
+                </h2>
+              </div>
+
+              <ol className="divide-y divide-[#ded2c5]">
+                {workflowSteps.map((step) => (
+                  <li key={step.label} className="grid grid-cols-[3.25rem_1fr] gap-4 p-5">
+                    <span className="text-sm font-black text-[#bd2730] [font-variant-numeric:tabular-nums]">
+                      {step.label}
+                    </span>
+                    <span>
+                      <span className="block text-sm font-semibold text-[#3d342e]">{step.title}</span>
+                      <span className="mt-1 block text-sm leading-6 text-[#6d6258]">{step.description}</span>
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+
+            <div className="mt-5 border-l-4 border-[#bd2730] bg-[#f7f1e8]">
+              <div className="p-5">
+                <h2 className="text-xl font-semibold leading-tight text-[#2c2722] [font-family:var(--font-display)]">
+                  {locale === 'zh' ? '平台營運原則' : 'Platform operating principles'}
+                </h2>
+                <ul className="mt-4 space-y-3 text-sm leading-6 text-[#6d6258]">
+                  {operatingPrinciples.map((principle) => (
+                    <li key={principle} className="flex gap-3">
+                      <CheckCircle2 className="mt-0.5 h-4 w-4 flex-shrink-0 text-[#bd2730]" aria-hidden="true" />
+                      <span>{principle}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+
+            <div id="advertise-plans" className="mt-5 border border-[#ded2c5] bg-[#fbf7f0] p-5">
+              <h2 className="text-xl font-semibold leading-tight text-[#2c2722] [font-family:var(--font-display)]">
+                {locale === 'zh' ? '想讓更多顧客找到你？' : 'Want more customers to find you?'}
+              </h2>
+              <p className="mt-3 text-sm leading-6 text-[#6d6258]">
+                {locale === 'zh'
+                  ? '認領永遠免費。可選的付費方案提供更多照片、中英雙語介紹或清楚標示的贊助版位，價格公開透明。'
+                  : 'Claiming stays free. Optional paid plans add photos, an English and Chinese write-up or a clearly labeled sponsored spot, with prices published up front.'}
+              </p>
+              <Link
+                href={withLocale(locale, advertisePath)}
+                className="mt-4 inline-flex h-10 items-center justify-center rounded-md border border-[#bd2730] bg-white px-4 text-sm font-semibold text-[#bd2730] transition hover:bg-[#bd2730] hover:text-white"
+              >
+                {locale === 'zh' ? '查看方案與價格' : 'See plans and prices'}
+              </Link>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </section>
+  );
+
   return (
     <div className="flex-grow overflow-x-hidden bg-[#f7f1e8] text-[#2c2722]">
+      {claimingExisting ? formSection : null}
       <section className="overflow-hidden border-b border-[#ded5c9] bg-[#f7f1e8]">
         <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
           <div className="grid items-stretch gap-8 lg:grid-cols-[0.96fr_1.04fr]">
@@ -216,78 +295,7 @@ export async function AddBusinessPageView({
         </div>
       </section>
 
-      <section className="border-b border-[#ded5c9] bg-[#fbf7f0]">
-        <div className="mx-auto max-w-7xl px-4 py-7 sm:px-6 sm:py-9 lg:px-8">
-          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start xl:grid-cols-[minmax(0,1fr)_400px]">
-            <BusinessClaimForm
-              locale={locale}
-              businesses={businesses}
-              initialBusinessName={searchParams?.businessName}
-              initialBusinessSlug={searchParams?.businessSlug}
-            />
-
-            <aside className="homepage-rise homepage-rise-delay-2 lg:sticky lg:top-24 lg:self-start">
-              <div className="border-y border-[#d9cbbd] bg-[#f7f1e8]">
-                <div className="border-b border-[#ded2c5] p-5">
-                  <p className="text-xs font-semibold tracking-[0.16em] text-[#8b8176]">
-                    {locale === 'zh' ? '上架流程' : 'LISTING WORKFLOW'}
-                  </p>
-                  <h2 className="mt-2 text-2xl font-semibold leading-tight tracking-tight text-[#2c2722] [font-family:var(--font-display)]">
-                    {locale === 'zh' ? '從提交到上架的節奏' : 'From request to live profile'}
-                  </h2>
-                </div>
-
-                <ol className="divide-y divide-[#ded2c5]">
-                  {workflowSteps.map((step) => (
-                    <li key={step.label} className="grid grid-cols-[3.25rem_1fr] gap-4 p-5">
-                      <span className="text-sm font-black text-[#bd2730] [font-variant-numeric:tabular-nums]">
-                        {step.label}
-                      </span>
-                      <span>
-                        <span className="block text-sm font-semibold text-[#3d342e]">{step.title}</span>
-                        <span className="mt-1 block text-sm leading-6 text-[#6d6258]">{step.description}</span>
-                      </span>
-                    </li>
-                  ))}
-                </ol>
-              </div>
-
-              <div className="mt-5 border-l-4 border-[#bd2730] bg-[#f7f1e8]">
-                <div className="p-5">
-                  <h2 className="text-xl font-semibold leading-tight text-[#2c2722] [font-family:var(--font-display)]">
-                    {locale === 'zh' ? '平台營運原則' : 'Platform operating principles'}
-                  </h2>
-                  <ul className="mt-4 space-y-3 text-sm leading-6 text-[#6d6258]">
-                    {operatingPrinciples.map((principle) => (
-                      <li key={principle} className="flex gap-3">
-                        <CheckCircle2 className="mt-0.5 h-4 w-4 flex-shrink-0 text-[#bd2730]" aria-hidden="true" />
-                        <span>{principle}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
-
-              <div id="advertise-plans" className="mt-5 border border-[#ded2c5] bg-[#fbf7f0] p-5">
-                <h2 className="text-xl font-semibold leading-tight text-[#2c2722] [font-family:var(--font-display)]">
-                  {locale === 'zh' ? '想讓更多顧客找到你？' : 'Want more customers to find you?'}
-                </h2>
-                <p className="mt-3 text-sm leading-6 text-[#6d6258]">
-                  {locale === 'zh'
-                    ? '認領永遠免費。可選的付費方案提供更多照片、中英雙語介紹或清楚標示的贊助版位，價格公開透明。'
-                    : 'Claiming stays free. Optional paid plans add photos, an English and Chinese write-up or a clearly labeled sponsored spot, with prices published up front.'}
-                </p>
-                <Link
-                  href={withLocale(locale, advertisePath)}
-                  className="mt-4 inline-flex h-10 items-center justify-center rounded-md border border-[#bd2730] bg-white px-4 text-sm font-semibold text-[#bd2730] transition hover:bg-[#bd2730] hover:text-white"
-                >
-                  {locale === 'zh' ? '查看方案與價格' : 'See plans and prices'}
-                </Link>
-              </div>
-            </aside>
-          </div>
-        </div>
-      </section>
+      {claimingExisting ? null : formSection}
     </div>
   );
 }

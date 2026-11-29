@@ -618,7 +618,8 @@ export async function createListingPlanCheckoutForProfile(input: {
               business.name_en,
               business.city,
               offer.planId === 'sponsored-category' ? business.categoryName : '',
-              founding ? 'Founding sponsor price' : '',
+              // "Sponsor" only belongs to the Sponsored spot; Enhanced is not a paid placement.
+              founding ? 'Founding price' : '',
             ]
               .filter(Boolean)
               .join(' · '),

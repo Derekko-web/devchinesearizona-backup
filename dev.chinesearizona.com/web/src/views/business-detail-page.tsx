@@ -221,12 +221,10 @@ export async function BusinessDetailPageView({
       item: absoluteUrl(canonicalPath(item.path), site),
     })),
   };
+  // The name in the other language, only when it differs from the one shown (#555).
+  const otherLanguageName = locale === 'zh' ? business.name.en : business.name.zh;
   const alternateName =
-    business.name.zh && business.name.zh !== business.name.en
-      ? business.name.zh
-      : locale === 'zh' && business.name.en !== displayName
-      ? business.name.en
-      : undefined;
+    otherLanguageName && otherLanguageName.trim() !== displayName.trim() ? otherLanguageName : undefined;
   const categoryLabel = category ? t(category.name, locale) : locale === 'zh' ? '本地商家' : 'Local business';
   const cityStateLabel = formatCityStateLabel(business.city, site);
   const addressLabel = business.address ?? business.serviceAreaText ?? cityStateLabel;
@@ -267,6 +265,49 @@ export async function BusinessDetailPageView({
   const leadsEnabled = businessLeadsEnabled(site);
   const showInquiryForm = leadsEnabled && isInquiryCategory(business.categorySlug);
   const showClaimPrompt = canClaimBusiness(business, site);
+  // Call / Directions / Website: under the name on phones, in the action row on
+  // desktop, so a phone visitor can call without scrolling (#555).
+  const renderContactActions = () => (
+    <>
+      {business.phone && phoneLink ? (
+        <a
+          href={phoneLink}
+          data-contact-action="call"
+          className="inline-flex h-11 items-center justify-center gap-2 rounded-md bg-[#bd2730] px-5 text-sm font-semibold text-white shadow-[0_12px_24px_rgba(189,39,48,0.24)] transition hover:bg-[#a91f27] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#bd2730]/35"
+        >
+          <Phone className="h-4 w-4" aria-hidden="true" />
+          {primaryActionLabel}
+          <span className="text-white/80">{business.phone}</span>
+        </a>
+      ) : null}
+
+      {directionsHref ? (
+        <a
+          href={directionsHref}
+          target="_blank"
+          rel="noreferrer"
+          data-contact-action="directions"
+          className="inline-flex h-11 items-center justify-center gap-2 rounded-md border border-[#d7cabe] bg-white px-4 text-sm font-semibold text-[#3d342e] transition hover:border-[#bd2730] hover:text-[#bd2730] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#bd2730]/25"
+        >
+          <Route className="h-4 w-4" aria-hidden="true" />
+          {locale === 'zh' ? '查看路線' : 'Directions'}
+        </a>
+      ) : null}
+
+      {menuOrWebsiteHref ? (
+        <a
+          href={menuOrWebsiteHref}
+          target="_blank"
+          rel="noreferrer"
+          data-contact-action="website"
+          className="inline-flex h-11 items-center justify-center gap-2 rounded-md border border-[#d7cabe] bg-white px-4 text-sm font-semibold text-[#3d342e] transition hover:border-[#bd2730] hover:text-[#bd2730] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#bd2730]/25"
+        >
+          <Utensils className="h-4 w-4" aria-hidden="true" />
+          {menuHref ? (locale === 'zh' ? '菜單／下單' : 'Menu / order') : locale === 'zh' ? '官方網站' : 'Website'}
+        </a>
+      ) : null}
+    </>
+  );
   return (
     <div className="bg-[#f7f1e8] text-[#2c2722]">
       <JsonLd data={localBusinessJsonLd} />
@@ -342,6 +383,10 @@ export async function BusinessDetailPageView({
                 </span>
               </div>
 
+              <div data-testid="hero-contact-actions" className="mt-5 flex flex-wrap gap-2 lg:hidden">
+                {renderContactActions()}
+              </div>
+
               {/* Only the short description up top; the full text lives in the About section below. */}
               {hasGeneratedCopy ? null : (
                 <p className="mt-5 max-w-xl text-base leading-7 text-[#5f554c]">{t(business.shortDescription, locale)}</p>
@@ -368,7 +413,10 @@ export async function BusinessDetailPageView({
               </div>
             </div>
 
-            <div className="relative min-h-[19rem] overflow-hidden bg-[#d8c7b5] lg:min-h-[25rem]">
+            {/* On phones: a smaller panel for a real photo, none without one (#555). */}
+            <div
+              className={`relative overflow-hidden bg-[#d8c7b5] lg:block lg:min-h-[25rem] ${heroPhoto ? 'min-h-[14rem]' : 'hidden'}`}
+            >
               <BusinessImage
                 imageUrl={heroPhoto}
                 label={heroPhoto ? descriptiveImageAlt(displayName, 'business', locale) : categoryLabel}
@@ -400,43 +448,9 @@ export async function BusinessDetailPageView({
         <div className="mx-auto max-w-[96rem] px-4 py-5 sm:px-6 lg:px-8">
           <div className="flex flex-col gap-4">
             <div className="flex flex-wrap gap-3">
-              {business.phone && phoneLink ? (
-                <a
-                  href={phoneLink}
-                  data-contact-action="call"
-                  className="inline-flex h-11 items-center justify-center gap-2 rounded-md bg-[#bd2730] px-5 text-sm font-semibold text-white shadow-[0_12px_24px_rgba(189,39,48,0.24)] transition hover:bg-[#a91f27] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#bd2730]/35"
-                >
-                  <Phone className="h-4 w-4" aria-hidden="true" />
-                  {primaryActionLabel}
-                  <span className="text-white/80">{business.phone}</span>
-                </a>
-              ) : null}
-
-              {directionsHref ? (
-                <a
-                  href={directionsHref}
-                  target="_blank"
-                  rel="noreferrer"
-                  data-contact-action="directions"
-                  className="inline-flex h-11 items-center justify-center gap-2 rounded-md border border-[#d7cabe] bg-white px-4 text-sm font-semibold text-[#3d342e] transition hover:border-[#bd2730] hover:text-[#bd2730] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#bd2730]/25"
-                >
-                  <Route className="h-4 w-4" aria-hidden="true" />
-                  {locale === 'zh' ? '查看路線' : 'Directions'}
-                </a>
-              ) : null}
-
-              {menuOrWebsiteHref ? (
-                <a
-                  href={menuOrWebsiteHref}
-                  target="_blank"
-                  rel="noreferrer"
-                  data-contact-action="website"
-                  className="inline-flex h-11 items-center justify-center gap-2 rounded-md border border-[#d7cabe] bg-white px-4 text-sm font-semibold text-[#3d342e] transition hover:border-[#bd2730] hover:text-[#bd2730] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#bd2730]/25"
-                >
-                  <Utensils className="h-4 w-4" aria-hidden="true" />
-                  {menuHref ? (locale === 'zh' ? '菜單／下單' : 'Menu / order') : locale === 'zh' ? '官方網站' : 'Website'}
-                </a>
-              ) : null}
+              <div data-testid="row-contact-actions" className="hidden lg:contents">
+                {renderContactActions()}
+              </div>
 
               {showInquiryForm ? (
                 <a
@@ -462,13 +476,6 @@ export async function BusinessDetailPageView({
                 <Share2 className="h-4 w-4" aria-hidden="true" />
                 {locale === 'zh' ? '分享' : 'Share'}
               </button>
-              <a
-                href="#reviews"
-                className="inline-flex h-11 items-center justify-center gap-2 rounded-md border border-[#d7cabe] bg-white px-4 text-sm font-semibold text-[#3d342e] transition hover:border-[#bd2730] hover:text-[#bd2730] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#bd2730]/25"
-              >
-                <MessageCircle className="h-4 w-4" aria-hidden="true" />
-                {locale === 'zh' ? '寫評價' : 'Write a review'}
-              </a>
             </div>
 
             {showClaimPrompt ? (

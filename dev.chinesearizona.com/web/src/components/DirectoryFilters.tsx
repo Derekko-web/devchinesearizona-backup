@@ -11,6 +11,8 @@ type DirectoryFiltersProps = {
   locale: Locale;
   categories: BusinessCategory[];
   cities: string[];
+  // City → name shown in this locale (Chinese names on Chinese pages).
+  cityLabels?: Record<string, string>;
   values: {
     q?: string;
     city?: string;
@@ -54,6 +56,7 @@ export function DirectoryFilters({
   locale,
   categories,
   cities,
+  cityLabels = {},
   values,
 }: DirectoryFiltersProps) {
   const resetHref = withLocale(locale, '/business');
@@ -92,7 +95,7 @@ export function DirectoryFilters({
           <option value="">{locale === 'zh' ? '不限城市' : 'Any city'}</option>
           {cities.map((city) => (
             <option key={city} value={city}>
-              {city}
+              {cityLabels[city] ?? city}
             </option>
           ))}
         </SelectField>
