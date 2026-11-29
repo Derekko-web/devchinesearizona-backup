@@ -98,7 +98,7 @@ describe('public chrome', () => {
     const Navbar = (await import('@/components/Navbar')).default;
     const Footer = (await import('@/components/Footer')).default;
 
-    const navbarHtml = renderToStaticMarkup(<Navbar />);
+    const navbarHtml = renderToStaticMarkup(<Navbar newsIsFresh />);
     const footerHtml = renderToStaticMarkup(<Footer />);
 
     expect(navbarHtml).not.toContain('/shop');
@@ -129,7 +129,7 @@ describe('public chrome', () => {
       import('@/components/Navbar'),
     ]);
 
-    const navbarHtml = renderToStaticMarkup(<Navbar site={siteProfiles.austin} />);
+    const navbarHtml = renderToStaticMarkup(<Navbar site={siteProfiles.austin} newsIsFresh />);
 
     expect(navbarHtml).toContain('/zh/business');
     expect(navbarHtml).toContain('/zh/community');
@@ -146,13 +146,20 @@ describe('public chrome', () => {
       import('@/components/Navbar'),
     ]);
 
-    const navbarHtml = renderToStaticMarkup(<Navbar site={siteProfiles['sf-bay']} />);
+    const navbarHtml = renderToStaticMarkup(<Navbar site={siteProfiles['sf-bay']} newsIsFresh />);
 
     expect(navbarHtml).toContain('/zh/news');
     expect(navbarHtml).toContain('灣區新聞');
     expect(navbarHtml).not.toContain('/zh/arizona-news');
     expect(navbarHtml).not.toContain('/zh/local-news');
     expect(navbarHtml).not.toContain('/zh/relocation-guide');
+  });
+
+  it('links News only while the newest story is recent (#546)', async () => {
+    const { default: Navbar } = await import('@/components/Navbar');
+
+    expect(renderToStaticMarkup(<Navbar />)).not.toContain('/zh/news');
+    expect(renderToStaticMarkup(<Navbar newsIsFresh />)).toContain('/zh/news');
   });
 
   it('keeps relocation as the last top-level navbar item', () => {
@@ -187,5 +194,48 @@ describe('public chrome', () => {
     expect(navbarHtml).not.toContain('next=');
     expect(navbarHtml).toMatch(/href="\/zh\/auth\/login" rel="nofollow"/);
     expect(navbarHtml).toMatch(/href="\/zh\/auth\/join" rel="nofollow"/);
+  });
+});
+
+describe('no live-news claims (#546)', () => {
+  it('describes the news pages without "updated every 5 minutes" or "live"', async () => {
+    const [{ communityRadarMetadata: newsMetadata }, { siteProfiles }] = await Promise.all([
+      import('@/lib/page-metadata'),
+      import('@/lib/site-config'),
+    ]);
+
+    for (const locale of ['en', 'zh'] as const) {
+      const description = String(newsMetadata(locale, siteProfiles.arizona).description ?? '');
+      expect(description).not.toMatch(/every 5 minutes|每 ?5 ?分鐘|\blive\b|即時/i);
+    }
+  });
+
+  it('labels the breaking tier without claiming the story is live', async () => {
+    const { freshnessTierLabel } = await import('@/lib/i18n');
+
+    expect(freshnessTierLabel('breaking', 'zh')).not.toBe('即時');
+    expect(freshnessTierLabel('breaking', 'en')).not.toBe('Breaking');
+  });
+});
+
+describe('relocation guide news block (#546)', () => {
+  it('hides "延伸閱讀" when the newest story is over 30 days old and shows it while news is recent', async () => {
+    const [{ RelocationGuidePageView }, { getCurrentArticlesAsync }] = await Promise.all([
+      import('@/views/guide-pages'),
+      import('@/lib/content'),
+    ]);
+    const newest = Math.max(...(await getCurrentArticlesAsync(6)).map((article) => Date.parse(article.publishedAt)));
+    const day = 24 * 60 * 60 * 1000;
+
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(newest + 31 * day);
+      expect(renderToStaticMarkup(await RelocationGuidePageView({ locale: 'zh' }))).not.toContain('延伸閱讀');
+
+      vi.setSystemTime(newest + day);
+      expect(renderToStaticMarkup(await RelocationGuidePageView({ locale: 'zh' }))).toContain('延伸閱讀');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

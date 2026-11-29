@@ -333,8 +333,8 @@ export function communityRadarMetadata(locale: Locale, site: SiteProfile = defau
     title: `${newsLabel} | ${site.brandName}`,
     description:
       locale === 'zh'
-        ? `每 5 分鐘更新的${newsLabel}首頁，整理住房、官方、社群與新店資訊成可用的雙語摘要與來源連結。`
-        : `A live ${newsLabel} homepage updated every 5 minutes with bilingual summaries and source links for housing, official, community, and opening updates.`,
+        ? `${newsLabel}：住房、官方、社群與新店資訊的雙語摘要，附原始來源連結。`
+        : `${newsLabel}: bilingual summaries of housing, official, community, and opening news, with links to the original sources.`,
     path: getNewsPath(site),
     locale,
     site,
