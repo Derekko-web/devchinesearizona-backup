@@ -42,6 +42,9 @@ import {
 import { getPendingBusinessClaimsForProfile } from '@/lib/directory-moderation';
 import { ListingPlanPanel } from '@/components/directory/ListingPlanPanel';
 import { BusinessBilingualDetailsEditor } from '@/components/directory/BusinessBilingualDetailsEditor';
+import { BusinessBasicsEditor } from '@/components/directory/BusinessBasicsEditor';
+import { businessBasicsOf, type BusinessBasics } from '@/lib/business-basics';
+import { getStoredBusinessBasics } from '@/lib/directory-owner';
 import { getDirectoryAdCampaignsForOwnerBusinesses } from '@/lib/directory-ads';
 import {
   descriptiveImageAlt,
@@ -183,8 +186,11 @@ function ManagedBusinessWorkspaceRow({
   listingPlanStates,
   checkoutOutcome,
   defaultOpen,
+  storedBasics,
 }: {
   business: Business;
+  // Stored phone, website, hours and descriptions (#576); falls back to the listing.
+  storedBasics?: BusinessBasics;
   locale: Locale;
   campaign?: DirectoryAdCampaign;
   listingPlansAvailable: boolean;
@@ -294,6 +300,11 @@ function ManagedBusinessWorkspaceRow({
         </div>
 
         <div className="space-y-4">
+          <BusinessBasicsEditor
+            businessSlug={business.slug}
+            initialBasics={storedBasics ?? businessBasicsOf(business)}
+            locale={locale}
+          />
           <BusinessPhotoEditor business={business} locale={locale} />
           <BusinessBilingualDetailsEditor
             businessSlug={business.slug}
@@ -402,6 +413,7 @@ export async function DashboardPageView({
     getListingPlanStatesForOwnerBusinesses(managedBusinesses),
     profile ? getPendingBusinessClaimsForProfile(profile.id) : Promise.resolve([]),
   ]);
+  const storedBasicsByBusinessId = await getStoredBusinessBasics(managedBusinessIds);
   const listingPlansAvailable = listingPlanAvailability.mode !== 'read_only';
   const focusBusinessSlug =
     managedBusinesses.length === 1 ? managedBusinesses[0].slug : searchParams.business;
@@ -759,6 +771,7 @@ export async function DashboardPageView({
                     listingPlanStates={listingPlanStatesByBusinessId.get(business.id) ?? []}
                     checkoutOutcome={business.slug === searchParams.business ? planCheckoutOutcome : undefined}
                     defaultOpen={business.slug === focusBusinessSlug}
+                    storedBasics={storedBasicsByBusinessId.get(business.id)}
                   />
                 ))}
               </div>
