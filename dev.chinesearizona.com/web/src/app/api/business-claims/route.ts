@@ -1,12 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { requireApiUser, withApiAuthSession } from '@/lib/api-auth';
+import { autoApproveClaimIfEligible } from '@/lib/claim-auto-approval';
 import { notifyAdminOfBusinessClaim } from '@/lib/claim-notifications';
 import { parseBusinessPhotoSet } from '@/lib/business-media';
 import { submitBusinessClaim } from '@/lib/directory-moderation';
 import { resolveLocale } from '@/lib/i18n';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { recordAnalyticsEvent } from '@/lib/runtime-store';
+import { withLocale } from '@/lib/routing';
 
 function requesterKey(request: NextRequest): string {
   return request.headers.get('x-forwarded-for') ?? 'local-request';
@@ -80,8 +82,27 @@ export async function POST(request: NextRequest) {
     });
 
     recordAnalyticsEvent('claim_submission', claim.businessSlug ?? claim.businessName, '/add-business');
+
+    // Instant approval (#537) when the owner signed in with Google using the
+    // listing's email on record. Only the token Supabase validated for this
+    // user is used; the request is never re-read for a token here.
+    const approvedSlug = auth.user
+      ? await autoApproveClaimIfEligible({ user: auth.user, accessToken: auth.accessToken, claim })
+      : null;
+
     // Best effort: the claim is saved even if this email fails or email is off (#464).
-    await notifyAdminOfBusinessClaim(claim);
+    await notifyAdminOfBusinessClaim(claim, { autoApproved: Boolean(approvedSlug) });
+
+    if (approvedSlug) {
+      return json({
+        autoApproved: true,
+        dashboardHref: withLocale(locale, `/dashboard?business=${encodeURIComponent(approvedSlug)}&claim=approved`),
+        message:
+          locale === 'zh'
+            ? '已核准：你登入的 Email 與這家商家公開的 Email 相同。商家已經在你的商家後台，接下來可以更新資料。'
+            : 'Approved: you signed in with the email address published for this business. The listing is now in your dashboard, ready for your updates.',
+      });
+    }
 
     // A request without a listing is a new business, not a claim (#469).
     const isClaim = Boolean(claim.businessSlug);

@@ -13,11 +13,13 @@ import { getDirectoryBusinesses, getDirectoryCategories } from '@/lib/directory'
 import { getBusinessLeadCounts, getRecentBusinessInquiries } from '@/lib/business-leads';
 import { getAdminListingPlans } from '@/lib/listing-plans';
 import { AdminListingPlansPanel } from '@/components/directory/AdminListingPlansPanel';
+import { AdminAutoApprovedClaimsPanel } from '@/components/directory/AdminAutoApprovedClaimsPanel';
 import { AdminAdvertiseInquiriesPanel } from '@/components/directory/AdminAdvertiseInquiriesPanel';
 import { getRecentAdvertiseInquiries } from '@/lib/advertise-inquiries';
 import { AdminBusinessDetailsEditor } from '@/components/directory/AdminBusinessDetailsEditor';
 import {
   getModerationReportsSnapshot,
+  getAutoApprovedClaims,
   getPendingBusinessClaimsSnapshot,
 } from '@/lib/directory-moderation';
 import {
@@ -53,6 +55,7 @@ export async function AdminPageView({ locale }: { locale: Locale }) {
     adminListingPlans,
     adminDirectoryBusinesses,
     adminAdvertiseInquiries,
+    adminAutoApprovedClaims,
   ] = await Promise.all([
     Promise.resolve(getAdminSnapshot()),
     getPendingBusinessClaimsSnapshot(),
@@ -68,6 +71,7 @@ export async function AdminPageView({ locale }: { locale: Locale }) {
     getAdminListingPlans(),
     getDirectoryBusinesses({}, { includeNonPublic: true, limit: 500 }),
     getRecentAdvertiseInquiries(20),
+    getAutoApprovedClaims(20),
   ]);
   const discoverWriteEnabled = isSupabaseServiceConfigured();
   const moderationQueueCount = moderationReports.length + snapshot.flaggedPosts.length;
@@ -344,6 +348,8 @@ export async function AdminPageView({ locale }: { locale: Locale }) {
           </div>
         </div>
       </section>
+
+      <AdminAutoApprovedClaimsPanel claims={adminAutoApprovedClaims} locale={locale} />
 
       <AdminAdvertiseInquiriesPanel inquiries={adminAdvertiseInquiries} locale={locale} />
 

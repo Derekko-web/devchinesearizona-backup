@@ -26,6 +26,9 @@ export type ResolvedServerAuth = {
   didRefresh: boolean;
   session: Session | null;
   user: User | null;
+  // The exact access token Supabase accepted for `user`: the one passed to
+  // getUser, or the refreshed session's token. Null when there is no user.
+  accessToken: string | null;
 };
 
 type CookieTarget = {
@@ -111,6 +114,7 @@ export async function resolveServerAuthTokens(tokens: TokenPair): Promise<Resolv
       didRefresh: false,
       session: null,
       user: null,
+      accessToken: null,
     };
   }
 
@@ -121,6 +125,7 @@ export async function resolveServerAuthTokens(tokens: TokenPair): Promise<Resolv
         didRefresh: false,
         session: null,
         user: result.data.user,
+        accessToken: tokens.accessToken,
       };
     }
   }
@@ -130,6 +135,7 @@ export async function resolveServerAuthTokens(tokens: TokenPair): Promise<Resolv
       didRefresh: false,
       session: null,
       user: null,
+      accessToken: null,
     };
   }
 
@@ -143,13 +149,16 @@ export async function resolveServerAuthTokens(tokens: TokenPair): Promise<Resolv
       didRefresh: false,
       session: null,
       user: null,
+      accessToken: null,
     };
   }
 
+  const refreshedUser = result.data.user ?? result.data.session.user ?? null;
   return {
     didRefresh: true,
     session: result.data.session,
-    user: result.data.user ?? result.data.session.user ?? null,
+    user: refreshedUser,
+    accessToken: refreshedUser ? result.data.session.access_token : null,
   };
 }
 

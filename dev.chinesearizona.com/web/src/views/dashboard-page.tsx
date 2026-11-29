@@ -325,6 +325,8 @@ export type DashboardSearchParams = {
   business?: string;
   listingPlan?: string;
   session_id?: string;
+  // 'approved' after an instant claim approval (#537).
+  claim?: string;
 };
 
 // Saves the plan as soon as the owner is back from a paid checkout, without
@@ -407,10 +409,19 @@ export async function DashboardPageView({
     searchParams.listingPlan === 'success' || searchParams.listingPlan === 'cancelled'
       ? searchParams.listingPlan
       : undefined;
+  const focusIsOwned = managedBusinesses.some((business) => business.slug === searchParams.business);
   const returnNotice =
-    returnedFrom && managedBusinesses.some((business) => business.slug === searchParams.business)
+    returnedFrom && focusIsOwned
       ? listingPlanReturnMessage(returnedFrom, planCheckoutOutcome, locale)
-      : undefined;
+      : searchParams.claim === 'approved' && focusIsOwned
+        ? {
+            tone: 'success' as const,
+            message:
+              locale === 'zh'
+                ? '已核准：你登入的 Email 與這家商家公開的 Email 相同。下一步：更新資料、加入照片，或看看下方的方案。'
+                : 'Approved: you signed in with the email address published for this business. Next: update your details, add photos, or see the plans below.',
+          }
+        : undefined;
   const upgradeTargets = listingPlansAvailable
     ? managedBusinesses
         // The listing just paid for gets the payment note, not another offer.
