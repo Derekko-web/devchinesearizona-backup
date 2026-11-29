@@ -7,11 +7,12 @@
 // - Words a reader types for a category, profession, language or city match the
 //   listings recorded with it (醫生 → medical, 牙醫 → dentists, 國語 → Mandarin).
 // - Simplified input works: query and listing text both go through the same
-//   Simplified → Traditional character map (医生 = 醫生).
+//   Simplified → Traditional character map.
 // A query with several words (or several known terms run together, as in
 // 國語牙醫) must match every one of them.
 
 import { businessCategories } from '@/data/platform-data';
+import simplifiedSearchAliases from '@/data/search-simplified-aliases.json';
 import { CHINESE_SPOKEN_LANGUAGE_VALUES } from '@/lib/listing-trust';
 import { getProfessionDefinition, professionDefinitions, type Profession } from '@/lib/professions';
 import type { Business, LanguageOption } from '@/lib/types';
@@ -112,27 +113,14 @@ const CITY_NAME_VARIANTS: Record<string, string[]> = {
   Glendale: ['格倫代爾'],
 };
 
-// Simplified → Traditional for the characters readers type in directory
-// searches. Applied to both the query and the listing text, so a character
-// with two Traditional forms (面/麵) still matches either way.
-const SIMPLIFIED_TO_TRADITIONAL_PAIRS =
-  '医醫师師会會计計税稅务務产產经經纪紀险險学學语語国國华華广廣东東话話门門车車买買卖賣楼樓贷貸疗療针針诊診补補习習课課业業' +
-  '饭飯馆館面麵汤湯鸡雞鱼魚虾蝦饺餃烧燒腊臘点點龙龍凤鳳钱錢尔爾萨薩伦倫图圖兰蘭亚亞达達罗羅维維时時间間问問报報关關现現发發设設' +
-  '银銀换換汇匯兑兌签簽证證护護场場厅廳电電脑腦机機网網视視摄攝养養装裝气氣运運输輸递遞邮郵游遊庙廟团團体體区區儿兒园園钢鋼艺藝' +
-  '术術画畫书書写寫读讀汉漢级級试試杂雜货貨礼禮宝寶药藥齿齒镜鏡咨諮询詢财財顾顧资資价價专專厨廚锅鍋粤粵闽閩湾灣简簡单單选選项項' +
-  '无無线線认認领領评評论論讯訊闻聞节節庆慶动動农農灯燈满滿腾騰帮幫让讓这這个個们們说說讲講请請谁誰绍紹约約规規划劃济濟银銀' +
-  '赁賃奥奧购購调調记記账帳辅輔臺台髮發';
-
-const SIMPLIFIED_TO_TRADITIONAL = (() => {
-  const map = new Map<string, string>();
-  const characters = Array.from(SIMPLIFIED_TO_TRADITIONAL_PAIRS);
-  for (let index = 0; index + 1 < characters.length; index += 2) {
-    if (characters[index] !== characters[index + 1]) {
-      map.set(characters[index], characters[index + 1]);
-    }
-  }
-  return map;
-})();
+// Simplified → Traditional character pairs, applied to both the query and the
+// listing text, so a reader typing Simplified finds Traditional listings and a
+// character with two Traditional forms (面/麵) matches either way. The pairs
+// live in a data file under "aliases": Simplified spellings are allowed only in
+// search aliases.
+const SIMPLIFIED_TO_TRADITIONAL = new Map(
+  simplifiedSearchAliases.aliases.map((pair) => Array.from(pair) as [string, string])
+);
 
 const CJK_CHARACTER = /[㐀-鿿豈-﫿]/;
 const CJK_CHARACTERS = /[㐀-鿿豈-﫿]/g;
