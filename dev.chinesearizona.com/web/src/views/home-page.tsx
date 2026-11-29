@@ -529,6 +529,7 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
                       className="w-full bg-transparent pr-7 text-sm font-medium text-[#3a2b23] outline-none"
                       defaultValue={home.defaultSearchCity}
                     >
+                      <option value="">{copy(locale, 'All cities', '全部城市')}</option>
                       {home.launchCities.map((city) => (
                         <option key={city} value={city}>
                           {copy(
@@ -538,7 +539,6 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
                           )}
                         </option>
                       ))}
-                      <option value="">{copy(locale, 'All cities', '全部城市')}</option>
                     </select>
                   </label>
 
