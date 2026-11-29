@@ -1830,3 +1830,32 @@ create index if not exists businesses_accepts_wechat_pay_idx
 
 create index if not exists businesses_accepts_alipay_idx
   on public.businesses (accepts_alipay) where accepts_alipay;
+
+-- Profession per listing (issue #533): one value from a short list, null when
+-- the listing's own data does not make it certain. Drives the profession pages.
+alter table public.businesses
+  add column if not exists profession text;
+
+alter table public.businesses
+  drop constraint if exists businesses_profession_check,
+  add constraint businesses_profession_check check (
+    profession is null or profession in (
+      'physician',
+      'dentist',
+      'acupuncture',
+      'mental-health',
+      'attorney',
+      'accountant',
+      'insurance',
+      'financial-advisor',
+      'mortgage',
+      'realtor',
+      'language-school',
+      'tutor',
+      'contractor'
+    )
+  );
+
+create index if not exists businesses_profession_idx
+  on public.businesses (profession)
+  where profession is not null;
