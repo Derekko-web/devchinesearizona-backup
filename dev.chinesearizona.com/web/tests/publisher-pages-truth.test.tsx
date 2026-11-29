@@ -58,6 +58,11 @@ describe('About, Editorial policy and Contact match the site (#552)', () => {
     expect(pageText('about', 'en', siteProfiles.austin)).not.toContain('newcomer guides');
     expect(pageText('about', 'en')).not.toMatch(/news explainers|event information/);
     expect(pageText('about', 'zh')).not.toContain('社群活動資訊');
+    // News is paused (newest story July 2026), so About does not promise it.
+    for (const site of [siteProfiles.arizona, siteProfiles.austin]) {
+      expect(pageText('about', 'en', site)).not.toMatch(/news summaries/i);
+      expect(pageText('about', 'zh', site)).not.toContain('新聞摘要');
+    }
   });
 
   it('dates the editorial policy to this change', () => {

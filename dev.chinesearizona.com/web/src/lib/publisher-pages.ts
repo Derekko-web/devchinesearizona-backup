@@ -98,13 +98,13 @@ export function getPublisherPageCopy(
             canServeArizonaOnlyContent(site)
               ? copy(
                   locale,
-                  'A directory of local businesses and professionals, newcomer guides (housing, schools, health insurance, taxes and more), and community resources such as Chinese schools, churches, and clubs. We also publish short news summaries with links to the original sources.',
-                  '在地商家與專業人士目錄、新移民指南（住房、學校、健康保險、報稅等），以及中文學校、教會與社團等社群資源。我們也會發布附原始來源連結的新聞摘要。'
+                  'A directory of local businesses and professionals, newcomer guides (housing, schools, health insurance, taxes and more), and community resources such as Chinese schools, churches, and clubs.',
+                  '在地商家與專業人士目錄、新移民指南（住房、學校、健康保險、報稅等），以及中文學校、教會與社團等社群資源。'
                 )
               : copy(
                   locale,
-                  'A directory of local businesses and professionals, and community resources such as Chinese schools, churches, and clubs. We also publish short news summaries with links to the original sources.',
-                  '在地商家與專業人士目錄，以及中文學校、教會與社團等社群資源。我們也會發布附原始來源連結的新聞摘要。'
+                  'A directory of local businesses and professionals, and community resources such as Chinese schools, churches, and clubs.',
+                  '在地商家與專業人士目錄，以及中文學校、教會與社團等社群資源。'
                 ),
             copy(
               locale,
