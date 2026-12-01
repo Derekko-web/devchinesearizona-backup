@@ -99,15 +99,52 @@ test.describe('mobile navigation', () => {
   });
 });
 
+test.describe('directory on a phone', () => {
+  test.use({
+    deviceScaleFactor: devices['iPhone 13'].deviceScaleFactor,
+    hasTouch: devices['iPhone 13'].hasTouch,
+    isMobile: devices['iPhone 13'].isMobile,
+    userAgent: devices['iPhone 13'].userAgent,
+    viewport: devices['iPhone 13'].viewport,
+  });
+
+  test('shows results first and folds the filters behind one button (#600)', async ({ page }) => {
+    await page.goto('/zh/business');
+
+    // The first listing starts inside the first screen.
+    const firstListing = page.locator('article').first();
+    await expect(firstListing).toBeVisible();
+    const top = (await firstListing.boundingBox())!.y;
+    expect(top).toBeLessThan(page.viewportSize()!.height);
+
+    // One search box; the filters stay folded until the 篩選 button is tapped.
+    await expect(page.locator('input[name="q"]')).toHaveCount(1);
+    const city = page.getByLabel('城市');
+    await expect(city).toBeHidden();
+    const toggle = page.getByRole('button', { name: '篩選', exact: true });
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(city).toBeVisible();
+
+    await city.selectOption('Phoenix');
+    await page.getByRole('button', { name: '套用篩選' }).click();
+    await expect(page).toHaveURL(/city=Phoenix/);
+    await expect(page.getByRole('button', { name: /篩選\s*1/ })).toBeVisible();
+  });
+});
+
 test.describe('directory discovery', () => {
   test('searches, filters, and opens a business detail page', async ({ page }) => {
     await page.goto('/business');
 
-    const filters = page.getByRole('complementary');
-    await filters.getByLabel('Search').fill('china chili');
+    // One search form for the page (#600); on a desktop its filters show as a row.
+    const filters = page.getByRole('search', { name: 'Search businesses' });
+    await expect(page.locator('input[name="q"]')).toHaveCount(1);
+    await filters.getByLabel('Search', { exact: true }).fill('china chili');
     await filters.getByLabel('City').selectOption('Phoenix');
     await filters.getByLabel('Category').selectOption('dining');
-    await filters.getByRole('button', { name: 'Apply filters' }).click();
+    await filters.getByRole('button', { name: 'Search', exact: true }).click();
 
     await expect(page).toHaveURL(/\/business\?/);
     await expect(page.getByText(/^Showing \d+-\d+ of \d+$/)).toBeVisible();
@@ -121,9 +158,10 @@ test.describe('directory discovery', () => {
       has: page.getByRole('heading', { level: 3, name: 'China Chili' }),
     });
     await expect(chinaChiliListing).toBeVisible();
-    await expect(chinaChiliListing.getByText('302 E Flower St Phoenix, AZ 85012')).toBeVisible();
+    // Compact card (#603): category and city, then the whole card opens the listing.
+    await expect(chinaChiliListing.getByText('Dining · Phoenix')).toBeVisible();
 
-    await chinaChiliListing.getByRole('link', { name: 'View full profile' }).click();
+    await chinaChiliListing.getByRole('link', { name: 'China Chili' }).click();
 
     await expect(page).toHaveURL(/\/business\/china-chili-phoenix$/);
     await expect(page.getByRole('heading', { level: 1, name: 'China Chili' })).toBeVisible();
@@ -149,8 +187,12 @@ test.describe('directory discovery', () => {
       await page.goto('/business');
 
       await expect(page.getByRole('link', { name: /ChineseAustin Austin bilingual guide/ })).toBeVisible();
-      await expect(page.getByRole('heading', { level: 3, name: 'House of Three Gorges' })).toBeVisible();
-      await expect(page.getByText('8557 Research Blvd Ste 144, Austin, TX 78758')).toBeVisible();
+      const gorges = page.locator('article', {
+        has: page.getByRole('heading', { level: 3, name: 'House of Three Gorges' }),
+      });
+      await expect(gorges).toBeVisible();
+      // Compact cards show "category · city" (#603).
+      await expect(gorges.getByText(/ · Austin$/)).toBeVisible();
       await expect(page.getByRole('heading', { level: 3, name: 'China Chili' })).toHaveCount(0);
     } finally {
       await context.close();
@@ -214,5 +256,32 @@ test.describe('signed-out auth and form validation', () => {
     await page.getByRole('button', { name: 'Show password' }).click();
     await expect(page.getByRole('button', { name: 'Hide password' })).toBeVisible();
     await expect(page.locator('#password')).toHaveAttribute('type', 'text');
+  });
+});
+
+test.describe('business cards on a phone', () => {
+  test.use({
+    deviceScaleFactor: devices['iPhone 13'].deviceScaleFactor,
+    hasTouch: devices['iPhone 13'].hasTouch,
+    isMobile: devices['iPhone 13'].isMobile,
+    userAgent: devices['iPhone 13'].userAgent,
+    viewport: devices['iPhone 13'].viewport,
+  });
+
+  test('fits at least two no-photo listings in one phone screen (#603)', async ({ page }) => {
+    await page.goto('/zh/business');
+
+    const noPhotoCards = page.locator('article', { has: page.getByTestId('business-card-icon') });
+    await expect(noPhotoCards.first()).toBeVisible();
+    const heights = await noPhotoCards.evaluateAll((cards) =>
+      cards.slice(0, 6).map((card) => card.getBoundingClientRect().height)
+    );
+    expect(heights.length).toBeGreaterThan(1);
+    const screenHeight = page.viewportSize()!.height;
+    for (const height of heights) {
+      expect(height).toBeLessThan(screenHeight / 2);
+    }
+    // No stock picture on any card.
+    await expect(page.locator('article img[src*="directory-ai-replacements"]')).toHaveCount(0);
   });
 });

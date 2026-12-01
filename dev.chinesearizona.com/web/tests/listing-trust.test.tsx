@@ -96,7 +96,9 @@ describe('listing trust rules (#457)', () => {
     const imported = renderToStaticMarkup(<BusinessCard business={listing()} locale="en" />);
     expect(imported).not.toContain('4.8');
     expect(imported).not.toContain('(12)');
-    expect(imported).toContain('Listed from public sources');
+    // The compact card leaves out "Listed from public sources": it was on almost
+    // every card (#603). The listing page keeps that note.
+    expect(imported).not.toContain('Listed from public sources');
     expect(imported).not.toContain('>Verified<');
     // The bilingual column is set, but the only language on record is English.
     expect(imported).not.toContain('Bilingual');

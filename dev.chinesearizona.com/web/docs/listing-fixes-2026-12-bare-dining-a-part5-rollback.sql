@@ -1,0 +1,10 @@
+-- Rollback for listing-fixes-2026-12-bare-dining-a-part5.sql (issue #597). Writes back production values read on 2026-12-01.
+
+begin;
+
+update public.businesses set address = '1919, West Chandler Boulevard, Chandler, AZ, 85224', phone = NULL, short_description_en = 'Dining and food listing near Chandler Ranch in Chandler.', short_description_zh_tw = NULL, description_en = 'Cyclo Vietnamese Cuisine is listed near Chandler Ranch in Chandler. This profile was generated from plaza directory sources and map-based verification, so direct business contact details may still be incomplete.', description_zh_tw = NULL, last_updated = now() where slug = 'cyclo-vietnamese-cuisine-chandler';
+update public.businesses set short_description_en = 'Dining and food listing inside Chandler Ranch in Chandler.', short_description_zh_tw = NULL, description_en = 'Ramen Hood is listed within Chandler Ranch in Chandler. This profile was generated from plaza directory sources and map-based verification, so direct business contact details may still be incomplete.', description_zh_tw = NULL, last_updated = now() where slug = 'ramen-hood-chandler';
+update public.businesses set name_en = '85 Degrees', address = 'NEC of W Chandler Blvd & N Dobson Rd, Chandler, AZ 85224', short_description_en = 'Dining and food listing inside Chandler Ranch in Chandler.', short_description_zh_tw = NULL, description_en = '85 Degrees is listed within Chandler Ranch in Chandler. This profile was generated from plaza directory sources and map-based verification, so direct business contact details may still be incomplete.', description_zh_tw = NULL, last_updated = now() where slug = '85-degrees-chandler';
+update public.businesses set short_description_en = 'Dining and food listing inside Chandler Ranch in Chandler.', short_description_zh_tw = NULL, description_en = 'Meet Fresh is listed within Chandler Ranch in Chandler. This profile was generated from plaza directory sources and map-based verification, so direct business contact details may still be incomplete.', description_zh_tw = NULL, last_updated = now() where slug = 'meet-fresh-chandler';
+
+commit;
