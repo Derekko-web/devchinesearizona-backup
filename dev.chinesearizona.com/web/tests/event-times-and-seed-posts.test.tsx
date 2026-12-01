@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -52,6 +54,52 @@ describe('event dates and times in Arizona time (#610)', () => {
 
     expect(zh).toContain('2027年2月20日 下午6:00');
     expect(zh).not.toContain('2027年2月21日');
+  });
+});
+
+describe('calendar dates keep their day (#610)', () => {
+  it('prints a date-only value as that calendar day', async () => {
+    const { formatDate } = await import('@/lib/i18n');
+
+    expect(formatDate('2026-11-27', 'zh')).toBe('2026年11月27日');
+    expect(formatDate('2026-11-27', 'en')).toBe('Nov 27, 2026');
+  });
+
+  it('prints a source date stored as midnight UTC as that day, not the day before', async () => {
+    const { formatDate } = await import('@/lib/i18n');
+
+    // Imported WordPress articles and Atlas Obscura places store dates this way.
+    expect(formatDate('2019-01-22T00:00:00Z', 'zh')).toBe('2019年1月22日');
+    expect(formatDate('2018-08-20T00:00:00+00:00', 'en')).toBe('Aug 20, 2018');
+    expect(formatDate('2026-05-30T00:00:00.000Z', 'en')).toBe('May 30, 2026');
+  });
+
+  it('prints every imported article with a midnight date on its own day', async () => {
+    const { formatDate } = await import('@/lib/i18n');
+    // Read from disk: importing the 7,000-article file through Vite is slow.
+    const imported = JSON.parse(
+      readFileSync(path.join(process.cwd(), 'src/data/generated-imported-articles.json'), 'utf8')
+    ) as Array<{ publishedAt?: string }>;
+    const midnight = imported
+      .map((article) => article.publishedAt)
+      .filter((value): value is string => Boolean(value && /T00:00:00(\.000)?Z$/.test(value)));
+    expect(midnight.length).toBeGreaterThan(0);
+
+    for (const value of midnight.slice(0, 200)) {
+      const [year, month, day] = value.slice(0, 10).split('-').map(Number);
+      expect(formatDate(value, 'zh')).toBe(`${year}年${month}月${day}日`);
+    }
+  });
+
+  it('prints a guide date as the Arizona day its text names', async () => {
+    const [{ formatDate }, { getGuideBySlug }] = await Promise.all([import('@/lib/i18n'), import('@/lib/content')]);
+    // Stored as 2026-11-28T00:30Z, which is Nov 27 at 5:30 PM in Arizona; the
+    // guide says its sources were checked on 2026 年 11 月 27 日.
+    const guide = getGuideBySlug('arriving-for-tsmc-north-phoenix-peoria');
+    expect(guide?.updatedAt).toBe('2026-11-28T00:30:00.000Z');
+
+    expect(formatDate(guide!.updatedAt, 'zh')).toBe('2026年11月27日');
+    expect(formatDate(guide!.updatedAt, 'en')).toBe('Nov 27, 2026');
   });
 });
 
