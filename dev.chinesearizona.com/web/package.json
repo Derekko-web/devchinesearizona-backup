@@ -75,6 +75,9 @@
     },
     "eslint-config-next": {
       "eslint-plugin-react-hooks": "7.0.1"
+    },
+    "convex": {
+      "ws": "$ws"
     }
   }
 }
