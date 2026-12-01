@@ -72,15 +72,52 @@ test.describe('mobile navigation', () => {
   });
 });
 
+test.describe('directory on a phone', () => {
+  test.use({
+    deviceScaleFactor: devices['iPhone 13'].deviceScaleFactor,
+    hasTouch: devices['iPhone 13'].hasTouch,
+    isMobile: devices['iPhone 13'].isMobile,
+    userAgent: devices['iPhone 13'].userAgent,
+    viewport: devices['iPhone 13'].viewport,
+  });
+
+  test('shows results first and folds the filters behind one button (#600)', async ({ page }) => {
+    await page.goto('/zh/business');
+
+    // The first listing starts inside the first screen.
+    const firstListing = page.locator('article').first();
+    await expect(firstListing).toBeVisible();
+    const top = (await firstListing.boundingBox())!.y;
+    expect(top).toBeLessThan(page.viewportSize()!.height);
+
+    // One search box; the filters stay folded until the 篩選 button is tapped.
+    await expect(page.locator('input[name="q"]')).toHaveCount(1);
+    const city = page.getByLabel('城市');
+    await expect(city).toBeHidden();
+    const toggle = page.getByRole('button', { name: '篩選', exact: true });
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(city).toBeVisible();
+
+    await city.selectOption('Phoenix');
+    await page.getByRole('button', { name: '套用篩選' }).click();
+    await expect(page).toHaveURL(/city=Phoenix/);
+    await expect(page.getByRole('button', { name: /篩選\s*1/ })).toBeVisible();
+  });
+});
+
 test.describe('directory discovery', () => {
   test('searches, filters, and opens a business detail page', async ({ page }) => {
     await page.goto('/business');
 
-    const filters = page.getByRole('complementary');
-    await filters.getByLabel('Search').fill('china chili');
+    // One search form for the page (#600); on a desktop its filters show as a row.
+    const filters = page.getByRole('search', { name: 'Search businesses' });
+    await expect(page.locator('input[name="q"]')).toHaveCount(1);
+    await filters.getByLabel('Search', { exact: true }).fill('china chili');
     await filters.getByLabel('City').selectOption('Phoenix');
     await filters.getByLabel('Category').selectOption('dining');
-    await filters.getByRole('button', { name: 'Apply filters' }).click();
+    await filters.getByRole('button', { name: 'Search', exact: true }).click();
 
     await expect(page).toHaveURL(/\/business\?/);
     await expect(page.getByText(/^Showing \d+-\d+ of \d+$/)).toBeVisible();
