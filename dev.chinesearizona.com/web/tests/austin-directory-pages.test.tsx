@@ -67,8 +67,9 @@ describe('Austin directory pages', () => {
     expect(html).toContain('H Mart Austin');
     expect(html).toContain('Din Ho Chinese BBQ');
     expect(html).toContain('Austin Chinese School');
-    expect(html).toContain('Austin, TX');
-    expect(html).toContain('Cedar Park');
+    // Compact cards show "category · city" (#603).
+    expect(html).toMatch(/ · Austin</);
+    expect(html).toMatch(/ · Cedar Park</);
     expect(html).toContain('/add-business');
     expect(html).not.toContain('directory data is not connected yet');
     expect(html).not.toContain('Hedy Li');

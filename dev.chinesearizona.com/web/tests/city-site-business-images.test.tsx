@@ -194,10 +194,12 @@ describe('city-site business images', () => {
       })
     );
 
-    expect(austinDirectory).toContain('/city-site-images/house-of-three-gorges-austin.webp');
+    // A business card shows the business's own photo or none: no AI-made or
+    // stock city picture, and a category icon in its place (#603).
+    expect(austinDirectory).not.toContain('/city-site-images/');
+    expect(austinDirectory).toContain('data-testid="business-card-icon"');
     expect(austinDirectory).not.toContain('Placeholder');
     // A business page shows no AI-made picture in place of its own photo (#473).
-    // (Cards for other businesses under "similar businesses" are unchanged.)
     expect(austinDetail).not.toContain('/city-site-images/house-of-three-gorges-austin.webp');
     expect(austinDetail).not.toContain('/city-site-images/austin-community-hero.webp');
     expect(austinDetail).not.toContain('Placeholder');

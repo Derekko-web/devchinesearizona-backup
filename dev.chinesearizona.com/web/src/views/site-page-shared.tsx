@@ -9,6 +9,7 @@ import {
   formatDate,
   freshnessTierLabel,
 } from '@/lib/i18n';
+import { getLocalizedCityName } from '@/lib/metro-categories';
 import { withLocale } from '@/lib/routing';
 import { defaultSiteProfile, type SiteProfile } from '@/lib/site-config';
 import type { Article, Business, BusinessCategory, Locale, SortOption } from '@/lib/types';
@@ -67,10 +68,10 @@ export function DirectoryListingCard({
       business={business}
       category={category}
       locale={locale}
-      imageUrlOverride={images.heroImage}
-      imageAltOverride={images.usesContextualFallback ? images.altLabel : undefined}
+      // Only the business's own photo; a stock city picture is never shown in its place (#603).
+      imageUrlOverride={images.usesContextualFallback ? null : images.heroImage}
       enableSponsoredClickTracking={Boolean(business.activeDirectoryAdCampaign)}
-      localizedLocationLabel={business.address ?? business.serviceAreaText ?? `${business.city}, ${stateCode}`}
+      cityLabel={getLocalizedCityName(business.city, site, locale)}
       stateLabel={stateCode}
     />
   );

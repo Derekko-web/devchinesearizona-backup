@@ -158,9 +158,10 @@ test.describe('directory discovery', () => {
       has: page.getByRole('heading', { level: 3, name: 'China Chili' }),
     });
     await expect(chinaChiliListing).toBeVisible();
-    await expect(chinaChiliListing.getByText('302 E Flower St Phoenix, AZ 85012')).toBeVisible();
+    // Compact card (#603): category and city, then the whole card opens the listing.
+    await expect(chinaChiliListing.getByText('Dining · Phoenix')).toBeVisible();
 
-    await chinaChiliListing.getByRole('link', { name: 'View full profile' }).click();
+    await chinaChiliListing.getByRole('link', { name: 'China Chili' }).click();
 
     await expect(page).toHaveURL(/\/business\/china-chili-phoenix$/);
     await expect(page.getByRole('heading', { level: 1, name: 'China Chili' })).toBeVisible();
@@ -189,8 +190,12 @@ test.describe('directory discovery', () => {
       await page.goto('/business');
 
       await expect(page.getByRole('link', { name: /ChineseAustin Austin bilingual guide/ })).toBeVisible();
-      await expect(page.getByRole('heading', { level: 3, name: 'House of Three Gorges' })).toBeVisible();
-      await expect(page.getByText('8557 Research Blvd Ste 144, Austin, TX 78758')).toBeVisible();
+      const gorges = page.locator('article', {
+        has: page.getByRole('heading', { level: 3, name: 'House of Three Gorges' }),
+      });
+      await expect(gorges).toBeVisible();
+      // Compact cards show "category · city" (#603).
+      await expect(gorges.getByText(/ · Austin$/)).toBeVisible();
       await expect(page.getByRole('heading', { level: 3, name: 'China Chili' })).toHaveCount(0);
     } finally {
       await context.close();
@@ -254,5 +259,32 @@ test.describe('signed-out auth and form validation', () => {
     await page.getByRole('button', { name: 'Show password' }).click();
     await expect(page.getByRole('button', { name: 'Hide password' })).toBeVisible();
     await expect(page.locator('#password')).toHaveAttribute('type', 'text');
+  });
+});
+
+test.describe('business cards on a phone', () => {
+  test.use({
+    deviceScaleFactor: devices['iPhone 13'].deviceScaleFactor,
+    hasTouch: devices['iPhone 13'].hasTouch,
+    isMobile: devices['iPhone 13'].isMobile,
+    userAgent: devices['iPhone 13'].userAgent,
+    viewport: devices['iPhone 13'].viewport,
+  });
+
+  test('fits at least two no-photo listings in one phone screen (#603)', async ({ page }) => {
+    await page.goto('/zh/business');
+
+    const noPhotoCards = page.locator('article', { has: page.getByTestId('business-card-icon') });
+    await expect(noPhotoCards.first()).toBeVisible();
+    const heights = await noPhotoCards.evaluateAll((cards) =>
+      cards.slice(0, 6).map((card) => card.getBoundingClientRect().height)
+    );
+    expect(heights.length).toBeGreaterThan(1);
+    const screenHeight = page.viewportSize()!.height;
+    for (const height of heights) {
+      expect(height).toBeLessThan(screenHeight / 2);
+    }
+    // No stock picture on any card.
+    await expect(page.locator('article img[src*="directory-ai-replacements"]')).toHaveCount(0);
   });
 });
