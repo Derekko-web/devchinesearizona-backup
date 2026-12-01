@@ -1,18 +1,22 @@
 # Bare dining listings, batch A (issue #597)
 
-CEO assignment 2026-12-01: fill in the bare live listings, dining first. Bare means no phone, no hours and no Chinese description. Production had 77 bare listings, 44 of them dining. This batch fills 20: the Chandler Ranch (99 Ranch Market plaza) listings and the Mekong Plaza listings that can be confirmed.
+CEO assignment 2026-12-01: fill in the bare live listings, dining first. Bare means no phone, no hours and no Chinese description. Production had 77 bare listings, 44 of them dining. This batch fills 19: the Chandler Ranch (99 Ranch Market plaza) listings and the Mekong Plaza listings that can be confirmed.
 
-Data only. **CEO applies after review.** Nothing was written to production.
+Data only. **CEO applies after review.** Nothing was written to production by Listings.
+
+**Applied to production by the CEO on 2026-12-01: 19 rows** (parts 1, 3, 4 and 5 in full; part 2 without Hong Kong Cafe). Bare public listings 77 → 58.
+
+**Correction:** the first version of this batch also filled `hong-kong-cafe-mesa`, saying the plaza directory showed no "coming soon" note for it. That was wrong. The directory lays names out in threes, and the text after each group belongs to the first name in it; Hong Kong Cafe's group reads "Coming soon!!". The listing was removed from part 2, its rollback and the verify file. Under the CEO's rule of 2026-12-01, a place that has not opened is hidden until it opens; Hong Kong Cafe and Udon Shin go in batch B's hide file.
 
 ## Files
 
 | File | What |
 |---|---|
-| `listing-fixes-2026-12-bare-dining-a-part1.sql` … `part5.sql` | 4 listings each, one transaction per file, each under 8 KB. Each update is guarded on the listing still being bare, so a re-run changes nothing. Parts can run in any order. |
+| `listing-fixes-2026-12-bare-dining-a-part1.sql` … `part5.sql` | 4 listings each (part 2 has 3), one transaction per file, each under 8 KB. Each update is guarded on the listing still being bare, so a re-run changes nothing. Parts can run in any order. |
 | `…-part1-rollback.sql` … `part5-rollback.sql` | Write back the production values read on 2026-12-01. |
-| `listing-fixes-2026-12-bare-dining-a-verify.sql` | Read-only check. **Expected result after all five parts: one row, `listings = 20`, `all_fields_match = 20`, `mismatched` empty.** It compares an md5 of every changed text field (name, address, phone where changed; short and long descriptions in both languages) with the value in the files. |
+| `listing-fixes-2026-12-bare-dining-a-verify.sql` | Read-only check. **Expected result after all five parts: one row, `listings = 19`, `all_fields_match = 19`, `mismatched` empty.** It compares an md5 of every changed text field (name, address, phone where changed; short and long descriptions in both languages) with the value in the files. |
 
-Staged on dev 2026-12-01: all 20 guards held, 20 rows changed, and the verify query returned 20 / 20 / empty.
+Staged on dev 2026-12-01 (before the correction, so dev also holds Hong Kong Cafe's text): all guards held and the verify query matched every row.
 
 ## What changed
 
@@ -49,8 +53,7 @@ Every listing gets an English and a Traditional Chinese short description and de
 | `coconut-jelly-king-mesa` | Mekong directory | New Times guide: coconut jelly, egg waffles, durian crepe cake; What Now: founded in LA | Text only (suite 104 has one source only, not added) |
 | `com-tam-thuan-kieu-mesa` | Mekong directory | New Times guide: now called Broken Rice, 15+ years, no pho, broken-rice plate | Text only. Name kept: the directory still uses Cơm Tấm Thuận Kiều |
 | `haidilao-mesa` | Mekong directory | New Times guide: founded in Sichuan 1994, first Arizona store opened November 2025 | Text only |
-| `hong-kong-cafe-mesa` | Mekong directory lists it with no "coming soon" note (it marks Udon Shin "Coming soon!!") | New Times guide: LA-based, steaks to dim sum, shares a corner with Mama Lu's | Text only. **Check:** New Times (Dec 2025) had it opening by summer 2026; I found no opening report |
-| `meet-fresh-mesa` | Mekong directory, same note as above | New Times guide: second Arizona Meet Fresh; Mekong directory: Taiwanese sweets | Text only. **Same check as Hong Kong Cafe** |
+| `meet-fresh-mesa` | Mekong directory gives it a store description (not "Coming soon!!") | New Times guide: second Arizona Meet Fresh; Mekong directory: Taiwanese sweets | Text only |
 | `mekong-supermarket-mesa` | Mekong directory | New Times guide and Mekong directory: anchor store, produce, meat, seafood, Asian goods | Text only |
 | `mekong-vietnamese-sandwiches-mesa` | Mekong directory ("Mekong Sandwiches") | New Times guide: banh mi, 15 kinds, teas, coffee, milkshakes | Text only |
 | `roll-avenue-ice-cream-rolls-mesa` | Mekong directory | New Times guide: flavors, S'mores cup; Mekong directory: Tea Avenue drinks | Text only |
@@ -66,11 +69,11 @@ Every listing gets an English and a Traditional Chinese short description and de
 | `85-degrees-chandler` | New Times; New Times guide (Dec 2025) | New Times: first Arizona store, breads | **Name → 85°C Bakery Cafe; address → 1912 W Chandler Blvd.** What Now cites the city permit; DoorDash's storefront is titled "85C Bakery Cafe (1912 West Chandler Boulevard)" in search results (the page itself refuses automated reads) |
 | `meet-fresh-chandler` | New Times guide (Dec 2025) calls Mesa its *second* Arizona store, so Chandler was still open then | MxSW 2021: Arizona debut in the 99 Ranch Market center | Text only |
 
-## The other 24 bare dining listings
+## The other 25 bare dining listings
 
 | Listing(s) | Status |
 |---|---|
-| `udon-shin-mesa` | Mekong directory says **"Coming soon!!"**; New Times calls it the chain's first US location, still to open. Your call whether a not-yet-open listing stays public. |
+| `udon-shin-mesa`, `hong-kong-cafe-mesa` | Mekong directory says **"Coming soon!!"** for both. Hidden until open: batch B's hide file. |
 | `aa-ozzy-bakery-mesa`, `binh-duong-quan-mesa`, `deer-garden-signature-mesa`, `hue-gourmet-mesa`, `xian-fusing-cafe-mesa` | Listed at Mekong Plaza, but **absent from both** the plaza's directory and New Times' "every restaurant" guide. Possibly closed. Absence is not a closure notice, so none is proposed for hiding yet; batch B checks each. |
 | `boba-and-brew-tea-house-chandler` | Visit Chandler lists Rapha Tea at 1900 W Chandler Blvd #17; only a directory says Rapha Tea became Boba and Brew. Not confirmed. |
 | `bido-cafe` | The one owner-claimed listing; left for its owner. |

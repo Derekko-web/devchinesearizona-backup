@@ -1,12 +1,11 @@
 -- Verify batch A after applying parts 1-5 (issue #597). Read-only.
--- Expected result: one row, listings = 20, all_fields_match = 20, mismatched = '' (empty).
+-- Expected result: one row, listings = 19, all_fields_match = 19, mismatched = '' (empty).
 -- A NULL expected md5 means that field is not changed by this batch and is not checked.
 with expected(slug, name_en, address, phone, short_en, short_zh, desc_en, desc_zh) as (values
   ('bun-bo-hue-mesa', NULL, NULL, NULL, 'e3477dd96f30425d54f418d4e7b81e85', '8077f58eb8d015e09ba1ff0d248b8b03', 'c95997c6be65323ddc61283fb90f8fc1', '4e8542614564076671a2ce77909aaa8d'),
   ('coconut-jelly-king-mesa', NULL, NULL, NULL, 'dbc56c568941662ccb7d03a224689df3', '3561357f6d8e5bf585a6c7c563e4bf37', '572942eeec1ed997a2cc7283d85daf04', '0b19424671ea134194813d1c8b0cf81d'),
   ('com-tam-thuan-kieu-mesa', NULL, NULL, NULL, '8af8ffdbd22880a8b1510243964cfb7a', 'e05a8666eed26908b12bfc3f7c6ddb3b', '199a8edeeb0f07f9f9f97d8d7ddf2b24', 'b92519e5c43beb263c081714df1b97d3'),
   ('haidilao-mesa', NULL, NULL, NULL, '7aaf743b001e4bd396d84f245fc6a5ff', '00d8a00afec03c17652fdcbcc0c756cc', 'd1a21f5e05c9d1545d8fb3b8452ce3ca', 'f8249d7aa58948603b9ca19ebe239e60'),
-  ('hong-kong-cafe-mesa', NULL, NULL, NULL, '40661f426a52b984b2e3033d3d48d101', '0b3fa75440ca24393784cdbed4852d3d', 'a5750e72c3e8e967b0331faaf950434f', '6d1786406e92442b856afcf9c7a47948'),
   ('meet-fresh-mesa', NULL, NULL, NULL, '69ef4fa7b0a0b297e36c9045ede3e6b1', '952af9be99459b84c0ca3847cc737027', '6c60e27783efd6534740132279adbdd7', '30a2a23483ab93f5c9e5efcf9677c814'),
   ('mekong-supermarket-mesa', NULL, NULL, NULL, '0f4a920df8a3e8bba4199cc3ef442a68', 'a289855e3236f66d8992abc9e4a02ca2', 'd1cdc517f17cec644b6cd71bd40ed383', 'c2855150e9efa0d25dfd6789f90ee522'),
   ('mekong-vietnamese-sandwiches-mesa', NULL, NULL, NULL, '1a31deee504fd31b121d28df008ba6b8', 'd9a0e661220ffbb83cfab6def11238c2', '178cb9559a60bac2450db79f3d1d9668', '9fd4e4da3db13b11ea928eb8334d39ed'),
