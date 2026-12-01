@@ -410,11 +410,17 @@ export function descriptiveImageAlt(
   return `${subject} ${t(suffixes[kind], locale)}`;
 }
 
+// Dates and times on the site are Arizona's. Without a time zone the server
+// (on UTC) printed a 6 PM event as 1 AM the next day (issue #610). Arizona
+// keeps UTC-7 all year.
+export const SITE_TIME_ZONE = 'America/Phoenix';
+
 export function formatDate(date: string, locale: Locale): string {
   const formatter = new Intl.DateTimeFormat(locale === 'zh' ? 'zh-Hant' : 'en-US', {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
+    timeZone: SITE_TIME_ZONE,
   });
 
   return formatter.format(new Date(date));
@@ -427,6 +433,7 @@ export function formatDateTime(date: string, locale: Locale): string {
     year: 'numeric',
     hour: 'numeric',
     minute: '2-digit',
+    timeZone: SITE_TIME_ZONE,
   });
 
   return formatter.format(new Date(date));

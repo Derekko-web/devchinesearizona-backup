@@ -2522,10 +2522,6 @@ export const events: Event[] = [
         en: 'The Chandler Center for the Arts event page describes this as a Year of the Horse celebration featuring a Chinese hand-shadow master, a local magician, traditional martial arts, and cultural dance.',
         'zh': 'Chandler Center for the Arts 的官方活動頁把這場演出列為「馬年」春節慶祝活動，內容包含中國手影藝術、在地魔術演出、傳統武術與文化舞蹈。',
       },
-      {
-        en: 'It is the kind of annual Spring Festival program Arizona\'s Chinese community actually shows up for, so it fits this page much better than made-up placeholder meetups.',
-        'zh': '這類年度春節節目本來就是亞利桑那華人社群真正會參與的活動，也比先前那些虛構示意聚會更適合放在這個頁面。',
-      },
     ],
     heroImage:
       'https://images.unsplash.com/photo-1507676184212-d03ab07a01bf?auto=format&fit=crop&w=1200&q=80',
@@ -2623,10 +2619,6 @@ export const events: Event[] = [
         en: 'Tempe Tourism and AZDBA both describe the 2026 event as the 20th annual Arizona Dragon Boat Festival at Tempe Town Lake, bringing racing and cultural programming together in one weekend.',
         'zh': 'Tempe Tourism 與 AZDBA 都把 2026 年的活動列為第 20 屆亞利桑那龍舟節，在 Tempe Town Lake 以一個週末結合競賽與文化節目。',
       },
-      {
-        en: 'This is one of the clearest real-world Chinese cultural events in Arizona, so it belongs here far more than a made-up night market showcase.',
-        'zh': '這是亞利桑那最具代表性的真實華人文化活動之一，顯然比先前虛構的夜市示意活動更應該放在這裡。',
-      },
     ],
     heroImage:
       'https://images.unsplash.com/photo-1500375592092-40eb2168fd21?auto=format&fit=crop&w=1200&q=80',
@@ -2646,78 +2638,7 @@ export const events: Event[] = [
   },
 ];
 
-export const communityPosts: CommunityPost[] = [
-  {
-    slug: 'east-valley-new-parent-group',
-    type: 'board',
-    title: { en: 'East Valley New Parent Group Looking for More Families', 'zh': '東谷新手爸媽群組招募更多家庭加入' },
-    excerpt: {
-      en: 'Small bilingual parent circle meeting twice a month around Chandler and Gilbert.',
-      'zh': '每月在 Chandler 與 Gilbert 聚兩次的小型雙語家長圈。',
-    },
-    body: [
-      {
-        en: 'We started this group for families who moved recently and want a calmer alternative to giant chat groups. We usually compare school routines, pediatrician experiences, and kid activities.',
-        'zh': '我們成立這個群組，是想給剛搬來的家庭一個比大型聊天群更平靜的交流方式。平常會分享學校作息、小兒科經驗與孩子活動。',
-      },
-    ],
-    authorSlug: 'newcomer-derek',
-    city: 'Chandler',
-    createdAt: '2026-04-12T09:00:00.000Z',
-    updatedAt: '2026-04-12T09:00:00.000Z',
-    reportCount: 0,
-    autoHidden: false,
-    trustLevel: 'new',
-    tags: ['parents', 'newcomers'],
-    linkUrl: 'https://example.com/east-valley-new-parent-group',
-  },
-  {
-    slug: 'used-minivan-east-valley',
-    type: 'classified',
-    title: { en: '2018 Minivan Available in East Valley', 'zh': '東谷出售 2018 年廂型車' },
-    excerpt: {
-      en: 'Well-maintained family vehicle, useful for new arrivals before deciding on a long-term car plan.',
-      'zh': '保養良好的家庭用車，適合剛搬來、還在規劃長期車輛方案的家庭。',
-    },
-    body: [
-      {
-        en: 'Posting on behalf of a family relocating again this summer. Clean title, available for local inspection, and close to ASU/Tempe pickup if needed.',
-        'zh': '代替今夏再度搬家的家庭刊登。產權清楚，可本地看車，如有需要也可在 ASU/Tempe 附近交車。',
-      },
-    ],
-    authorSlug: 'newcomer-derek',
-    city: 'Tempe',
-    createdAt: '2026-04-10T16:30:00.000Z',
-    updatedAt: '2026-04-10T16:30:00.000Z',
-    reportCount: 1,
-    autoHidden: false,
-    trustLevel: 'new',
-    price: '$18,500',
-    tags: ['car', 'classified'],
-    linkUrl: 'https://example.com/used-minivan-east-valley',
-  },
-  {
-    slug: 'mesa-translation-volunteers',
-    type: 'board',
-    title: { en: 'Mesa Volunteer Translation Team for New Residents', 'zh': 'Mesa 新居民志工翻譯支援' },
-    excerpt: {
-      en: 'Trusted volunteers offering light orientation help for appointments and paperwork prep.',
-      'zh': '可信任志工提供輕量的預約與文件準備說明。',
-    },
-    body: [
-      {
-        en: 'We do not replace professional legal or medical interpretation, but we can help newcomers understand where to start and which office they should contact first.',
-        'zh': '我們不取代專業法律或醫療口譯，但可以協助新居民先理解該從哪裡開始、應該先聯絡哪個單位。',
-      },
-    ],
-    authorSlug: 'phoenix-community-team',
-    city: 'Mesa',
-    createdAt: '2026-04-07T13:00:00.000Z',
-    updatedAt: '2026-04-08T13:00:00.000Z',
-    reportCount: 0,
-    autoHidden: false,
-    trustLevel: 'trusted',
-    tags: ['volunteers', 'translation'],
-    linkUrl: 'https://example.com/mesa-translation-volunteers',
-  },
-];
+// No community posts yet. The three seed posts that were here (a volunteer
+// team, a parents' group and a minivan sale, each linking to example.com) were
+// made up, so they are gone until readers submit real ones (issue #610).
+export const communityPosts: CommunityPost[] = [];

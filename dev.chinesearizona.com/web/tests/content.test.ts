@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   getArticleArchivePage,
@@ -18,6 +18,32 @@ import {
 import { articleMetadata, communityNewsMetadata } from '@/lib/page-metadata';
 import { siteProfiles } from '@/lib/site-config';
 import { createModerationReport } from '@/lib/runtime-store';
+
+// The site has no community posts (#610), so moderation is tested on a
+// test-only post.
+vi.mock('@/data/platform-data', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/data/platform-data')>();
+  return {
+    ...actual,
+    communityPosts: [
+      {
+        slug: 'test-classified',
+        type: 'classified' as const,
+        title: { en: 'Test classified', zh: '測試分類廣告' },
+        excerpt: { en: 'Test only.', zh: '僅供測試。' },
+        body: [{ en: 'Test only.', zh: '僅供測試。' }],
+        authorSlug: 'test-author',
+        city: 'Tempe',
+        createdAt: '2026-04-10T16:30:00.000Z',
+        updatedAt: '2026-04-10T16:30:00.000Z',
+        reportCount: 0,
+        autoHidden: false,
+        trustLevel: 'trusted' as const,
+        tags: [],
+      },
+    ],
+  };
+});
 
 const originalRadarStorePath = process.env.RADAR_STORE_PATH;
 const originalAustinRadarStorePath = process.env.AUSTIN_RADAR_STORE_PATH;
@@ -72,8 +98,8 @@ describe('content selectors', () => {
   });
 
   it('marks reported community posts as noindex', () => {
-    createModerationReport('used-minivan-east-valley', 'spam');
-    const post = getCommunityPostBySlug('classified', 'used-minivan-east-valley');
+    createModerationReport('test-classified', 'spam');
+    const post = getCommunityPostBySlug('classified', 'test-classified');
 
     expect(post).toBeDefined();
     expect(post?.reportCount).toBeGreaterThan(0);
