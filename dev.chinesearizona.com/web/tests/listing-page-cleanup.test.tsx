@@ -69,17 +69,32 @@ describe('listing page clean-up (#598)', () => {
     expectNoRepeatedOrEmptyBlocks(en);
   });
 
-  it('puts the claim link once, in the short line, and keeps a small report row', async () => {
+  it('puts one slim claim strip under the top block, and keeps a small report row', async () => {
     const zh = await renderListing('zh', THIN_SLUG);
-    const note = zh.slice(zh.indexOf('data-testid="details-not-in-yet"'));
+    const strip = zh.indexOf('data-testid="claim-listing-prompt"');
+    const noteStart = zh.indexOf('data-testid="details-not-in-yet"');
+    const note = zh.slice(noteStart, zh.indexOf('</p>', noteStart));
+    const row = zh.slice(zh.indexOf('data-testid="report-row"'));
 
+    // Under the name, above the map, and the only claim link on the page.
+    expect(strip).toBeGreaterThan(zh.indexOf('</h1>'));
+    expect(strip).toBeLessThan(zh.indexOf('data-testid="listing-location"'));
     expect(count(zh, '/zh/add-business?businessSlug=85-degrees-chandler')).toBe(1);
-    expect(note.slice(0, 1200)).toContain('免費認領此商家');
-    expect(zh).toContain('data-testid="report-claim-row"');
+    expect(zh.slice(strip, strip + 1500)).toContain('這是你的商家嗎？');
+    expect(zh.slice(strip, strip + 1500)).toContain('免費認領此商家');
+    // The "not in yet" line is plain text now.
+    expect(note).not.toContain('<a ');
+    expect(note).not.toContain('免費認領');
+    // The bottom row: report a problem and the Advertise link (#409), no claim.
     expect(zh).toMatch(/<summary[^>]*>.*回報問題<\/summary>/);
     expect(zh).toContain('data-report-issue="85-degrees-chandler"');
-    // The Advertise link (#409) stays, as a small link in the same row.
-    expect(zh.slice(zh.indexOf('data-testid="report-claim-row"'))).toContain('推廣這家商家');
+    expect(row).toContain('推廣這家商家');
+    expect(row).not.toContain('免費認領');
+
+    const en = await renderListing('en', THIN_SLUG);
+    const enStrip = en.slice(en.indexOf('data-testid="claim-listing-prompt"'));
+    expect(enStrip.slice(0, 1500)).toContain('Is this your business?');
+    expect(enStrip.slice(0, 1500)).toContain('Claim this listing free');
   });
 
   it('keeps a full listing’s contact actions, hours and description, without the repeated blocks', async () => {
@@ -101,10 +116,28 @@ describe('listing page clean-up (#598)', () => {
     expect(zh).toContain('英文 · 台語');
     expectNoRepeatedOrEmptyBlocks(zh);
 
-    // The claim link sits in the bottom row, once.
-    const row = zh.slice(zh.indexOf('data-testid="report-claim-row"'));
+    // The claim strip sits under the name and contact actions, before About, once.
+    const strip = zh.indexOf('data-testid="claim-listing-prompt"');
+    expect(strip).toBeGreaterThan(zh.indexOf('data-testid="hero-contact-actions"'));
+    expect(strip).toBeLessThan(zh.indexOf('id="overview"'));
     expect(count(zh, '/zh/add-business?businessSlug=yes-cafe-chandler')).toBe(1);
-    expect(row.slice(0, 2000)).toContain('免費認領此商家');
+    expect(zh.slice(zh.indexOf('data-testid="report-row"'))).not.toContain('免費認領');
+  });
+
+  it('shows no claim strip once an owner has claimed the listing', async () => {
+    const directory = await import('@/lib/directory');
+    const business = await directory.getDirectoryBusinessBySlug(FULL_SLUG);
+    const spy = vi
+      .spyOn(directory, 'getDirectoryBusinessBySlug')
+      .mockResolvedValue({ ...business!, ownerProfileSlug: 'grace-lin' });
+
+    try {
+      const zh = await renderListing('zh', FULL_SLUG);
+      expect(zh).not.toContain('claim-listing-prompt');
+      expect(zh).not.toContain('免費認領');
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('shows no tab bar when the page has only one section', async () => {

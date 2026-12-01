@@ -304,18 +304,7 @@ export async function BusinessDetailPageView({
   const hasFacts =
     !leadWithLocation || Boolean(firstHoursLabel) || speaksChinese || Boolean(languageSummary) || Boolean(business.priceRange);
   const hasActionRow = !leadWithLocation || showInquiryForm;
-  // One claim link per page: in the "not in yet" line, or else in the bottom row (#598).
-  const renderClaimPrompt = () => (
-    <span data-testid="claim-listing-prompt">
-      {locale === 'zh' ? '這是你的商家嗎？' : 'Is this your business?'}{' '}
-      <Link
-        href={claimHref}
-        className="font-semibold text-[#bd2730] underline decoration-[#bd2730]/30 underline-offset-4 hover:text-[#8f1c22]"
-      >
-        {locale === 'zh' ? '免費認領此商家' : 'Claim this listing free'}
-      </Link>
-    </span>
-  );
+  const hasTopStrip = hasActionRow || showClaimPrompt || hasFacts;
   const renderLocationCard = () => (
     <section
       data-testid="listing-location"
@@ -530,9 +519,9 @@ export async function BusinessDetailPageView({
         </div>
       </section>
 
-      {/* No Save / Share buttons (they did nothing) and no claim box here: the claim
-          link sits in the "not in yet" line or the bottom row (#598). */}
-      {hasActionRow || hasFacts ? (
+      {/* No Save / Share buttons (they did nothing). The claim prompt is one slim strip
+          here, the only claim link on the page (#598). */}
+      {hasTopStrip ? (
         <section className="border-b border-[#e2d8cb] bg-[#fbf7f0]">
           <div className="mx-auto max-w-[96rem] px-4 py-5 sm:px-6 lg:px-8">
             <div className="flex flex-col gap-4">
@@ -554,6 +543,25 @@ export async function BusinessDetailPageView({
                       {locale === 'zh' ? '詢價' : 'Request a quote'}
                     </a>
                   ) : null}
+                </div>
+              ) : null}
+
+              {showClaimPrompt ? (
+                // Right under the name and contact actions, so an owner who opens the page
+                // from our email sees it without scrolling (#598).
+                <div
+                  data-testid="claim-listing-prompt"
+                  className="flex items-center justify-between gap-3 rounded-lg border border-[#bd2730]/25 bg-[#fff6ef] px-4 py-2"
+                >
+                  <p className="min-w-0 text-sm font-semibold text-[#2c2722]">
+                    {locale === 'zh' ? '這是你的商家嗎？' : 'Is this your business?'}
+                  </p>
+                  <Link
+                    href={claimHref}
+                    className="inline-flex h-9 shrink-0 items-center justify-center rounded-md bg-[#bd2730] px-3.5 text-sm font-semibold text-white transition hover:bg-[#a91f27] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#bd2730]/35"
+                  >
+                    {locale === 'zh' ? '免費認領此商家' : 'Claim this listing free'}
+                  </Link>
                 </div>
               ) : null}
 
@@ -636,12 +644,6 @@ export async function BusinessDetailPageView({
                   // One short line instead of an empty About section (#598).
                   <p data-testid="details-not-in-yet" className="max-w-3xl text-base leading-7 text-[#5f554c]">
                     {missingDetailsNote}
-                    {showClaimPrompt ? (
-                      <>
-                        {' '}
-                        {renderClaimPrompt()}
-                      </>
-                    ) : null}
                   </p>
                 )}
                 {/* City and category are at the top already; languages only when there is
@@ -857,8 +859,8 @@ export async function BusinessDetailPageView({
             The report form (or the sign-in prompt) opens from the row. */}
         <section
           id="report"
-          data-testid="report-claim-row"
-          aria-label={locale === 'zh' ? '回報問題或認領商家' : 'Report a problem or claim this listing'}
+          data-testid="report-row"
+          aria-label={locale === 'zh' ? '回報問題' : 'Report a problem'}
           className="mt-8 flex flex-wrap items-baseline gap-x-6 gap-y-3 border-t border-[#e2d8cb] pt-5 text-sm text-[#5f554c]"
         >
           <details className="[&[open]]:basis-full">
@@ -870,7 +872,6 @@ export async function BusinessDetailPageView({
               <ReportIssueForm entitySlug={business.slug} entityType="business" locale={locale} />
             </div>
           </details>
-          {showClaimPrompt && hasDescription ? renderClaimPrompt() : null}
           {/* Kept from the Advertise page work (#409), as a small link. */}
           <Link
             href={withLocale(locale, advertisePath)}
