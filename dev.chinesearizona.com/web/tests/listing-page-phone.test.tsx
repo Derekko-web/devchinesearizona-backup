@@ -62,9 +62,10 @@ describe('listing page on phones (#555)', () => {
     expect(await renderListing('zh', business.slug)).not.toContain('寫評價');
   });
 
-  it('hides the empty picture panel on phones when there is no real photo', async () => {
+  it('shows no picture panel at all when there is no real photo (#598)', async () => {
     // Plaza import with only an AI illustration, so no real photo.
     const html = await renderListing('zh', 'wong-insurance-agency-mesa');
-    expect(html).toMatch(/class="relative overflow-hidden bg-\[#d8c7b5\] lg:block lg:min-h-\[25rem\] hidden"/);
+    expect(html).not.toContain('data-testid="hero-photo"');
+    expect(html).not.toContain('bg-[#d8c7b5]');
   });
 });

@@ -116,7 +116,7 @@ describe('directory UI', () => {
 
     expect(element).not.toBeNull();
     expect(html).toContain('San Francisco, CA');
-    expect(html).toContain('SAN FRANCISCO, CA');
+    // The upper-case city badge sits on a real photo only (#598); this listing has none.
     expect(html).toContain('https://chinesesfbay.com/business/r-g-lounge-san-francisco');
     expect(html).toContain('"addressRegion":"CA"');
     expect(html).not.toContain('https://chinesearizona.com/business/r-g-lounge-san-francisco');
