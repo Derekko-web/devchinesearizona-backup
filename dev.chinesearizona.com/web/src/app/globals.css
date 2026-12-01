@@ -117,6 +117,18 @@ body::before {
   }
 }
 
+/* Readers who ask for less motion get none: no fades, slides, spinners or smooth scrolling (#595). */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .homepage-rise {
     opacity: 0;

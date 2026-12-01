@@ -122,6 +122,22 @@ function BilingualSupportIcon({ className }: { className?: string }) {
   );
 }
 
+// Chinese can break between any two characters, so the phone title wrapped as
+// "亞利桑那華人社 / 區指南". Keep the place name and the rest each on one line,
+// e.g. "亞利桑那 / 華人社區指南" (#595). Titles without 華人 wrap as before.
+function HeadlineText({ text }: { text: string }) {
+  const split = text.indexOf('華人');
+  if (split <= 0) {
+    return <>{text}</>;
+  }
+  return (
+    <>
+      <span className="inline-block">{text.slice(0, split)}</span>
+      <span className="inline-block">{text.slice(split)}</span>
+    </>
+  );
+}
+
 function copy(locale: Locale, en: string, zh: string) {
   return locale === 'zh' ? zh : en;
 }
@@ -461,37 +477,38 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
           <div className="grid xl:grid-cols-[0.90fr_1.10fr]">
             <div className="relative z-20 flex flex-col justify-center px-6 py-6 sm:px-8 sm:py-7 xl:px-10 xl:py-7">
               <h1
-                className="homepage-rise homepage-rise-delay-1 max-w-[20.4ch] text-[3.1rem] leading-[0.91] tracking-[-0.05em] text-[#2c2019] sm:text-[3.38rem] xl:text-[3.76rem] [font-family:var(--font-display)] [font-weight:900]"
+                className="max-w-[20.4ch] text-[3.1rem] leading-[0.91] [text-wrap:balance] tracking-[-0.05em] text-[#2c2019] sm:text-[3.38rem] xl:text-[3.76rem] [font-family:var(--font-display)] [font-weight:900]"
                 style={{
                   WebkitTextStroke: '0.56px rgba(44, 32, 25, 0.58)',
                   textShadow: '0.015em 0 0 rgba(44, 32, 25, 0.3)',
                 }}
               >
-                {copy(locale, home.headline.en, home.headline.zh)}
+                <HeadlineText text={copy(locale, home.headline.en, home.headline.zh)} />
               </h1>
 
-              <p className="homepage-rise homepage-rise-delay-2 mt-2.5 text-[1.45rem] font-semibold text-brand-600 sm:text-[1.55rem]">
+              <p className="mt-2.5 text-[1.45rem] font-semibold text-brand-600 sm:text-[1.55rem]">
                 {oppositeCopy(locale, home.kicker.en, home.kicker.zh)}
               </p>
 
-              <p className="homepage-rise homepage-rise-delay-2 mt-2 text-[0.95rem] leading-7 text-[#6c584d] lg:whitespace-nowrap">
+              <p className="mt-2 text-[0.95rem] leading-7 text-[#6c584d] lg:whitespace-nowrap">
                 {copy(locale, home.intro.en, home.intro.zh)}
               </p>
 
               <form
                 action={withLocale(locale, '/business')}
-                className="homepage-rise homepage-rise-delay-2 relative z-30 mt-5 overflow-hidden rounded-[22px] border border-[#e6d7ca] bg-white shadow-[0_28px_55px_-40px_rgba(84,58,31,0.32)] xl:w-[calc(100%+6.25rem)]"
+                className="relative z-30 mt-5 overflow-hidden rounded-[22px] border border-[#e6d7ca] bg-white shadow-[0_28px_55px_-40px_rgba(84,58,31,0.32)] xl:w-[calc(100%+6.25rem)]"
               >
                 <input type="hidden" name="sort" value="featured" />
-                <div className="grid gap-px bg-[#ebddce] md:grid-cols-[minmax(0,1fr)_minmax(204px,224px)_118px]">
-                  <label className="flex items-center gap-3 bg-white px-5 py-3.5">
+                {/* On a phone the city and the Search button share one row, so the whole box fits the first screen (#595). */}
+                <div className="grid grid-cols-[minmax(0,1fr)_7.5rem] gap-px bg-[#ebddce] md:grid-cols-[minmax(0,1fr)_minmax(204px,224px)_118px]">
+                  <label className="col-span-2 flex items-center gap-3 bg-white px-5 py-3.5 md:col-span-1">
                     <Search className="h-5 w-5 text-[#978272]" />
                     <span className="min-w-0 flex-1">
                       <input
                         type="text"
                         name="q"
                         placeholder={copy(locale, 'Search businesses or services', '搜尋商家、服務或關鍵字')}
-                        className="w-full bg-transparent text-[13px] font-medium text-[#3a2b23] outline-none placeholder:text-[#8f7a6d]"
+                        className="w-full bg-transparent text-base font-medium text-[#3a2b23] outline-none placeholder:text-[#8f7a6d] md:text-[13px]"
                       />
                       <span className="mt-1 block text-[11px] leading-none text-[#ab978a]">
                         {oppositeCopy(locale, 'Search businesses, services, and keywords', '搜尋商家、服務與關鍵字')}
@@ -499,11 +516,11 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
                     </span>
                   </label>
 
-                  <label className="flex items-center gap-3 bg-white px-5 py-3.5">
+                  <label className="flex min-w-0 items-center gap-3 bg-white px-5 py-3.5">
                     <MapPin className="h-5 w-5 text-[#978272]" />
                     <select
                       name="city"
-                      className="w-full bg-transparent pr-7 text-sm font-medium text-[#3a2b23] outline-none"
+                      className="w-full bg-transparent pr-7 text-base font-medium text-[#3a2b23] outline-none md:text-sm"
                       defaultValue={home.defaultSearchCity}
                     >
                       <option value="">{copy(locale, 'All cities', '全部城市')}</option>
@@ -534,7 +551,7 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
                 </div>
               </form>
 
-              <div className="homepage-rise homepage-rise-delay-3 mt-3.5">
+              <div className="mt-3.5">
                 <p className="text-[13px] text-[#816f62]">
                   {copy(locale, 'Popular searches', '熱門搜尋')}
                   <span className="mx-2 text-[#c7ae9a]">/</span>
@@ -553,7 +570,7 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
                 </div>
               </div>
 
-              <div className="homepage-rise homepage-rise-delay-3 mt-5 grid gap-3 sm:grid-cols-3 sm:divide-x sm:divide-[#e7d8ca]">
+              <div className="mt-5 grid gap-3 sm:grid-cols-3 sm:divide-x sm:divide-[#e7d8ca]">
                 <div className="flex items-start gap-3 sm:pr-3">
                   <ListedBusinessIcon className="h-14 w-14 flex-shrink-0" />
                   <div>
@@ -583,7 +600,7 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
               </div>
             </div>
 
-            <div className="homepage-rise homepage-rise-delay-2 relative min-h-[320px] overflow-hidden rounded-tl-[104px] bg-[#b06a35] xl:min-h-[438px]">
+            <div className="relative min-h-[320px] overflow-hidden rounded-tl-[104px] bg-[#b06a35] xl:min-h-[438px]">
               <img
                 src={home.heroImageUrl}
                 alt={copy(locale, home.heroImageAlt.en, home.heroImageAlt.zh)}

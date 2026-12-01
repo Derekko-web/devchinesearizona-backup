@@ -70,6 +70,33 @@ test.describe('mobile navigation', () => {
     await expect(page).toHaveURL(/\/business$/);
     await expect(page.getByRole('heading', { level: 1, name: 'Chinese Businesses' })).toBeVisible();
   });
+
+  test('home first screen shows at once, with the whole search box on screen (#595)', async ({ page }) => {
+    await page.goto('/zh');
+
+    const heading = page.locator('h1');
+    await expect(heading).toHaveText('亞利桑那華人社區指南');
+
+    // No entrance fade: nothing in the hero is animated in.
+    const hero = page.locator('section', { has: heading });
+    const animated = await hero.evaluate(
+      (section) => [section, ...section.querySelectorAll('*')].filter((el) => getComputedStyle(el).animationName !== 'none').length
+    );
+    expect(animated).toBe(0);
+
+    // The title breaks after the place name (亞利桑那 / 華人社區指南), not inside a word.
+    const lineTops = await heading
+      .locator('span')
+      .evaluateAll((spans) => spans.map((span) => Math.round(span.getBoundingClientRect().top)));
+    expect(lineTops).toHaveLength(2);
+    expect(lineTops[1]).toBeGreaterThan(lineTops[0]);
+
+    // The keyword box, the city and the Search button all sit inside the first phone screen.
+    const searchButton = page.locator('form[action="/zh/business"] button[type="submit"]');
+    const box = await searchButton.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.y + box!.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+  });
 });
 
 test.describe('directory on a phone', () => {
