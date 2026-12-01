@@ -10,7 +10,6 @@ import {
 import Link from 'next/link';
 
 import { CategoryIcon } from '@/components/CategoryIcon';
-import { IllustrationLabel } from '@/components/IllustrationLabel';
 import { getLocalizedNewsArticlePath, getLocalizedNewsPath } from '@/lib/arizona-news';
 import { canServeArizonaOnlyContent } from '@/lib/arizona-only-routes';
 import { publicContactEmail } from '@/lib/contact-email';
@@ -32,7 +31,7 @@ import {
   type SiteNeighborhoodSpot,
   type SiteProfile,
 } from '@/lib/site-config';
-import type { BusinessCategory, Locale } from '@/lib/types';
+import type { Business, BusinessCategory, Locale } from '@/lib/types';
 
 type HomePageViewProps = {
   locale: Locale;
@@ -236,71 +235,95 @@ function HomeSectionHeading({
   );
 }
 
+// A featured card's picture is the listing's own photo or nothing: no AI
+// illustration, no letter tile, no empty picture area (#603).
+function featuredCardPhoto(card: FeaturedShowcaseCard, listing?: Business): string | undefined {
+  return [listing?.heroImage, card.imageUrl].find((url): url is string => Boolean(url) && !isIllustrationImageUrl(url));
+}
+
+// Own photo first, then the listing with the most details on record.
+function featuredCardScore(listing: Business | undefined, photo: string | undefined): number {
+  if (!listing) {
+    return photo ? 100 : 0;
+  }
+  const details = [
+    listing.phone,
+    listing.address,
+    listing.website,
+    listing.hours.length > 0,
+    listing.shortDescription.en || listing.shortDescription.zh,
+    listing.description.en || listing.description.zh,
+  ].filter(Boolean).length;
+  return (photo ? 100 : 0) + details;
+}
+
 function FeaturedBusinessCard({
   card,
   locale,
   trustLevel,
+  photoUrl,
+  icon,
 }: {
   card: FeaturedShowcaseCard;
   locale: Locale;
   // From the listing itself; undefined when the card has no live listing.
   trustLevel?: ListingTrustLevel;
+  photoUrl?: string;
+  icon: BusinessCategory['icon'];
 }) {
   const href = card.href ?? `/business/${card.slug}`;
   const showVerified = trustLevel === 'owner_verified';
+  const lines = [copy(locale, card.line1En, card.line1Zh), copy(locale, card.line2En, card.line2Zh)].filter(Boolean);
 
   return (
     <Link
       href={withLocale(locale, href)}
-      className="homepage-card group flex h-full flex-col overflow-hidden rounded-[18px] border border-[#e7d8ca] bg-[#fffdfa] shadow-[0_20px_44px_-40px_rgba(80,54,29,0.5)]"
+      className="homepage-card group flex h-full items-start gap-3 rounded-[18px] border border-[#e7d8ca] bg-[#fffdfa] p-3.5 shadow-[0_20px_44px_-40px_rgba(80,54,29,0.5)]"
     >
-      <div className="relative h-[112px] overflow-hidden bg-[#efe3d4] sm:h-[118px]">
-        {card.imageUrl ? (
+      {photoUrl ? (
+        <span className="relative h-16 w-16 shrink-0 overflow-hidden rounded-[14px] bg-[#efe3d4]">
           <img
-            src={card.imageUrl}
+            src={photoUrl}
             alt={copy(locale, card.nameEn, card.nameZh)}
-            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+            className="h-full w-full object-cover"
             loading="lazy"
             decoding="async"
             referrerPolicy="no-referrer"
           />
-        ) : (
-          <div
-            aria-hidden="true"
-            className="flex h-full w-full items-center justify-center bg-[linear-gradient(135deg,#efe3d4,#f8efe2)] text-3xl font-semibold text-[#9a826f]"
-          >
-            {card.nameEn.trim().charAt(0).toUpperCase()}
-          </div>
-        )}
-        {isIllustrationImageUrl(card.imageUrl) ? <IllustrationLabel locale={locale} position="bottom-right" /> : null}
-        {showVerified ? (
-          <div
-            title={t(listingTrustExplanation('owner_verified'), locale)}
-            className="absolute left-3 top-3 rounded-full bg-[#5f8640] px-2.5 py-1 text-[10px] font-semibold text-white shadow-sm"
-          >
-            {t(listingTrustLabel('owner_verified'), locale)}
-          </div>
-        ) : card.badge ? (
-          <div className="absolute left-3 top-3 rounded-full bg-white/90 px-2.5 py-1 text-[10px] font-semibold text-[#5d4a3f] shadow-sm">
-            {card.badge}
+        </span>
+      ) : (
+        <span
+          aria-hidden="true"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#f2e6d9] text-brand-700"
+        >
+          <CategoryIcon icon={icon} className="h-5 w-5" />
+        </span>
+      )}
+
+      <div className="min-w-0 flex-1">
+        <p className="text-[13px] text-[#7b685c]">{copy(locale, card.categoryEn, card.categoryZh)}</p>
+        <h3 className="mt-0.5 text-[1.02rem] font-semibold leading-tight tracking-tight text-[#261b15] group-hover:text-brand-700">
+          {copy(locale, card.nameEn, card.nameZh)}
+        </h3>
+        {lines.length > 0 ? (
+          <div className="mt-1 text-[13px] leading-5 text-[#726055]">
+            {lines.map((line) => (
+              <p key={line}>{line}</p>
+            ))}
           </div>
         ) : null}
-      </div>
-
-      <div className="flex flex-1 flex-col gap-2 px-3.5 py-3">
-        <div>
-          <p className="text-[13px] text-[#7b685c]">{copy(locale, card.categoryEn, card.categoryZh)}</p>
-          <h3 className="mt-1 text-[1.05rem] font-semibold leading-tight tracking-tight text-[#261b15]">
-            {copy(locale, card.nameEn, card.nameZh)}
-          </h3>
-        </div>
-
-        <div className="mt-auto text-[13px] leading-5 text-[#726055]">
-          {copy(locale, card.line1En, card.line1Zh) ? <p>{copy(locale, card.line1En, card.line1Zh)}</p> : null}
-          {copy(locale, card.line2En, card.line2Zh) ? (
-            <p>{copy(locale, card.line2En, card.line2Zh)}</p>
-          ) : null}
-        </div>
+        {showVerified ? (
+          <span
+            title={t(listingTrustExplanation('owner_verified'), locale)}
+            className="mt-1.5 inline-flex rounded-full bg-[#5f8640] px-2.5 py-0.5 text-[10px] font-semibold text-white"
+          >
+            {t(listingTrustLabel('owner_verified'), locale)}
+          </span>
+        ) : card.badge ? (
+          <span className="mt-1.5 inline-flex rounded-full bg-[#f3e8dc] px-2.5 py-0.5 text-[10px] font-semibold text-[#5d4a3f]">
+            {card.badge}
+          </span>
+        ) : null}
       </div>
     </Link>
   );
@@ -441,6 +464,16 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
   // Tiles and chips link only categories with 3+ public listings (#562).
   const linkedCategories = new Set(linkableCategorySlugs(directoryListings));
   const iconBySlug = new Map(getBusinessCategories().map((category) => [category.slug, category.icon]));
+  // A card links to its listing, so a listing the directory does not show gets no card (#549).
+  // Cards with the listing's own photo and the most details come first (#603).
+  const featuredCards = home.featuredCards
+    .filter((card) => Boolean(card.href) || listingBySlug.has(card.slug))
+    .map((card, index) => {
+      const listing = listingBySlug.get(card.slug);
+      const photo = featuredCardPhoto(card, listing);
+      return { card, listing, photo, score: featuredCardScore(listing, photo), index };
+    })
+    .sort((a, b) => b.score - a.score || a.index - b.index);
   const popularCategories = popularSearchSlugs
     .map((slug) => categoryBySlug.get(slug))
     .filter((category): category is BusinessCategory => category !== undefined && linkedCategories.has(category.slug));
@@ -578,7 +611,16 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
                       {formatCompactCount(listedCount, locale)}
                     </p>
                     <p className="text-[13px] font-medium text-[#3a2b23]">{copy(locale, 'Listed businesses', '收錄商家')}</p>
-                    <p className="text-xs text-[#8b786c]">{copy(locale, 'Owners can claim free', '業主可免費認領')}</p>
+                    {/* Break only between words, never leaving 領 alone on a line (#603). */}
+                    <p className="text-xs text-[#8b786c] [word-break:keep-all] [overflow-wrap:anywhere]">
+                      {locale === 'zh' ? (
+                        <>
+                          業主可<wbr />免費<wbr />認領
+                        </>
+                      ) : (
+                        'Owners can claim free'
+                      )}
+                    </p>
                   </div>
                 </div>
 
@@ -586,7 +628,15 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
                   <BilingualSupportIcon className="mt-1 h-14 w-14 flex-shrink-0" />
                   <div>
                     <p className="text-[13px] font-semibold text-[#3a2b23]">{copy(locale, 'English + Chinese', '中英雙語')}</p>
-                    <p className="text-[13px] text-[#6f5c50]">{copy(locale, 'Switch languages on any page', '每頁都能切換中英文')}</p>
+                    <p className="text-[13px] text-[#6f5c50] [word-break:keep-all] [overflow-wrap:anywhere]">
+                      {locale === 'zh' ? (
+                        <>
+                          每頁<wbr />都能<wbr />切換<wbr />中英文
+                        </>
+                      ) : (
+                        'Switch languages on any page'
+                      )}
+                    </p>
                   </div>
                 </div>
 
@@ -649,19 +699,17 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
                 subtitle={oppositeCopy(locale, 'Featured Businesses', '精選商家')}
               />
 
-              <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                {/* A card links to its listing, so a listing the directory does not show gets no card (#549). */}
-                {home.featuredCards.filter((card) => Boolean(card.href) || listingBySlug.has(card.slug)).map((card) => {
-                  const listing = listingBySlug.get(card.slug);
-                  return (
-                    <FeaturedBusinessCard
-                      key={card.slug}
-                      card={card}
-                      locale={locale}
-                      trustLevel={listing ? getListingTrustLevel(listing) : undefined}
-                    />
-                  );
-                })}
+              <div className="mt-5 grid gap-3 sm:grid-cols-2">
+                {featuredCards.map(({ card, listing, photo }) => (
+                  <FeaturedBusinessCard
+                    key={card.slug}
+                    card={card}
+                    locale={locale}
+                    trustLevel={listing ? getListingTrustLevel(listing) : undefined}
+                    photoUrl={photo}
+                    icon={(listing && iconBySlug.get(listing.categorySlug)) ?? 'briefcase'}
+                  />
+                ))}
               </div>
             </div>
 
@@ -780,7 +828,10 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
               <div className="absolute inset-y-0 left-0 w-[78%] rounded-r-[999px] bg-[#fbf7f1] sm:w-[76%] xl:w-[74%]" />
 
               <div className="relative max-w-[18rem]">
-                <h2 className="max-w-[10ch] text-[2.35rem] leading-[0.95] font-black tracking-tight text-[#2c2019] [font-family:var(--font-display)]">
+                {/* The 10ch limit wraps the English title evenly but split 亞利 / 桑那 in Chinese (#603). */}
+                <h2
+                  className={`${locale === 'zh' ? '' : 'max-w-[10ch] '}text-[2.35rem] leading-[0.95] font-black tracking-tight text-[#2c2019] [font-family:var(--font-display)]`}
+                >
                   {copy(locale, home.newcomerTitle.en, home.newcomerTitle.zh)}
                 </h2>
                 <p className="mt-2 text-[1.1rem] font-semibold text-[#8d5737]">
