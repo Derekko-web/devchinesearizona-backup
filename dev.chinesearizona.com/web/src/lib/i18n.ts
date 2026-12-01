@@ -410,11 +410,29 @@ export function descriptiveImageAlt(
   return `${subject} ${t(suffixes[kind], locale)}`;
 }
 
+// Dates and times on the site are Arizona's. Without a time zone the server
+// (on UTC) printed a 6 PM event as 1 AM the next day (issue #610). Arizona
+// keeps UTC-7 all year.
+export const SITE_TIME_ZONE = 'America/Phoenix';
+
+// A calendar date with no time ("2026-11-27"), or a source's date stored as
+// midnight UTC ("2019-01-22T00:00:00Z" in the imported WordPress articles,
+// "2018-08-20T00:00:00+00:00" in the Atlas Obscura places), means that day
+// wherever the reader is. Printing it in Arizona time would show the day
+// before, so it is printed as stored. Real timestamps (events, guides, radar,
+// Discover articles) print the Arizona day.
+const CALENDAR_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}(T00:00(:00(\.0+)?)?(Z|[+-]00:?00))?$/;
+
+export function isCalendarDate(date: string): boolean {
+  return CALENDAR_DATE_PATTERN.test(date.trim());
+}
+
 export function formatDate(date: string, locale: Locale): string {
   const formatter = new Intl.DateTimeFormat(locale === 'zh' ? 'zh-Hant' : 'en-US', {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
+    timeZone: isCalendarDate(date) ? 'UTC' : SITE_TIME_ZONE,
   });
 
   return formatter.format(new Date(date));
@@ -427,6 +445,7 @@ export function formatDateTime(date: string, locale: Locale): string {
     year: 'numeric',
     hour: 'numeric',
     minute: '2-digit',
+    timeZone: SITE_TIME_ZONE,
   });
 
   return formatter.format(new Date(date));

@@ -13,6 +13,32 @@ import {
 import { resolveSiteProfileFromHost, siteProfiles } from '@/lib/site-config';
 import { createModerationReport } from '@/lib/runtime-store';
 
+// The site has no community posts (#610), so moderation is tested on a
+// test-only post.
+vi.mock('@/data/platform-data', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/data/platform-data')>();
+  return {
+    ...actual,
+    communityPosts: [
+      {
+        slug: 'test-classified',
+        type: 'classified' as const,
+        title: { en: 'Test classified', zh: '測試分類廣告' },
+        excerpt: { en: 'Test only.', zh: '僅供測試。' },
+        body: [{ en: 'Test only.', zh: '僅供測試。' }],
+        authorSlug: 'test-author',
+        city: 'Tempe',
+        createdAt: '2026-04-10T16:30:00.000Z',
+        updatedAt: '2026-04-10T16:30:00.000Z',
+        reportCount: 0,
+        autoHidden: false,
+        trustLevel: 'trusted' as const,
+        tags: [],
+      },
+    ],
+  };
+});
+
 const originalConvexUrl = process.env.NEXT_PUBLIC_CONVEX_URL;
 
 afterEach(() => {
@@ -128,14 +154,15 @@ describe('indexing signals', () => {
   });
 
   it('keeps noindex community posts out of the sitemap', async () => {
-    createModerationReport('used-minivan-east-valley', 'spam');
+    const before = (await buildSitemap()).map((entry) => entry.url);
+    expect(before).toContain('https://chinesearizona.com/community/classifieds/test-classified');
+
+    createModerationReport('test-classified', 'spam');
 
     const entries = await buildSitemap();
     const urls = entries.map((entry) => entry.url);
 
-    expect(urls).not.toContain(
-      'https://chinesearizona.com/community/classifieds/used-minivan-east-valley'
-    );
+    expect(urls).not.toContain('https://chinesearizona.com/community/classifieds/test-classified');
   });
 
   it('marks mission control routes as noindex', async () => {
