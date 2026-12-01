@@ -69,6 +69,22 @@ export function BusinessCard({
   const directionsHref = getBusinessDirectionsUrl(business, stateLabel);
   const menuHref = getBusinessMenuUrl(business);
   const websiteHref = business.website && business.website !== menuHref ? business.website : undefined;
+  const badges = {
+    mostPopular: isMostPopularDirectoryBusiness(business),
+    // English alone is not a language worth a badge (#594).
+    bilingual: hasChineseSpokenLanguage(listingLanguagesToShow(business.languages)),
+    sponsored: business.sponsored,
+    // Only the owner-verified badge: "Listed from public sources" sits on almost
+    // every card, so it says nothing there; the listing page keeps that note.
+    trustLevel: getListingTrustLevel(business) === 'owner_verified' ? ('owner_verified' as const) : undefined,
+    status: business.status,
+  };
+  const hasBadges =
+    badges.mostPopular ||
+    badges.bilingual ||
+    badges.sponsored ||
+    Boolean(badges.trustLevel) ||
+    Boolean(badges.status && badges.status !== 'live');
   const actionClassName =
     'relative z-10 inline-flex items-center gap-1.5 rounded-[12px] border border-[#dfd0c0] bg-white px-3 py-1.5 text-sm font-semibold text-[#5f4c40] transition-colors hover:border-brand-200 hover:text-brand-700';
 
@@ -116,15 +132,16 @@ export function BusinessCard({
         </div>
       </div>
 
-      <TrustBadges
-        locale={locale}
-        mostPopular={isMostPopularDirectoryBusiness(business)}
-        // English alone is not a language worth a badge (#594).
-        bilingual={hasChineseSpokenLanguage(listingLanguagesToShow(business.languages))}
-        sponsored={business.sponsored}
-        trustLevel={getListingTrustLevel(business)}
-        status={business.status}
-      />
+      {hasBadges ? (
+        <TrustBadges
+          locale={locale}
+          mostPopular={badges.mostPopular}
+          bilingual={badges.bilingual}
+          sponsored={badges.sponsored}
+          trustLevel={badges.trustLevel}
+          status={badges.status}
+        />
+      ) : null}
 
       {description ? <p className="line-clamp-1 text-sm leading-6 text-[#625044]">{description}</p> : null}
 

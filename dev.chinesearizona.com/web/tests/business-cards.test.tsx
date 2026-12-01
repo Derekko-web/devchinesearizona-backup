@@ -99,6 +99,24 @@ describe('business cards (#603)', () => {
     expect(html).not.toContain('11:00 - 21:00');
   });
 
+  it('drops the "Listed from public sources" badge but keeps the owner-verified one', async () => {
+    const imported = await card(listing());
+    expect(imported).not.toContain('Listed from public sources');
+    expect(await card(listing(), 'zh')).not.toContain('資料來自公開來源');
+
+    const claimed = await card(listing({ ownerProfileSlug: 'grace-lin' }), 'zh');
+    expect(claimed).toContain('認證商家');
+  });
+
+  it('leaves out the badge row when a card has no badge', async () => {
+    const plain = await card(listing({ languages: ['English'] }));
+    // Only the actions row is left; no empty badge row adds a gap.
+    expect(plain.match(/class="flex flex-wrap gap-2"/g)).toHaveLength(1);
+    expect(await card(listing({ languages: ['English'], sponsored: true }))).toMatch(
+      /(class="flex flex-wrap gap-2"[\s\S]*){2}/
+    );
+  });
+
   it('keeps the Sponsored label on paid cards', async () => {
     expect(await card(listing({ sponsored: true }))).toContain('Sponsored');
     expect(await card(listing({ sponsored: true }), 'zh')).toContain('贊助');

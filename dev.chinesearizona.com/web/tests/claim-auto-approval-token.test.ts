@@ -1,6 +1,32 @@
 import type { User } from '@supabase/supabase-js';
 import { NextRequest } from 'next/server';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { requireApiUser } from '@/lib/api-auth';
+import { decideClaimAutoApproval } from '@/lib/claim-auto-approval';
+
+// The mocks are fixed for the whole file and only the fake behind them changes
+// per test. (Swapping modules per test with vi.doMock raced under load: one
+// test in about 50 saw the real, unconfigured Supabase module and got a 503.)
+const supabaseFake = vi.hoisted(() => ({
+  getUser: undefined as unknown as (accessToken: string) => Promise<unknown>,
+  refreshSession: undefined as unknown as () => Promise<unknown>,
+  db: undefined as unknown,
+}));
+
+vi.mock('@/lib/supabase', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/supabase')>()),
+  isSupabaseConfigured: () => true,
+  getSupabaseClient: () => ({
+    auth: {
+      getUser: (accessToken: string) => supabaseFake.getUser(accessToken),
+      refreshSession: () => supabaseFake.refreshSession(),
+    },
+  }),
+  getSupabaseServiceClient: () => supabaseFake.db,
+}));
+vi.mock('@/lib/profile-auth', () => ({ ensureProfileForAuthUser: vi.fn(async () => ({ id: 'p-1', role: 'member' })) }));
+vi.mock('@/lib/directory-moderation', () => ({ approveBusinessClaim: vi.fn(), recordClaimReviewNote: vi.fn() }));
 
 // The sign-in method for instant claim approval (#537) is read only from the
 // access token Supabase validated for the user, never from a token re-read
@@ -52,19 +78,9 @@ function fakeSupabase(valid: Set<string>, refreshTo?: string) {
 }
 
 async function setup(fake: ReturnType<typeof fakeSupabase>) {
-  vi.resetModules();
-  vi.doMock('@/lib/supabase', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('@/lib/supabase')>()),
-    isSupabaseConfigured: () => true,
-    getSupabaseClient: () => ({ auth: { getUser: fake.getUser, refreshSession: fake.refreshSession } }),
-    getSupabaseServiceClient: () => fake.db,
-  }));
-  vi.doMock('@/lib/profile-auth', () => ({ ensureProfileForAuthUser: vi.fn().mockResolvedValue({ id: 'p-1', role: 'member' }) }));
-  vi.doMock('@/lib/directory-moderation', () => ({ approveBusinessClaim: vi.fn(), recordClaimReviewNote: vi.fn() }));
-  const [{ requireApiUser }, { decideClaimAutoApproval }] = await Promise.all([
-    import('@/lib/api-auth'),
-    import('@/lib/claim-auto-approval'),
-  ]);
+  supabaseFake.getUser = fake.getUser;
+  supabaseFake.refreshSession = fake.refreshSession;
+  supabaseFake.db = fake.db;
 
   return async (headers: Record<string, string>) => {
     const request = new NextRequest('http://127.0.0.1:3001/api/business-claims', { method: 'POST', headers });
@@ -83,12 +99,6 @@ async function setup(fake: ReturnType<typeof fakeSupabase>) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-});
-
-afterEach(() => {
-  vi.doUnmock('@/lib/supabase');
-  vi.doUnmock('@/lib/profile-auth');
-  vi.doUnmock('@/lib/directory-moderation');
 });
 
 describe('instant approval reads the sign-in method only from the validated token', () => {
