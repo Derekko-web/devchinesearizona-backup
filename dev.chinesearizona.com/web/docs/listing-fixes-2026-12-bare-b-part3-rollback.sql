@@ -1,0 +1,10 @@
+-- Rollback for listing-fixes-2026-12-bare-b-part3.sql (issue #605). Writes back production values read on 2026-12-01.
+
+begin;
+
+update public.businesses set short_description_en = 'Everyday local service listing inside Mekong Plaza in Mesa.', short_description_zh_tw = NULL, description_en = 'Phoenix Int''l Travel & Tours is listed within Mekong Plaza in Mesa. This profile was generated from plaza directory sources and map-based verification, so direct business contact details may still be incomplete.', description_zh_tw = NULL, last_updated = now() where slug = 'phoenix-int-l-travel-and-tours-mesa';
+update public.businesses set short_description_en = 'Finance and practical listing inside Mekong Plaza in Mesa.', short_description_zh_tw = NULL, description_en = 'Wong Insurance Agency is listed within Mekong Plaza in Mesa. This profile was generated from plaza directory sources and map-based verification, so direct business contact details may still be incomplete.', description_zh_tw = NULL, last_updated = now() where slug = 'wong-insurance-agency-mesa';
+update public.businesses set short_description_en = 'Finance and practical listing inside Mekong Plaza in Mesa.', short_description_zh_tw = NULL, description_en = 'Fu Jing Funding LLC is listed within Mekong Plaza in Mesa. This profile was generated from plaza directory sources and map-based verification, so direct business contact details may still be incomplete.', description_zh_tw = NULL, last_updated = now() where slug = 'fu-jing-funding-llc-mesa';
+update public.businesses set name_zh_tw = NULL, short_description_en = 'Shopping and retail listing inside Mekong Plaza in Mesa.', short_description_zh_tw = NULL, description_en = 'MINISO is listed within Mekong Plaza in Mesa. This profile was generated from plaza directory sources and map-based verification, so direct business contact details may still be incomplete.', description_zh_tw = NULL, search_aliases = array['MINISO','Mekong Plaza','Mesa','shopping','business','66 S Dobson Rd, Mesa, AZ 85202','plaza']::text[], last_updated = now() where slug = 'miniso-mesa';
+
+commit;
