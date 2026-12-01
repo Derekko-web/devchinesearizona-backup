@@ -1,278 +1,178 @@
-import { Clock3, DollarSign, ExternalLink, Mail, MapPin, Navigation, Phone } from 'lucide-react';
-import Link from 'next/link';
+import { ExternalLink, Navigation, Phone } from 'lucide-react';
 
-import { BusinessImage } from '@/components/BusinessImage';
+import { CategoryIcon } from '@/components/CategoryIcon';
 import { TrustBadges } from '@/components/TrustBadges';
 import { TrackedLink } from '@/components/TrackedLink';
-import {
-  getBusinessDirectionsUrl,
-  getBusinessHoursPreview,
-  getBusinessMenuUrl,
-  getBusinessServiceHighlights,
-} from '@/lib/business-display';
+import { getBusinessDirectionsUrl, getBusinessMenuUrl } from '@/lib/business-display';
 import { getBusinessCategories } from '@/lib/content';
 import { getDirectoryAiReplacementCardObjectPosition, isIllustrationImageUrl } from '@/lib/directory-ai-replacements';
 import { isMostPopularDirectoryBusiness } from '@/lib/directory-highlights';
-import { descriptiveImageAlt, formatDate, t } from '@/lib/i18n';
-import { getListingTrustLevel, hasChineseSpokenLanguage } from '@/lib/listing-trust';
+import { descriptiveImageAlt, t } from '@/lib/i18n';
+import { getListingTrustLevel, hasChineseSpokenLanguage, listingLanguagesToShow } from '@/lib/listing-trust';
+import { getLocalizedCityName } from '@/lib/metro-categories';
 import { phoneHref } from '@/lib/phone';
 import { withLocale } from '@/lib/routing';
+import { defaultSiteProfile } from '@/lib/site-config';
 import type { Business, BusinessCategory, Locale } from '@/lib/types';
 
 type BusinessCardProps = {
   business: Business;
   locale: Locale;
   category?: BusinessCategory;
+  // The business's own photo, when the caller resolved one. An AI illustration
+  // or a stock picture is never shown on a business card (#603).
   imageUrlOverride?: string | null;
-  // Business pages show no AI illustration in place of a photo (#473).
-  hideIllustration?: boolean;
   imageAltOverride?: string;
   enableSponsoredClickTracking?: boolean;
   localizedShortDescription?: string;
+  // City name in this locale (錢德勒 on Chinese pages); defaults to the Arizona names.
+  cityLabel?: string;
+  stateLabel?: string;
+  // Kept for existing callers; the compact card shows the city, not the
+  // address or service highlights, and never shows an illustration.
+  hideIllustration?: boolean;
   localizedLocationLabel?: string;
   localizedServiceHighlights?: string[];
-  stateLabel?: string;
 };
 
+// One compact card for every list of businesses (#603): the directory, category
+// pages and "other choices" on a listing page. The business's own photo shows
+// as a small square; without one, a category icon sits beside the name instead
+// of a tall picture block. The whole card opens the listing.
 export function BusinessCard({
   business,
   locale,
   category: providedCategory,
   imageUrlOverride,
-  hideIllustration = false,
   imageAltOverride,
   enableSponsoredClickTracking = false,
   localizedShortDescription,
-  localizedLocationLabel,
-  localizedServiceHighlights,
+  cityLabel,
   stateLabel = 'Arizona',
 }: BusinessCardProps) {
   const category = providedCategory ?? getBusinessCategories().find((item) => item.slug === business.categorySlug);
   const detailHref = withLocale(locale, `/business/${business.slug}`);
-  const claimHref = withLocale(
-    locale,
-    `/add-business?businessSlug=${encodeURIComponent(business.slug)}&businessName=${encodeURIComponent(business.name.en)}`
-  );
-  const reportHref = `${detailHref}#report-issue`;
-  const locationLabel =
-    localizedLocationLabel ?? business.address ?? business.serviceAreaText ?? `${business.city}, AZ`;
-  const websiteLabel = business.website?.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+  const name = t(business.name, locale);
+  // On Chinese pages the Chinese name leads and the English name follows, and
+  // the other way round on English pages; one line when both are the same.
+  const otherName = (locale === 'zh' ? business.name.en : business.name.zh)?.trim();
+  const showOtherName = Boolean(otherName) && otherName !== name.trim();
+  const candidatePhoto = imageUrlOverride === undefined ? business.heroImage : imageUrlOverride;
+  const photo = candidatePhoto && !isIllustrationImageUrl(candidatePhoto) ? candidatePhoto : undefined;
+  const photoObjectPosition = getDirectoryAiReplacementCardObjectPosition(business.slug);
+  const description = (localizedShortDescription ?? t(business.shortDescription, locale)).trim();
+  const categoryName = category ? t(category.name, locale) : undefined;
+  const placeLine = [categoryName, cityLabel ?? getLocalizedCityName(business.city, defaultSiteProfile, locale)]
+    .filter(Boolean)
+    .join(' · ');
   const phoneLink = phoneHref(business.phone);
-  const emailHref = business.email ? `mailto:${business.email}` : undefined;
   const directionsHref = getBusinessDirectionsUrl(business, stateLabel);
   const menuHref = getBusinessMenuUrl(business);
   const websiteHref = business.website && business.website !== menuHref ? business.website : undefined;
-  const serviceHighlights = localizedServiceHighlights ?? getBusinessServiceHighlights(business, locale);
-  const hoursPreview = getBusinessHoursPreview(business.hours, locale);
-  const isMostPopular = isMostPopularDirectoryBusiness(business);
-  const hasQuickDetails =
-    Boolean(business.priceRange) || hoursPreview.items.length > 0 || serviceHighlights.length > 0;
-  const cardImageObjectPosition = getDirectoryAiReplacementCardObjectPosition(business.slug);
-  const cardImageUrl = imageUrlOverride ?? business.heroImage;
+  const badges = {
+    mostPopular: isMostPopularDirectoryBusiness(business),
+    // English alone is not a language worth a badge (#594).
+    bilingual: hasChineseSpokenLanguage(listingLanguagesToShow(business.languages)),
+    sponsored: business.sponsored,
+    // Only the owner-verified badge: "Listed from public sources" sits on almost
+    // every card, so it says nothing there; the listing page keeps that note.
+    trustLevel: getListingTrustLevel(business) === 'owner_verified' ? ('owner_verified' as const) : undefined,
+    status: business.status,
+  };
+  const hasBadges =
+    badges.mostPopular ||
+    badges.bilingual ||
+    badges.sponsored ||
+    Boolean(badges.trustLevel) ||
+    Boolean(badges.status && badges.status !== 'live');
+  const actionClassName =
+    'relative z-10 inline-flex items-center gap-1.5 rounded-[12px] border border-[#dfd0c0] bg-white px-3 py-1.5 text-sm font-semibold text-[#5f4c40] transition-colors hover:border-brand-200 hover:text-brand-700';
 
   return (
-    <article className="homepage-card group grid overflow-hidden rounded-[22px] border border-[#e3d3c2] bg-[#fffdfa] shadow-[0_24px_58px_-48px_rgba(74,49,27,0.54)] sm:grid-cols-[190px_minmax(0,1fr)]">
-      <div className="relative min-h-[190px] w-full overflow-hidden bg-[#eadccb] sm:h-full">
-        <BusinessImage
-          imageUrl={hideIllustration && isIllustrationImageUrl(cardImageUrl) ? undefined : cardImageUrl}
-          label={imageAltOverride ?? descriptiveImageAlt(t(business.name, locale), 'business', locale)}
-          locale={locale}
-          category={category}
-          sizes="(max-width: 640px) 100vw, 176px"
-          className="object-cover transition-transform duration-500 group-hover:scale-105"
-          style={cardImageObjectPosition ? { objectPosition: cardImageObjectPosition } : undefined}
-        />
-      </div>
-
-      <div className="flex min-w-0 flex-1 flex-col justify-between gap-4 px-4 py-4 sm:px-5">
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="space-y-1">
-              {category ? (
-                <span className="inline-flex rounded-[10px] bg-[#f2e6d9] px-2.5 py-1 text-xs font-semibold text-[#6e5748]">
-                  {t(category.name, locale)}
-                </span>
-              ) : null}
-              <h3 className="text-xl font-semibold tracking-tight text-[#261b15]">
-                <TrackedLink
-                  href={detailHref}
-                  eventType="directory_click"
-                  entitySlug={business.slug}
-                  className="transition-colors hover:text-brand-600"
-                  data-directory-ad-click={enableSponsoredClickTracking ? 'true' : undefined}
-                >
-                  {t(business.name, locale)}
-                </TrackedLink>
-              </h3>
-            </div>
-
-            <TrustBadges
-              locale={locale}
-              mostPopular={isMostPopular}
-              bilingual={hasChineseSpokenLanguage(business.languages)}
-              sponsored={business.sponsored}
-              trustLevel={getListingTrustLevel(business)}
-              status={business.status}
+    <article className="group relative flex flex-col gap-3 rounded-[18px] border border-[#e3d3c2] bg-[#fffdfa] p-4 shadow-[0_20px_48px_-44px_rgba(74,49,27,0.54)] transition-colors hover:border-brand-200">
+      <div className="flex items-start gap-3">
+        {photo ? (
+          <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-[14px] bg-[#eadccb] sm:h-20 sm:w-20">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={photo}
+              alt={imageAltOverride ?? descriptiveImageAlt(name, 'business', locale)}
+              loading="lazy"
+              decoding="async"
+              referrerPolicy="no-referrer"
+              className="h-full w-full object-cover"
+              style={photoObjectPosition ? { objectPosition: photoObjectPosition } : undefined}
             />
           </div>
+        ) : (
+          <span
+            aria-hidden="true"
+            data-testid="business-card-icon"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#f2e6d9] text-brand-700"
+          >
+            <CategoryIcon icon={category?.icon ?? 'briefcase'} className="h-5 w-5" />
+          </span>
+        )}
 
-          <p className="text-sm leading-6 text-[#625044]">
-            {localizedShortDescription ?? t(business.shortDescription, locale)}
-          </p>
-
-          <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm text-[#776357]">
-            <div className="flex items-center gap-1.5">
-              <MapPin className="h-4 w-4 text-brand-600" />
-              <span>{locationLabel}</span>
-            </div>
-            {business.phone ? (
-              <div className="flex items-center gap-1.5">
-                <Phone className="h-4 w-4 text-[#9a8575]" />
-                {phoneLink ? (
-                  <a href={phoneLink} className="hover:text-brand-600">
-                    {business.phone}
-                  </a>
-                ) : (
-                  <span>{business.phone}</span>
-                )}
-              </div>
-            ) : business.website ? (
-              <div className="flex items-center gap-1.5">
-                <ExternalLink className="h-4 w-4 text-[#9a8575]" />
-                <span>{websiteLabel}</span>
-              </div>
-            ) : business.email ? (
-              <div className="flex items-center gap-1.5">
-                <Mail className="h-4 w-4 text-[#9a8575]" />
-                {emailHref ? (
-                  <a href={emailHref} className="hover:text-brand-600">
-                    {business.email}
-                  </a>
-                ) : (
-                  <span>{business.email}</span>
-                )}
-              </div>
-            ) : null}
-          </div>
-
-          {hasQuickDetails ? (
-            <div className="space-y-3 border-y border-[#eadbcc] bg-[#fbf4ec] px-3 py-3">
-              <div className="flex flex-wrap gap-2">
-                {business.priceRange ? (
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#e1d0bd] bg-white px-3 py-1 text-xs font-medium text-[#604d40]">
-                    <DollarSign className="h-3.5 w-3.5 text-[#5f8640]" />
-                    {business.priceRange}
-                  </span>
-                ) : null}
-                {hoursPreview.items.map((item) => (
-                  <span
-                    key={item}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-[#e1d0bd] bg-white px-3 py-1 text-xs font-medium text-[#604d40]"
-                  >
-                    <Clock3 className="h-3.5 w-3.5 text-[#8b7768]" />
-                    {item}
-                  </span>
-                ))}
-                {hoursPreview.remainingCount > 0 ? (
-                  <span className="inline-flex rounded-full border border-[#e1d0bd] bg-white px-3 py-1 text-xs font-medium text-[#806a5b]">
-                    {locale === 'zh'
-                      ? `還有 ${hoursPreview.remainingCount} 段時段`
-                      : `+${hoursPreview.remainingCount} more`}
-                  </span>
-                ) : null}
-              </div>
-
-              {serviceHighlights.length > 0 ? (
-                <div className="flex flex-wrap gap-2">
-                  {serviceHighlights.map((highlight) => (
-                    <span
-                      key={highlight}
-                      className="inline-flex rounded-full bg-[#fff2e5] px-3 py-1 text-xs font-medium text-brand-700"
-                    >
-                      {highlight}
-                    </span>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-
-          {menuHref || websiteHref || directionsHref || emailHref ? (
-            <div className="flex flex-wrap gap-2">
-              {menuHref ? (
-                <a
-                  href={menuHref}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 rounded-[12px] border border-brand-200 bg-brand-50 px-3 py-1.5 text-sm font-semibold text-brand-700 transition-colors hover:bg-brand-100"
-                >
-                  <ExternalLink className="h-3.5 w-3.5" />
-                  {locale === 'zh' ? '菜單' : 'Menu'}
-                </a>
-              ) : null}
-              {websiteHref ? (
-                <a
-                  href={websiteHref}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 rounded-[12px] border border-[#dfd0c0] bg-white px-3 py-1.5 text-sm font-semibold text-[#5f4c40] transition-colors hover:border-brand-200 hover:text-brand-700"
-                >
-                  <ExternalLink className="h-3.5 w-3.5" />
-                  {locale === 'zh' ? '網站' : 'Website'}
-                </a>
-              ) : null}
-              {directionsHref ? (
-                <a
-                  href={directionsHref}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 rounded-[12px] border border-[#dfd0c0] bg-white px-3 py-1.5 text-sm font-semibold text-[#5f4c40] transition-colors hover:border-brand-200 hover:text-brand-700"
-                >
-                  <Navigation className="h-3.5 w-3.5" />
-                  {locale === 'zh' ? '路線' : 'Directions'}
-                </a>
-              ) : null}
-              {emailHref ? (
-                <a
-                  href={emailHref}
-                  className="inline-flex items-center gap-1.5 rounded-[12px] border border-[#dfd0c0] bg-white px-3 py-1.5 text-sm font-semibold text-[#5f4c40] transition-colors hover:border-brand-200 hover:text-brand-700"
-                >
-                  <Mail className="h-3.5 w-3.5" />
-                  {locale === 'zh' ? '電子郵件' : 'Email'}
-                </a>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#eadbcc] pt-3 text-xs text-[#806a5b]">
-          <div className="space-y-1">
-            <span className="block">
-              {locale === 'zh' ? '最近更新' : 'Last updated'}: {formatDate(business.lastUpdated, locale)}
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            {business.verificationState === 'unverified' ? (
-              <Link href={claimHref} className="text-sm font-semibold text-brand-600 hover:text-brand-700">
-                {locale === 'zh' ? '認領這筆商家' : 'Claim this listing'}
-              </Link>
-            ) : null}
-            <Link href={reportHref} className="text-sm font-semibold text-[#6f5a4b] hover:text-[#30231c]">
-              {locale === 'zh' ? '回報問題' : 'Report issue'}
-            </Link>
+        <div className="min-w-0 flex-1">
+          <h3 className="text-[1.05rem] font-semibold leading-snug tracking-tight text-[#261b15]">
             <TrackedLink
               href={detailHref}
               eventType="directory_click"
               entitySlug={business.slug}
-              className="text-sm font-semibold text-brand-600 hover:text-brand-700"
+              // The link covers the whole card; the action buttons sit above it.
+              className="after:absolute after:inset-0 after:rounded-[18px] after:content-[''] group-hover:text-brand-700 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-brand-300"
               data-directory-ad-click={enableSponsoredClickTracking ? 'true' : undefined}
             >
-              {locale === 'zh' ? '查看完整頁面' : 'View full profile'}
+              {name}
             </TrackedLink>
-          </div>
+          </h3>
+          {showOtherName ? <p className="truncate text-sm text-[#7b685c]">{otherName}</p> : null}
+          {placeLine ? <p className="mt-0.5 text-[13px] text-[#8a7566]">{placeLine}</p> : null}
         </div>
       </div>
+
+      {hasBadges ? (
+        <TrustBadges
+          locale={locale}
+          mostPopular={badges.mostPopular}
+          bilingual={badges.bilingual}
+          sponsored={badges.sponsored}
+          trustLevel={badges.trustLevel}
+          status={badges.status}
+        />
+      ) : null}
+
+      {description ? <p className="line-clamp-1 text-sm leading-6 text-[#625044]">{description}</p> : null}
+
+      {phoneLink || directionsHref || menuHref || websiteHref ? (
+        <div className="flex flex-wrap gap-2">
+          {phoneLink ? (
+            <a href={phoneLink} className={actionClassName}>
+              <Phone className="h-3.5 w-3.5" aria-hidden="true" />
+              {locale === 'zh' ? '致電' : 'Call'}
+            </a>
+          ) : null}
+          {directionsHref ? (
+            <a href={directionsHref} target="_blank" rel="noreferrer" className={actionClassName}>
+              <Navigation className="h-3.5 w-3.5" aria-hidden="true" />
+              {locale === 'zh' ? '路線' : 'Directions'}
+            </a>
+          ) : null}
+          {menuHref ? (
+            <a href={menuHref} target="_blank" rel="noreferrer" className={actionClassName}>
+              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+              {locale === 'zh' ? '菜單' : 'Menu'}
+            </a>
+          ) : null}
+          {websiteHref ? (
+            <a href={websiteHref} target="_blank" rel="noreferrer" className={actionClassName}>
+              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+              {locale === 'zh' ? '網站' : 'Website'}
+            </a>
+          ) : null}
+        </div>
+      ) : null}
     </article>
   );
 }

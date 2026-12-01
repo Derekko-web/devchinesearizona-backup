@@ -14,6 +14,7 @@ import {
 import Link from 'next/link';
 
 import { BusinessImage } from '@/components/BusinessImage';
+import { CategoryIcon } from '@/components/CategoryIcon';
 import { BusinessCard } from '@/components/BusinessCard';
 import { EmptyState } from '@/components/EmptyState';
 import { DashboardAccessNotice } from '@/components/auth/DashboardAccessNotice';
@@ -25,7 +26,8 @@ import {
   buildOwnerUpgradeTarget,
   type OwnerUpgradeTarget,
 } from '@/components/directory/OwnerNextSteps';
-import { getBusinessReviews } from '@/lib/content';
+import { getBusinessCategories, getBusinessReviews } from '@/lib/content';
+import { isIllustrationImageUrl } from '@/lib/directory-ai-replacements';
 import { isSupabaseServiceConfigured } from '@/lib/supabase';
 import { getDirectoryBusinesses } from '@/lib/directory';
 import { getBusinessLeadCounts, getRecentBusinessInquiries } from '@/lib/business-leads';
@@ -234,15 +236,22 @@ function ManagedBusinessWorkspaceRow({
       className="group overflow-hidden rounded-[1.2rem] border border-slate-200/80 bg-white/80 shadow-[0_18px_45px_rgba(74,49,27,0.055)] transition duration-300 open:bg-white open:shadow-[0_24px_60px_rgba(74,49,27,0.08)]">
       <summary className="grid cursor-pointer list-none gap-4 px-4 py-4 outline-none transition duration-300 hover:bg-[#fff8ef] focus-visible:ring-2 focus-visible:ring-brand-200 sm:grid-cols-[minmax(0,1.45fr)_0.65fr_0.65fr_0.65fr_auto] sm:items-center [&::-webkit-details-marker]:hidden">
         <div className="flex min-w-0 items-center gap-3">
-          <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-2xl bg-[#eadccb]">
-            <BusinessImage
-              imageUrl={business.heroImage}
-              label={descriptiveImageAlt(t(business.name, locale), 'business', locale)}
-              locale={locale}
-              sizes="56px"
-              className="object-cover"
-              showIllustrationLabel={false}
-            />
+          <div className="relative flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-[#eadccb] text-brand-700">
+            {/* The listing's own photo, or its category icon: never an AI illustration (#603). */}
+            {business.heroImage && !isIllustrationImageUrl(business.heroImage) ? (
+              <BusinessImage
+                imageUrl={business.heroImage}
+                label={descriptiveImageAlt(t(business.name, locale), 'business', locale)}
+                locale={locale}
+                sizes="56px"
+                className="object-cover"
+              />
+            ) : (
+              <CategoryIcon
+                icon={getBusinessCategories().find((item) => item.slug === business.categorySlug)?.icon ?? 'briefcase'}
+                className="h-6 w-6"
+              />
+            )}
           </div>
           <div className="min-w-0">
             <h3 className="truncate text-base font-semibold tracking-tight text-slate-950">
