@@ -65,6 +65,7 @@ import {
 import {
   getListingTrustLevel,
   hasChineseSpokenLanguage,
+  listingLanguagesToShow,
   listingTrustExplanation,
   listingTrustLabel,
 } from '@/lib/listing-trust';
@@ -259,7 +260,9 @@ export async function BusinessDetailPageView({
   const heroPhoto = realPhotos[0];
   const aboutImage = selectRealBusinessPhotos([...resolvedImages.gallery, resolvedImages.heroImage], 1)[0];
   const primaryActionLabel = locale === 'zh' ? '撥打電話' : 'Call';
-  const languageSummary = business.languages.length > 0 ? formatLanguageList(business.languages, locale) : undefined;
+  // No language line when English is all we recorded (#594).
+  const shownLanguages = listingLanguagesToShow(business.languages);
+  const languageSummary = shownLanguages.length > 0 ? formatLanguageList(shownLanguages, locale) : undefined;
   const popularityBadge = isMostPopularDirectoryBusiness(business);
   const menuOrWebsiteHref = menuHref ?? websiteHref;
   const leadsEnabled = businessLeadsEnabled(site);
