@@ -74,6 +74,18 @@ export function hasChineseSpokenLanguage(languages: readonly string[]): boolean 
   return languages.some((language) => chineseSpokenLanguages.has(language.trim().toLowerCase()));
 }
 
+// The languages a page may show for a listing (issue #594). Imports recorded
+// English for most listings by default, so English alone tells a reader
+// nothing, and on a Chinese guide "Language: English" reads as "nobody here
+// speaks Chinese", which we do not know. When English is the only recorded
+// language, show no language at all; any other set shows as stored.
+// Structured data does not use this: it keeps every spoken language on record.
+export function listingLanguagesToShow(languages: readonly string[]): string[] {
+  const recorded = languages.map((language) => language.trim()).filter(Boolean);
+
+  return recorded.every((language) => language.toLowerCase() === 'english') ? [] : recorded;
+}
+
 // The directory's language filter. Choosing "Chinese" means any Chinese spoken
 // language; a named dialect matches only that dialect.
 export function matchesLanguageFilter(languages: readonly string[], filter: string): boolean {
