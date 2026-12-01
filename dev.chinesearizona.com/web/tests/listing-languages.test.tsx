@@ -57,12 +57,12 @@ describe('listing page language line (#594)', () => {
 
     const en = renderToStaticMarkup(await BusinessDetailPageView({ locale: 'en', slug: ENGLISH_ONLY_SLUG }));
     expect(en).not.toMatch(/>English</);
-    expect(en).not.toContain('>Languages</p>');
+    expect(en).not.toContain('Languages: ');
     expect(en).not.toContain('Bilingual support');
 
     const zh = renderToStaticMarkup(await BusinessDetailPageView({ locale: 'zh', slug: ENGLISH_ONLY_SLUG }));
     expect(zh).not.toMatch(/>英文</);
-    expect(zh).not.toContain('>語言</p>');
+    expect(zh).not.toContain('語言：');
     expect(zh).not.toContain('雙語服務');
   });
 
@@ -78,13 +78,14 @@ describe('listing page language line (#594)', () => {
 
     const en = renderToStaticMarkup(await BusinessDetailPageView({ locale: 'en', slug: CHINESE_SLUG }));
     expect(en).toContain('Bilingual support');
-    expect(en).toContain('>Languages</p>');
+    // One short line since #598, instead of a box.
+    expect(en).toContain('Languages: ');
     expect(en).toContain('English · Mandarin · Taiwanese');
     expect(knowsLanguage(en)).toEqual(['English', 'Mandarin', 'Taiwanese']);
 
     const zh = renderToStaticMarkup(await BusinessDetailPageView({ locale: 'zh', slug: CHINESE_SLUG }));
     expect(zh).toContain('雙語服務');
-    expect(zh).toContain('>語言</p>');
+    expect(zh).toContain('語言：');
     expect(zh).toContain('英文 · 國語 · 台語');
   });
 });

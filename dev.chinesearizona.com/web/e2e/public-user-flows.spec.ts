@@ -105,6 +105,9 @@ test.describe('directory discovery', () => {
       'tel:+16022664463'
     );
     await expect(page.getByRole('heading', { level: 2, name: 'About China Chili' })).toBeVisible();
+    // The report form opens from one small row at the bottom (#598).
+    await expect(page.getByText('Log in to report an issue')).toBeHidden();
+    await page.getByText('Report a problem', { exact: true }).click();
     await expect(page.getByText('Log in to report an issue')).toBeVisible();
   });
 

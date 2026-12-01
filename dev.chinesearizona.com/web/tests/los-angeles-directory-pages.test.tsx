@@ -88,7 +88,7 @@ describe('Los Angeles directory pages', () => {
     expect(html).toContain('https://chineselosangeles.com/business/lunasia-dim-sum-house-alhambra');
     expect(html).toContain('"addressRegion":"CA"');
     expect(html).toContain('Alhambra, CA');
-    expect(html).toContain('ALHAMBRA, CA');
+    // The upper-case city badge sits on a real photo only (#598); this listing has none.
     expect(html).toContain('ChineseLosAngeles will check and update it');
     expect(html).toContain('Listed from public sources');
     expect(html).not.toContain('https://chinesearizona.com/business/lunasia-dim-sum-house-alhambra');

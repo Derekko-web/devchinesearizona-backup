@@ -123,7 +123,7 @@ describe('Austin directory pages', () => {
     expect(html).toContain('https://chineseaustin.com/business/house-of-three-gorges-austin');
     expect(html).toContain('"addressRegion":"TX"');
     expect(html).toContain('Austin, TX');
-    expect(html).toContain('AUSTIN, TX');
+    // The upper-case city badge sits on a real photo only (#598); this listing has none.
     expect(html).toContain('ChineseAustin will check and update it');
     expect(html).toContain('Listed from public sources');
     expect(html).not.toContain('https://chinesearizona.com/business/house-of-three-gorges-austin');

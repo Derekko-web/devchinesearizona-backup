@@ -1,10 +1,10 @@
 import {
-  Bookmark,
   Camera,
   CheckCircle2,
   ChevronRight,
   CircleDollarSign,
   Clock3,
+  Flag,
   Globe2,
   Mail,
   MapPin,
@@ -12,7 +12,6 @@ import {
   Navigation,
   Phone,
   Route,
-  Share2,
   ShieldCheck,
   Star,
   Store,
@@ -32,8 +31,8 @@ import {
   getBusinessServiceHighlights,
 } from '@/lib/business-display';
 import { resolveCitySiteBusinessImages } from '@/lib/city-site-business-images';
-import { getBusinessReviews, getProfileBySlug } from '@/lib/content';
 import { advertisePath } from '@/lib/advertise';
+import { getBusinessReviews, getProfileBySlug } from '@/lib/content';
 import {
   getDirectoryBusinesses,
   getDirectoryBusinessBySlug,
@@ -98,6 +97,17 @@ export function canClaimBusiness(
   }
 
   return site.key === defaultSiteProfile.key || business.verificationState === 'unverified';
+}
+
+// "phone number, hours and description" in the page's language.
+function joinDetails(items: string[], locale: Locale): string {
+  if (items.length <= 1) {
+    return items.join('');
+  }
+
+  const rest = items.slice(0, -1);
+  const last = items[items.length - 1];
+  return locale === 'zh' ? `${rest.join('、')}和${last}` : `${rest.join(', ')} and ${last}`;
 }
 
 export async function BusinessDetailPageView({
@@ -243,6 +253,21 @@ export async function BusinessDetailPageView({
   const contactWebsite = websiteHref ?? business.website;
   const contactWebsiteLabel = contactWebsite?.replace(/^https?:\/\//, '').replace(/\/$/, '');
   const hasContactDetails = Boolean((business.phone && phoneLink) || business.email || contactWebsite);
+  const descriptionText = hasGeneratedCopy ? '' : t(business.description, locale);
+  const hasDescription = descriptionText.trim().length > 0;
+  // A thin listing (no description, contact details or hours) leads with what
+  // we know: the address, map and directions (#598).
+  const leadWithLocation = !hasDescription && !hasContactDetails && business.hours.length === 0;
+  // Without a description, one short line names what is not in yet (#598).
+  const missingDetails = [
+    ...(business.phone ? [] : [locale === 'zh' ? '電話' : 'phone number']),
+    ...(business.hours.length > 0 ? [] : [locale === 'zh' ? '營業時間' : 'hours']),
+    locale === 'zh' ? '介紹' : 'description',
+  ];
+  const missingDetailsNote =
+    locale === 'zh'
+      ? `${joinDetails(missingDetails, locale)}尚未收錄。`
+      : `The ${joinDetails(missingDetails, locale)} ${missingDetails.length > 1 ? 'are' : 'is'} not in yet.`;
   const resolvedImages = resolveCitySiteBusinessImages(business, site, {
     category,
     locale,
@@ -258,7 +283,10 @@ export async function BusinessDetailPageView({
   );
   // Only real photos: no AI illustration stands in for the business (#473).
   const heroPhoto = realPhotos[0];
-  const aboutImage = selectRealBusinessPhotos([...resolvedImages.gallery, resolvedImages.heroImage], 1)[0];
+  // Not the hero photo a second time, and no gallery of only that photo (#598).
+  const aboutImageCandidate = selectRealBusinessPhotos([...resolvedImages.gallery, resolvedImages.heroImage], 1)[0];
+  const aboutImage = aboutImageCandidate !== heroPhoto ? aboutImageCandidate : undefined;
+  const showPhotoGallery = realPhotos.length > 1;
   const primaryActionLabel = locale === 'zh' ? '撥打電話' : 'Call';
   // No language line when English is all we recorded (#594).
   const shownLanguages = listingLanguagesToShow(business.languages);
@@ -268,6 +296,65 @@ export async function BusinessDetailPageView({
   const leadsEnabled = businessLeadsEnabled(site);
   const showInquiryForm = leadsEnabled && isInquiryCategory(business.categorySlug);
   const showClaimPrompt = canClaimBusiness(business, site);
+  const pageSections = [
+    { id: '#overview', en: 'Overview', zh: '概覽' },
+    ...(businessReviews.length > 0 ? [{ id: '#reviews', en: 'Reviews', zh: '評價' }] : []),
+    ...(showPhotoGallery ? [{ id: '#photos', en: 'Photos', zh: '照片' }] : []),
+  ];
+  const hasFacts =
+    !leadWithLocation || Boolean(firstHoursLabel) || speaksChinese || Boolean(languageSummary) || Boolean(business.priceRange);
+  const hasActionRow = !leadWithLocation || showInquiryForm;
+  // One claim link per page: in the "not in yet" line, or else in the bottom row (#598).
+  const renderClaimPrompt = () => (
+    <span data-testid="claim-listing-prompt">
+      {locale === 'zh' ? '這是你的商家嗎？' : 'Is this your business?'}{' '}
+      <Link
+        href={claimHref}
+        className="font-semibold text-[#bd2730] underline decoration-[#bd2730]/30 underline-offset-4 hover:text-[#8f1c22]"
+      >
+        {locale === 'zh' ? '免費認領此商家' : 'Claim this listing free'}
+      </Link>
+    </span>
+  );
+  const renderLocationCard = () => (
+    <section
+      data-testid="listing-location"
+      className="overflow-hidden rounded-lg border border-[#dfd4c8] bg-[#fbf7f0] shadow-[0_18px_45px_rgba(84,58,32,0.08)]"
+    >
+      <div className="relative h-48 overflow-hidden bg-[#e8efe5]">
+        <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(92,111,91,0.14)_1px,transparent_1px),linear-gradient(0deg,rgba(92,111,91,0.14)_1px,transparent_1px)] bg-[size:46px_46px]" />
+        <div className="absolute inset-x-0 top-1/2 h-5 -translate-y-1/2 bg-[#d9cdbb]/70" />
+        <div className="absolute left-1/2 top-0 h-full w-5 -translate-x-1/2 bg-[#d9cdbb]/70" />
+        <div className="absolute left-[52%] top-[38%] flex h-12 w-12 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-[#bd2730]/15">
+          <MapPin className="h-9 w-9 fill-[#bd2730] text-[#bd2730]" aria-hidden="true" />
+        </div>
+        <span className="absolute left-4 top-4 rounded-md bg-white/80 px-2.5 py-1 text-xs font-semibold text-[#5f554c]">
+          {business.city}
+        </span>
+      </div>
+      <div className="p-5">
+        <div className="flex items-start gap-3">
+          <MapPin className="mt-1 h-5 w-5 shrink-0 text-[#5f554c]" aria-hidden="true" />
+          <div>
+            <p className="font-semibold text-[#2c2722]">{addressLabel}</p>
+            <p className="text-sm text-[#766b61]">{business.region}</p>
+          </div>
+        </div>
+        {directionsHref ? (
+          <a
+            href={directionsHref}
+            target="_blank"
+            rel="noreferrer"
+            data-contact-action="directions"
+            className="mt-4 inline-flex h-10 w-full items-center justify-center gap-2 rounded-md border border-[#bd2730] bg-white text-sm font-semibold text-[#bd2730] transition hover:bg-[#bd2730] hover:text-white"
+          >
+            <Route className="h-4 w-4" aria-hidden="true" />
+            {locale === 'zh' ? '查看路線' : 'Directions'}
+          </a>
+        ) : null}
+      </div>
+    </section>
+  );
   // Call / Directions / Website: under the name on phones, in the action row on
   // desktop, so a phone visitor can call without scrolling (#555).
   const renderContactActions = () => (
@@ -343,7 +430,10 @@ export async function BusinessDetailPageView({
             <span className="text-[#2c2722]">{displayName}</span>
           </nav>
 
-          <div className="relative grid min-h-[25rem] overflow-hidden rounded-lg border border-[#dfd4c8] bg-[#fbf7f0] shadow-[0_24px_70px_rgba(85,58,28,0.12)] lg:grid-cols-[0.72fr_1.28fr]">
+          {/* The picture panel only holds a real photo; without one the card is text only (#598). */}
+          <div
+            className={`relative grid overflow-hidden rounded-lg border border-[#dfd4c8] bg-[#fbf7f0] shadow-[0_24px_70px_rgba(85,58,28,0.12)] ${heroPhoto ? 'min-h-[25rem] lg:grid-cols-[0.72fr_1.28fr]' : ''}`}
+          >
             <div className="relative z-10 flex flex-col justify-center px-6 py-8 sm:px-9 lg:py-10">
               <div className="mb-4 flex flex-wrap items-center gap-2">
                 {trustLevel === 'owner_verified' ? (
@@ -386,43 +476,35 @@ export async function BusinessDetailPageView({
                 </span>
               </div>
 
-              <div data-testid="hero-contact-actions" className="mt-5 flex flex-wrap gap-2 lg:hidden">
-                {renderContactActions()}
-              </div>
+              {leadWithLocation ? null : (
+                <div data-testid="hero-contact-actions" className="mt-5 flex flex-wrap gap-2 lg:hidden">
+                  {renderContactActions()}
+                </div>
+              )}
 
               {/* Only the short description up top; the full text lives in the About section below. */}
               {hasGeneratedCopy ? null : (
                 <p className="mt-5 max-w-xl text-base leading-7 text-[#5f554c]">{t(business.shortDescription, locale)}</p>
               )}
 
-              <div className="mt-6 flex flex-wrap gap-2">
-                {serviceHighlights.slice(0, 4).map((highlight) => (
-                  <span key={highlight} className="rounded-md border border-[#e0d4c7] bg-white/65 px-3 py-1.5 text-xs font-semibold text-[#51483f]">
-                    {highlight}
-                  </span>
-                ))}
-                {serviceHighlights.length === 0 ? (
-                  <>
-                    <span className="rounded-md border border-[#e0d4c7] bg-white/65 px-3 py-1.5 text-xs font-semibold text-[#51483f]">
-                      {categoryLabel}
+              {/* No stand-in chips: the category is already a badge above (#598). */}
+              {serviceHighlights.length > 0 ? (
+                <div className="mt-6 flex flex-wrap gap-2">
+                  {serviceHighlights.slice(0, 4).map((highlight) => (
+                    <span key={highlight} className="rounded-md border border-[#e0d4c7] bg-white/65 px-3 py-1.5 text-xs font-semibold text-[#51483f]">
+                      {highlight}
                     </span>
-                    {languageSummary ? (
-                      <span className="rounded-md border border-[#e0d4c7] bg-white/65 px-3 py-1.5 text-xs font-semibold text-[#51483f]">
-                        {languageSummary}
-                      </span>
-                    ) : null}
-                  </>
-                ) : null}
-              </div>
+                  ))}
+                </div>
+              ) : null}
             </div>
 
-            {/* On phones: a smaller panel for a real photo, none without one (#555). */}
-            <div
-              className={`relative overflow-hidden bg-[#d8c7b5] lg:block lg:min-h-[25rem] ${heroPhoto ? 'min-h-[14rem]' : 'hidden'}`}
-            >
+            {/* On phones: a smaller panel (#555). No panel at all without a real photo (#598). */}
+            {heroPhoto ? (
+            <div data-testid="hero-photo" className="relative min-h-[14rem] overflow-hidden bg-[#d8c7b5] lg:min-h-[25rem]">
               <BusinessImage
                 imageUrl={heroPhoto}
-                label={heroPhoto ? descriptiveImageAlt(displayName, 'business', locale) : categoryLabel}
+                label={descriptiveImageAlt(displayName, 'business', locale)}
                 locale={locale}
                 category={category}
                 priority
@@ -443,182 +525,135 @@ export async function BusinessDetailPageView({
                 </div>
               </div>
             </div>
-          </div>
-        </div>
-      </section>
-
-      <section className="border-b border-[#e2d8cb] bg-[#fbf7f0]">
-        <div className="mx-auto max-w-[96rem] px-4 py-5 sm:px-6 lg:px-8">
-          <div className="flex flex-col gap-4">
-            <div className="flex flex-wrap gap-3">
-              <div data-testid="row-contact-actions" className="hidden lg:contents">
-                {renderContactActions()}
-              </div>
-
-              {showInquiryForm ? (
-                <a
-                  href="#inquiry"
-                  className="inline-flex h-11 items-center justify-center gap-2 rounded-md border border-[#bd2730] bg-white px-4 text-sm font-semibold text-[#bd2730] transition hover:bg-[#bd2730] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#bd2730]/25"
-                >
-                  <Mail className="h-4 w-4" aria-hidden="true" />
-                  {locale === 'zh' ? '詢價' : 'Request a quote'}
-                </a>
-              ) : null}
-
-              <button
-                type="button"
-                className="inline-flex h-11 items-center justify-center gap-2 rounded-md border border-[#d7cabe] bg-white px-4 text-sm font-semibold text-[#3d342e] transition hover:border-[#bd2730] hover:text-[#bd2730] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#bd2730]/25"
-              >
-                <Bookmark className="h-4 w-4" aria-hidden="true" />
-                {locale === 'zh' ? '收藏' : 'Save'}
-              </button>
-              <button
-                type="button"
-                className="inline-flex h-11 items-center justify-center gap-2 rounded-md border border-[#d7cabe] bg-white px-4 text-sm font-semibold text-[#3d342e] transition hover:border-[#bd2730] hover:text-[#bd2730] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#bd2730]/25"
-              >
-                <Share2 className="h-4 w-4" aria-hidden="true" />
-                {locale === 'zh' ? '分享' : 'Share'}
-              </button>
-            </div>
-
-            {showClaimPrompt ? (
-              <div
-                data-testid="claim-listing-prompt"
-                className="flex flex-col gap-3 rounded-lg border border-[#bd2730]/30 bg-[#fff6ef] px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
-              >
-                <div className="flex items-start gap-3">
-                  <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[#bd2730]" aria-hidden="true" />
-                  <p className="text-sm leading-6 text-[#4b4038]">
-                    <span className="font-semibold text-[#2c2722]">
-                      {locale === 'zh' ? '這是你的商家嗎？' : 'Is this your business?'}
-                    </span>{' '}
-                    {locale === 'zh'
-                      ? '免費認領，即可更新資料、加入照片，並查看有多少客人聯絡你。'
-                      : 'Claim it free to update your details, add photos and see how many customers contact you.'}
-                  </p>
-                </div>
-                <Link
-                  href={claimHref}
-                  className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-md bg-[#bd2730] px-4 text-sm font-semibold text-white transition hover:bg-[#a91f27] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#bd2730]/35"
-                >
-                  {locale === 'zh' ? '免費認領此商家' : 'Claim this listing free'}
-                  <span className="text-xs font-medium text-white/75">
-                    {locale === 'zh' ? 'Claim free' : '免費認領'}
-                  </span>
-                </Link>
-              </div>
             ) : null}
+          </div>
+        </div>
+      </section>
 
-            <div className="grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-4">
-              <div className="flex min-h-14 items-center gap-3 rounded-lg border border-[#e2d8cb] bg-[#f7f1e8] px-4">
-                <MapPin className="h-5 w-5 text-[#bd2730]" aria-hidden="true" />
-                <span className="line-clamp-2">{addressLabel}</span>
-              </div>
-              {firstHoursLabel ? (
-                <div className="flex min-h-14 items-center gap-3 rounded-lg border border-[#e2d8cb] bg-[#f7f1e8] px-4">
-                  <Clock3 className="h-5 w-5 text-[#4d744b]" aria-hidden="true" />
-                  <span className="line-clamp-2">{firstHoursLabel}</span>
+      {/* No Save / Share buttons (they did nothing) and no claim box here: the claim
+          link sits in the "not in yet" line or the bottom row (#598). */}
+      {hasActionRow || hasFacts ? (
+        <section className="border-b border-[#e2d8cb] bg-[#fbf7f0]">
+          <div className="mx-auto max-w-[96rem] px-4 py-5 sm:px-6 lg:px-8">
+            <div className="flex flex-col gap-4">
+              {hasActionRow ? (
+                // Contact actions show here on desktop only; on phones they sit under the name.
+                <div className={`${showInquiryForm ? 'flex' : 'hidden lg:flex'} flex-wrap gap-3`}>
+                  {leadWithLocation ? null : (
+                    <div data-testid="row-contact-actions" className="hidden lg:contents">
+                      {renderContactActions()}
+                    </div>
+                  )}
+
+                  {showInquiryForm ? (
+                    <a
+                      href="#inquiry"
+                      className="inline-flex h-11 items-center justify-center gap-2 rounded-md border border-[#bd2730] bg-white px-4 text-sm font-semibold text-[#bd2730] transition hover:bg-[#bd2730] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#bd2730]/25"
+                    >
+                      <Mail className="h-4 w-4" aria-hidden="true" />
+                      {locale === 'zh' ? '詢價' : 'Request a quote'}
+                    </a>
+                  ) : null}
                 </div>
               ) : null}
-              {speaksChinese || languageSummary ? (
-                <div className="flex min-h-14 items-center gap-3 rounded-lg border border-[#e2d8cb] bg-[#f7f1e8] px-4">
-                  <MessageCircle className="h-5 w-5 text-[#8b5b19]" aria-hidden="true" />
-                  <span>{speaksChinese ? (locale === 'zh' ? '雙語服務' : 'Bilingual support') : languageSummary}</span>
-                </div>
-              ) : null}
-              {business.priceRange ? (
-                <div className="flex min-h-14 items-center gap-3 rounded-lg border border-[#e2d8cb] bg-[#f7f1e8] px-4">
-                  <CircleDollarSign className="h-5 w-5 text-[#5b5047]" aria-hidden="true" />
-                  <span>{business.priceRange}</span>
+
+              {hasFacts ? (
+                <div className="grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-4">
+                  {/* A thin listing shows its address in the location card right below. */}
+                  {leadWithLocation ? null : (
+                    <div className="flex min-h-14 items-center gap-3 rounded-lg border border-[#e2d8cb] bg-[#f7f1e8] px-4">
+                      <MapPin className="h-5 w-5 text-[#bd2730]" aria-hidden="true" />
+                      <span className="line-clamp-2">{addressLabel}</span>
+                    </div>
+                  )}
+                  {firstHoursLabel ? (
+                    <div className="flex min-h-14 items-center gap-3 rounded-lg border border-[#e2d8cb] bg-[#f7f1e8] px-4">
+                      <Clock3 className="h-5 w-5 text-[#4d744b]" aria-hidden="true" />
+                      <span className="line-clamp-2">{firstHoursLabel}</span>
+                    </div>
+                  ) : null}
+                  {speaksChinese || languageSummary ? (
+                    <div className="flex min-h-14 items-center gap-3 rounded-lg border border-[#e2d8cb] bg-[#f7f1e8] px-4">
+                      <MessageCircle className="h-5 w-5 text-[#8b5b19]" aria-hidden="true" />
+                      <span>{speaksChinese ? (locale === 'zh' ? '雙語服務' : 'Bilingual support') : languageSummary}</span>
+                    </div>
+                  ) : null}
+                  {business.priceRange ? (
+                    <div className="flex min-h-14 items-center gap-3 rounded-lg border border-[#e2d8cb] bg-[#f7f1e8] px-4">
+                      <CircleDollarSign className="h-5 w-5 text-[#5b5047]" aria-hidden="true" />
+                      <span>{business.priceRange}</span>
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
             </div>
           </div>
-        </div>
-      </section>
+        </section>
+      ) : null}
 
       <main className="mx-auto max-w-[96rem] px-4 py-8 sm:px-6 lg:px-8">
         <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_25rem] xl:grid-cols-[minmax(0,1fr)_28rem]">
           <div className="min-w-0">
-            <div className="sticky top-16 z-20 mb-7 flex gap-1 overflow-x-auto border-b border-[#ddd1c4] bg-[#f7f1e8]/95 py-2 backdrop-blur">
-              {[
-                { id: '#overview', en: 'Overview', zh: '概覽' },
-                { id: '#reviews', en: 'Reviews', zh: '評價' },
-                ...(realPhotos.length > 0 ? [{ id: '#photos', en: 'Photos', zh: '照片' }] : []),
-                { id: '#community', en: 'Community', zh: '社區' },
-              ].map((item, index) => (
-                <a
-                  key={item.id}
-                  href={item.id}
-                  className={`whitespace-nowrap border-b-2 px-4 py-3 text-sm font-semibold transition ${
-                    index === 0
-                      ? 'border-[#bd2730] text-[#bd2730]'
-                      : 'border-transparent text-[#6d6258] hover:border-[#bd2730]/35 hover:text-[#bd2730]'
-                  }`}
-                >
-                  {locale === 'zh' ? item.zh : item.en}
-                  <span className="ml-2 text-xs text-[#9a8d80]">{locale === 'zh' ? item.en : item.zh}</span>
-                </a>
-              ))}
-            </div>
+            {/* Tabs only for sections that exist, and only when there is more than one (#598). */}
+            {pageSections.length > 1 ? (
+              <div className="sticky top-16 z-20 mb-7 flex gap-1 overflow-x-auto border-b border-[#ddd1c4] bg-[#f7f1e8]/95 py-2 backdrop-blur">
+                {pageSections.map((item, index) => (
+                  <a
+                    key={item.id}
+                    href={item.id}
+                    className={`whitespace-nowrap border-b-2 px-4 py-3 text-sm font-semibold transition ${
+                      index === 0
+                        ? 'border-[#bd2730] text-[#bd2730]'
+                        : 'border-transparent text-[#6d6258] hover:border-[#bd2730]/35 hover:text-[#bd2730]'
+                    }`}
+                  >
+                    {locale === 'zh' ? item.zh : item.en}
+                    <span className="ml-2 text-xs text-[#9a8d80]">{locale === 'zh' ? item.en : item.zh}</span>
+                  </a>
+                ))}
+              </div>
+            ) : null}
+
+            {leadWithLocation ? <div className="mb-6">{renderLocationCard()}</div> : null}
 
             <section
               id="overview"
-              className={`grid gap-6 border-b border-[#e2d8cb] pb-8 ${aboutImage ? 'lg:grid-cols-[minmax(0,1fr)_24rem]' : ''}`}
+              className={`grid gap-6 border-b border-[#e2d8cb] pb-8 last:border-b-0 last:pb-0 ${aboutImage ? 'lg:grid-cols-[minmax(0,1fr)_24rem]' : ''}`}
             >
               <div>
-                <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-[#bd2730]">
-                  <Store className="h-4 w-4" aria-hidden="true" />
-                  {locale === 'zh' ? '商家介紹' : 'Business profile'}
-                </div>
-                <h2 className="text-3xl font-semibold text-[#2c2722]">
-                  {locale === 'zh' ? `關於 ${displayName}` : `About ${displayName}`}
-                </h2>
-                {hasGeneratedCopy ? (
-                  <p className="mt-4 max-w-3xl text-base leading-8 text-[#5f554c]">
-                    {locale === 'zh' ? '我們還沒有這家商家的詳細資料。' : "We don't have details for this business yet."}
-                    {canClaimBusiness(business, site) ? (
+                {hasDescription ? (
+                  <>
+                    <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-[#bd2730]">
+                      <Store className="h-4 w-4" aria-hidden="true" />
+                      {locale === 'zh' ? '商家介紹' : 'Business profile'}
+                    </div>
+                    <h2 className="text-3xl font-semibold text-[#2c2722]">
+                      {locale === 'zh' ? `關於 ${displayName}` : `About ${displayName}`}
+                    </h2>
+                    <p className="mt-4 max-w-3xl text-base leading-8 text-[#5f554c]">{descriptionText}</p>
+                  </>
+                ) : (
+                  // One short line instead of an empty About section (#598).
+                  <p data-testid="details-not-in-yet" className="max-w-3xl text-base leading-7 text-[#5f554c]">
+                    {missingDetailsNote}
+                    {showClaimPrompt ? (
                       <>
                         {' '}
-                        <Link
-                          href={claimHref}
-                          className="font-semibold text-[#bd2730] underline decoration-[#bd2730]/30 underline-offset-4 hover:text-[#8f1c22]"
-                        >
-                          {locale === 'zh' ? '是你的商家嗎？免費認領即可補上。' : 'Is this your business? Claim it free to add them.'}
-                        </Link>
+                        {renderClaimPrompt()}
                       </>
                     ) : null}
                   </p>
-                ) : (
-                  <p className="mt-4 max-w-3xl text-base leading-8 text-[#5f554c]">{t(business.description, locale)}</p>
                 )}
-                <div className="mt-6 grid gap-3 sm:grid-cols-3">
-                  <div className="rounded-lg border border-[#e2d8cb] bg-[#fbf7f0] p-4">
-                    <p className="text-xs font-semibold text-[#8b8176]">{locale === 'zh' ? '城市' : 'City'}</p>
-                    <p className="mt-1 text-lg font-semibold text-[#2c2722]">{business.city}</p>
-                  </div>
-                  <div className="rounded-lg border border-[#e2d8cb] bg-[#fbf7f0] p-4">
-                    <p className="text-xs font-semibold text-[#8b8176]">{locale === 'zh' ? '分類' : 'Category'}</p>
-                    {category ? (
-                      <Link
-                        href={withLocale(locale, metroCategoryPath(category.slug))}
-                        className="mt-1 block text-lg font-semibold text-[#2c2722] underline decoration-[#d7cabe] underline-offset-4 transition hover:text-[#bd2730]"
-                      >
-                        {categoryLabel}
-                      </Link>
-                    ) : (
-                      <p className="mt-1 text-lg font-semibold text-[#2c2722]">{categoryLabel}</p>
-                    )}
-                  </div>
-                  {languageSummary ? (
-                    <div className="rounded-lg border border-[#e2d8cb] bg-[#fbf7f0] p-4">
-                      <p className="text-xs font-semibold text-[#8b8176]">{locale === 'zh' ? '語言' : 'Languages'}</p>
-                      <p className="mt-1 text-lg font-semibold text-[#2c2722]">{languageSummary}</p>
-                    </div>
-                  ) : null}
-                </div>
+                {/* City and category are at the top already; languages only when there is
+                    something to show (#594, #598). */}
+                {languageSummary ? (
+                  <p className="mt-4 text-sm text-[#5f554c]">
+                    <span className="font-semibold text-[#2c2722]">{locale === 'zh' ? '語言：' : 'Languages: '}</span>
+                    {languageSummary}
+                  </p>
+                ) : null}
                 {hasBilingualServiceDetails(business) ? (
-                  <div id="chinese-service" className="mt-3 rounded-lg border border-[#e2d8cb] bg-[#fbf7f0] p-4">
+                  <div id="chinese-service" className="mt-4 rounded-lg border border-[#e2d8cb] bg-[#fbf7f0] p-4">
                     <p className="text-xs font-semibold text-[#8b8176]">
                       {locale === 'zh' ? '華語服務' : 'Chinese-language service'}
                     </p>
@@ -662,12 +697,12 @@ export async function BusinessDetailPageView({
               ) : null}
             </section>
 
-            {/* Reviews collected on this site only; no star summary until we have some (#457). */}
-            <section id="reviews" className="border-b border-[#e2d8cb] py-8">
-              <h2 className="mb-4 text-sm font-semibold text-[#8b8176]">{locale === 'zh' ? '顧客評價' : 'Customer reviews'}</h2>
-              <div className="space-y-3">
-                {businessReviews.length > 0 ? (
-                  businessReviews.map((review) => (
+            {/* Reviews collected on this site only, and no section until there are some (#457, #598). */}
+            {businessReviews.length > 0 ? (
+              <section id="reviews" className="border-b border-[#e2d8cb] py-8 last:border-b-0 last:pb-0">
+                <h2 className="mb-4 text-sm font-semibold text-[#8b8176]">{locale === 'zh' ? '顧客評價' : 'Customer reviews'}</h2>
+                <div className="space-y-3">
+                  {businessReviews.map((review) => (
                     <article key={review.id} className="rounded-lg border border-[#e2d8cb] bg-[#fbf7f0] p-5">
                       <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
                         <h3 className="font-semibold text-[#2c2722]">{t(review.title, locale)}</h3>
@@ -675,22 +710,13 @@ export async function BusinessDetailPageView({
                       </div>
                       <p className="text-sm leading-6 text-[#62584f]">{t(review.content, locale)}</p>
                     </article>
-                  ))
-                ) : (
-                  <div className="rounded-lg border border-dashed border-[#d5c8b9] bg-[#fbf7f0] p-6">
-                    <p className="font-semibold text-[#2c2722]">{locale === 'zh' ? '還沒有站內評論' : 'No local reviews yet'}</p>
-                    <p className="mt-2 text-sm leading-6 text-[#6d6258]">
-                      {locale === 'zh'
-                        ? '這裡會顯示經過整理的社區評論。'
-                        : 'Community reviews will appear here once they are collected and reviewed.'}
-                    </p>
-                  </div>
-                )}
-              </div>
-            </section>
+                  ))}
+                </div>
+              </section>
+            ) : null}
 
-            {realPhotos.length > 0 ? (
-              <section id="photos" className="border-b border-[#e2d8cb] py-8">
+            {showPhotoGallery ? (
+              <section id="photos" className="border-b border-[#e2d8cb] py-8 last:border-b-0 last:pb-0">
                 <div className="mb-5 flex items-center justify-between gap-4">
                   <div>
                     <h2 className="text-3xl font-semibold text-[#2c2722]">{locale === 'zh' ? '照片' : 'Photos'}</h2>
@@ -713,58 +739,6 @@ export async function BusinessDetailPageView({
                 </div>
               </section>
             ) : null}
-
-            <section id="community" className="py-8">
-              <div className="rounded-lg border border-[#e2d8cb] bg-[#fbf7f0] p-6">
-                <div className="flex items-start gap-4">
-                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-[#bd2730]/10 text-[#bd2730]">
-                    <ShieldCheck className="h-5 w-5" aria-hidden="true" />
-                  </div>
-                  <div>
-                    <h2 className="text-2xl font-semibold text-[#2c2722]">{locale === 'zh' ? '社區資料修正' : 'Community corrections'}</h2>
-                    <p className="mt-2 max-w-2xl text-sm leading-6 text-[#6d6258]">
-                      {showClaimPrompt
-                        ? locale === 'zh'
-                          ? '如果這是你的商家，歡迎免費認領；如果資訊有誤，請送出回報。'
-                          : 'If this is your business, claim it free. If anything is wrong, send a correction for review.'
-                        : locale === 'zh'
-                          ? '若資料有誤，請送出回報，我們審核後會更新。'
-                          : 'If any detail is wrong, send a correction and we will review it.'}
-                    </p>
-                    <div className="mt-5 flex flex-wrap gap-3">
-                      {showClaimPrompt ? (
-                        <Link
-                          href={claimHref}
-                          className="inline-flex h-10 items-center justify-center rounded-md bg-[#bd2730] px-4 text-sm font-semibold text-white transition hover:bg-[#a91f27]"
-                        >
-                          {locale === 'zh' ? '免費認領此商家' : 'Claim this listing free'}
-                        </Link>
-                      ) : null}
-                      {websiteHref ? (
-                        <a
-                          href={websiteHref}
-                          target="_blank"
-                          rel="noreferrer"
-                          data-contact-action="website"
-                          className="inline-flex h-10 items-center justify-center rounded-md border border-[#d7cabe] bg-white px-4 text-sm font-semibold text-[#3d342e] transition hover:border-[#bd2730] hover:text-[#bd2730]"
-                        >
-                          {locale === 'zh' ? '查看網站' : 'Visit website'}
-                        </a>
-                      ) : null}
-                      <Link
-                        href={withLocale(locale, advertisePath)}
-                        className="inline-flex h-10 items-center justify-center rounded-md border border-[#d7cabe] bg-white px-4 text-sm font-semibold text-[#3d342e] transition hover:border-[#bd2730] hover:text-[#bd2730]"
-                      >
-                        {locale === 'zh' ? '推廣這家商家' : 'Promote this business'}
-                      </Link>
-                    </div>
-                    <div className="mt-5 max-w-2xl">
-                      <ReportIssueForm entitySlug={business.slug} entityType="business" locale={locale} />
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </section>
           </div>
 
           <aside className="space-y-5 lg:sticky lg:top-24 lg:self-start">
@@ -782,40 +756,7 @@ export async function BusinessDetailPageView({
               </section>
             ) : null}
 
-            <section className="overflow-hidden rounded-lg border border-[#dfd4c8] bg-[#fbf7f0] shadow-[0_18px_45px_rgba(84,58,32,0.08)]">
-              <div className="relative h-48 overflow-hidden bg-[#e8efe5]">
-                <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(92,111,91,0.14)_1px,transparent_1px),linear-gradient(0deg,rgba(92,111,91,0.14)_1px,transparent_1px)] bg-[size:46px_46px]" />
-                <div className="absolute inset-x-0 top-1/2 h-5 -translate-y-1/2 bg-[#d9cdbb]/70" />
-                <div className="absolute left-1/2 top-0 h-full w-5 -translate-x-1/2 bg-[#d9cdbb]/70" />
-                <div className="absolute left-[52%] top-[38%] flex h-12 w-12 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-[#bd2730]/15">
-                  <MapPin className="h-9 w-9 fill-[#bd2730] text-[#bd2730]" aria-hidden="true" />
-                </div>
-                <span className="absolute left-4 top-4 rounded-md bg-white/80 px-2.5 py-1 text-xs font-semibold text-[#5f554c]">
-                  {business.city}
-                </span>
-              </div>
-              <div className="p-5">
-                <div className="flex items-start gap-3">
-                  <MapPin className="mt-1 h-5 w-5 shrink-0 text-[#5f554c]" aria-hidden="true" />
-                  <div>
-                    <p className="font-semibold text-[#2c2722]">{addressLabel}</p>
-                    <p className="text-sm text-[#766b61]">{business.region}</p>
-                  </div>
-                </div>
-                {directionsHref ? (
-                  <a
-                    href={directionsHref}
-                    target="_blank"
-                    rel="noreferrer"
-                    data-contact-action="directions"
-                    className="mt-4 inline-flex h-10 w-full items-center justify-center gap-2 rounded-md border border-[#bd2730] bg-white text-sm font-semibold text-[#bd2730] transition hover:bg-[#bd2730] hover:text-white"
-                  >
-                    <Route className="h-4 w-4" aria-hidden="true" />
-                    {locale === 'zh' ? '查看路線' : 'Directions'}
-                  </a>
-                ) : null}
-              </div>
-            </section>
+            {leadWithLocation ? null : renderLocationCard()}
 
             {hasContactDetails ? (
               <section className="rounded-lg border border-[#dfd4c8] bg-[#fbf7f0] p-5 shadow-[0_18px_45px_rgba(84,58,32,0.08)]">
@@ -911,6 +852,33 @@ export async function BusinessDetailPageView({
             </section>
           </aside>
         </div>
+
+        {/* One small row instead of the "Community corrections" block and its sign-in box (#598).
+            The report form (or the sign-in prompt) opens from the row. */}
+        <section
+          id="report"
+          data-testid="report-claim-row"
+          aria-label={locale === 'zh' ? '回報問題或認領商家' : 'Report a problem or claim this listing'}
+          className="mt-8 flex flex-wrap items-baseline gap-x-6 gap-y-3 border-t border-[#e2d8cb] pt-5 text-sm text-[#5f554c]"
+        >
+          <details className="[&[open]]:basis-full">
+            <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 font-semibold text-[#3d342e] transition hover:text-[#bd2730] [&::-webkit-details-marker]:hidden">
+              <Flag className="h-4 w-4" aria-hidden="true" />
+              {locale === 'zh' ? '回報問題' : 'Report a problem'}
+            </summary>
+            <div className="mt-3 max-w-2xl">
+              <ReportIssueForm entitySlug={business.slug} entityType="business" locale={locale} />
+            </div>
+          </details>
+          {showClaimPrompt && hasDescription ? renderClaimPrompt() : null}
+          {/* Kept from the Advertise page work (#409), as a small link. */}
+          <Link
+            href={withLocale(locale, advertisePath)}
+            className="font-semibold text-[#3d342e] transition hover:text-[#bd2730]"
+          >
+            {locale === 'zh' ? '推廣這家商家' : 'Promote this business'}
+          </Link>
+        </section>
 
         {/* Hidden when no listing in the category is worth suggesting (#473). */}
         {relatedCategoryBusinesses.length > 0 ? (

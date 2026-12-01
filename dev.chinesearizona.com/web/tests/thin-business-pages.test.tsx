@@ -29,13 +29,14 @@ describe('thin business pages (#473)', () => {
     const zh = await render('zh');
     expect(zh).not.toContain('generated from plaza directory sources');
     expect(zh).not.toContain('practical listing inside');
-    expect(zh).toContain('我們還沒有這家商家的詳細資料。');
-    expect(zh).toContain('是你的商家嗎？免費認領即可補上。');
+    // One short line naming what is not in yet, with the claim link (#598).
+    expect(zh).toContain('電話、營業時間和介紹尚未收錄。');
+    expect(zh).toContain('免費認領此商家');
     expect(zh).toContain('/zh/add-business?businessSlug=wong-insurance-agency-mesa');
 
     const en = await render('en');
     expect(en).not.toContain('generated from plaza directory sources');
-    expect(en).toContain("We don&#x27;t have details for this business yet.");
+    expect(en).toContain('The phone number, hours and description are not in yet.');
   });
 
   it('hides empty rows instead of printing "pending"', async () => {
