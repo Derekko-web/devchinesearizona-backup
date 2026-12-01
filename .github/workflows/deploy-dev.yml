@@ -201,6 +201,9 @@ jobs:
             "dev.chinesearizona.com/web/data/article-ingest-staging/chinese-translation-cache.json"
             "dev.chinesearizona.com/web/data/article-ingest-staging/sync-manifest.json"
             "dev.chinesearizona.com/web/src/data/generated-local-articles.json"
+            # The weekly article sync on the server (scripts/article_ingest/cron_sync.sh)
+            # rewrites this file and sync-manifest.json in the checkout (#604).
+            "dev.chinesearizona.com/web/src/data/generated-imported-articles.json"
           )
 
           runtime_article_count() {

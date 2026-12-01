@@ -147,6 +147,28 @@ describe('Deploy Dev dirty tree guard', () => {
     expect(workflow).toContain('git status --porcelain --untracked-files=all');
   });
 
+  it('migrates every tracked file the weekly article sync rewrites on the server (#604)', () => {
+    const workflow = fs.readFileSync(workflowPath, 'utf8');
+    const pipeline = fs.readFileSync(path.join(process.cwd(), 'scripts', 'article_ingest', 'pipeline.py'), 'utf8');
+    const list = workflow.match(/generated_data_paths=\(\n([\s\S]*?)\n\s*\)\n/);
+    expect(list).not.toBeNull();
+    const allowed = Array.from(list![1].matchAll(/^\s*"([^"]+)"$/gm), (match) => match[1]);
+
+    // scripts/article_ingest/pipeline.py writes these two files on every run.
+    expect(pipeline).toContain('"src" / "data" / "generated-imported-articles.json"');
+    expect(pipeline).toContain('output_dir / "sync-manifest.json"');
+    expect(allowed).toEqual(
+      expect.arrayContaining([
+        'dev.chinesearizona.com/web/src/data/generated-imported-articles.json',
+        'dev.chinesearizona.com/web/data/article-ingest-staging/sync-manifest.json',
+      ])
+    );
+    // `git checkout -- <list>` resets them after migrating, so each must exist in the repo.
+    for (const allowedPath of allowed) {
+      expect(fs.existsSync(path.join(process.cwd(), '..', '..', allowedPath)), allowedPath).toBe(true);
+    }
+  });
+
   it('keeps migrated runtime data outside dirty-tree status checks', () => {
     const gitignore = fs.readFileSync(rootGitignorePath, 'utf8');
 
