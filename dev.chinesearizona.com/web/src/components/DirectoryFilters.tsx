@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { ChevronDown, RotateCcw, Search } from 'lucide-react';
 
+import { DirectoryFilterDisclosure } from '@/components/DirectoryFilterDisclosure';
 import { paymentFilterOptions, paymentLabels, spokenLanguageOptions } from '@/lib/business-bilingual';
 import { countActiveDirectoryFilters } from '@/lib/directory';
 import { languageLabel } from '@/lib/i18n';
@@ -33,8 +34,8 @@ type SelectFieldProps = {
 
 function SelectField({ id, label, name, defaultValue, children }: SelectFieldProps) {
   return (
-    <div>
-      <label htmlFor={id} className="mb-2 block text-sm font-semibold text-[#47362d]">
+    <div className="min-w-0">
+      <label htmlFor={id} className="mb-1.5 block text-xs font-semibold text-[#47362d]">
         {label}
       </label>
       <div className="relative">
@@ -42,7 +43,7 @@ function SelectField({ id, label, name, defaultValue, children }: SelectFieldPro
           id={id}
           name={name}
           defaultValue={defaultValue}
-          className="w-full appearance-none rounded-[14px] border border-[#dfd0c0] bg-[#fffdfa] px-3 py-2.5 pr-12 text-sm leading-5 text-[#58463a] shadow-[0_12px_28px_-24px_rgba(72,49,27,0.5)] outline-none transition focus:border-brand-400 focus:ring-2 focus:ring-brand-100"
+          className="w-full appearance-none rounded-[14px] border border-[#dfd0c0] bg-[#fffdfa] px-3 py-2.5 pr-9 text-base leading-5 sm:text-sm text-[#58463a] shadow-[0_12px_28px_-24px_rgba(72,49,27,0.5)] outline-none transition focus:border-brand-400 focus:ring-2 focus:ring-brand-100"
         >
           {children}
         </select>
@@ -63,141 +64,168 @@ export function DirectoryFilters({
   const hasActiveFilters = countActiveDirectoryFilters(values) > 0;
   const distanceNeedsCity = values.sort === 'distance' && !values.city;
 
+  // The badge on the phone's Filters button counts the folded-away filters, not the keyword.
+  const panelFilterCount =
+    [values.city, values.category, values.language, values.payment].filter(Boolean).length +
+    (values.sort && values.sort !== 'featured' ? 1 : 0);
+
+  // One form for the whole page (#600): the keyword box, then city, category,
+  // language, payment and sort. Phones fold the filters behind a button.
   return (
     <form
       action={resetHref}
       method="get"
-      className="space-y-5 rounded-[22px] border border-[#e1d0bd] bg-[#fffaf3] p-5 shadow-[0_24px_54px_-48px_rgba(72,49,27,0.48)]"
+      role="search"
+      aria-label={locale === 'zh' ? '搜尋商家' : 'Search businesses'}
+      className="rounded-[22px] border border-[#e1d0bd] bg-[#fffaf3] p-3 shadow-[0_24px_54px_-48px_rgba(72,49,27,0.48)] sm:p-4"
     >
-      <div>
-        <label htmlFor="q" className="mb-2 block text-sm font-semibold text-[#47362d]">
-          {locale === 'zh' ? '搜尋關鍵字' : 'Search'}
-        </label>
-        <div className="flex items-center rounded-[14px] border border-[#dfd0c0] bg-[#fffdfa] px-3 shadow-[0_12px_28px_-24px_rgba(72,49,27,0.5)]">
-          <Search className="h-4 w-4 text-[#9a8575]" />
-          <input
-            id="q"
-            name="q"
-            defaultValue={values.q}
-            placeholder={locale === 'zh' ? '例如：房仲、牛肉麵、醫師' : 'realtor, doctor, beef noodle...'}
-            className="w-full bg-transparent px-3 py-2.5 text-sm text-[#58463a] outline-none placeholder:text-[#9c8879]"
-          />
-        </div>
-      </div>
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        <SelectField
-          id="city"
-          name="city"
-          label={locale === 'zh' ? '城市' : 'City'}
-          defaultValue={values.city ?? ''}
-        >
-          <option value="">{locale === 'zh' ? '不限城市' : 'Any city'}</option>
-          {cities.map((city) => (
-            <option key={city} value={city}>
-              {cityLabels[city] ?? city}
-            </option>
-          ))}
-        </SelectField>
-
-        <SelectField
-          id="category"
-          name="category"
-          label={locale === 'zh' ? '分類' : 'Category'}
-          defaultValue={values.category ?? ''}
-        >
-          <option value="">{locale === 'zh' ? '不限分類' : 'Any category'}</option>
-          {categories.map((category) => (
-            <option key={category.slug} value={category.slug}>
-              {category.name[locale]}
-            </option>
-          ))}
-        </SelectField>
-
-        <SelectField
-          id="language"
-          name="language"
-          label={locale === 'zh' ? '語言' : 'Language'}
-          defaultValue={values.language ?? ''}
-        >
-          <option value="">{locale === 'zh' ? '不限語言' : 'Any language'}</option>
-          {spokenLanguageOptions
-            .filter((language) => language !== 'English')
-            .map((language) => (
-              <option key={language} value={language}>
-                {language === 'Chinese'
-                  ? locale === 'zh'
-                    ? '中文（不限方言）'
-                    : 'Chinese (any dialect)'
-                  : languageLabel(language, locale)}
-              </option>
-            ))}
-        </SelectField>
-
-        <SelectField
-          id="payment"
-          name="payment"
-          label={locale === 'zh' ? '付款方式' : 'Payment'}
-          defaultValue={values.payment ?? ''}
-        >
-          <option value="">{locale === 'zh' ? '不限付款方式' : 'Any payment'}</option>
-          {paymentFilterOptions.map((payment) => (
-            <option key={payment} value={payment}>
-              {locale === 'zh' ? paymentLabels[payment].zh : paymentLabels[payment].en}
-            </option>
-          ))}
-        </SelectField>
-
-        <div className="space-y-2">
-          <SelectField
-            id="sort"
-            name="sort"
-            label={locale === 'zh' ? '排序' : 'Sort'}
-            defaultValue={values.sort ?? 'featured'}
+      <DirectoryFilterDisclosure
+        label={locale === 'zh' ? '篩選' : 'Filters'}
+        activeCount={panelFilterCount}
+        panelClassName="mt-3 grid-cols-2 gap-3 lg:grid-cols-[repeat(5,minmax(0,1fr))_auto] lg:items-end"
+        searchField={
+          <div className="flex min-w-0 flex-1 items-center rounded-[14px] border border-[#dfd0c0] bg-[#fffdfa] px-3 shadow-[0_12px_28px_-24px_rgba(72,49,27,0.5)]">
+            <Search className="h-4 w-4 shrink-0 text-[#9a8575]" aria-hidden="true" />
+            <label htmlFor="q" className="sr-only">
+              {locale === 'zh' ? '搜尋關鍵字' : 'Search'}
+            </label>
+            <input
+              id="q"
+              name="q"
+              type="search"
+              defaultValue={values.q}
+              placeholder={locale === 'zh' ? '房仲、牛肉麵' : 'e.g. dentist'}
+              className="w-full min-w-0 bg-transparent px-2.5 py-2.5 text-base text-[#58463a] outline-none placeholder:text-[#9c8879] sm:text-sm"
+            />
+          </div>
+        }
+        submitButton={
+          <button
+            type="submit"
+            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-[14px] bg-brand-600 px-4 text-sm font-semibold text-white shadow-[0_18px_36px_-26px_rgba(187,61,41,0.9)] transition-colors hover:bg-brand-700"
           >
-            <option value="featured">{locale === 'zh' ? '贊助優先' : 'Sponsored first'}</option>
-            <option value="alphabetical">{locale === 'zh' ? '依字母排序' : 'A-Z'}</option>
-            <option value="distance" disabled={!values.city}>
-              {locale === 'zh'
-                ? values.city
-                  ? '距離最近'
-                  : '距離最近（先選城市）'
-                : values.city
-                  ? 'Nearest first'
-                  : 'Nearest first (choose city)'}
-            </option>
-            <option value="newest">{locale === 'zh' ? '最近更新' : 'Newest'}</option>
-          </SelectField>
-          {distanceNeedsCity ? (
-            <p className="text-xs leading-5 text-[#9a6530]">
-              {locale === 'zh'
-                ? '距離排序需要先選城市，系統才知道要以哪個地區為基準。'
-                : 'Distance sorting works once a city is selected, so we know which area to measure from.'}
-            </p>
-          ) : null}
-        </div>
-      </div>
+            <Search className="hidden h-4 w-4 sm:block" aria-hidden="true" />
+            {locale === 'zh' ? '搜尋' : 'Search'}
+          </button>
+        }
+        panel={
+          <>
+            <SelectField
+              id="city"
+              name="city"
+              label={locale === 'zh' ? '城市' : 'City'}
+              defaultValue={values.city ?? ''}
+            >
+              <option value="">{locale === 'zh' ? '不限城市' : 'Any city'}</option>
+              {cities.map((city) => (
+                <option key={city} value={city}>
+                  {cityLabels[city] ?? city}
+                </option>
+              ))}
+            </SelectField>
 
-      <div className="flex items-center gap-3">
-        <button
-          type="submit"
-          className="inline-flex min-w-0 flex-1 items-center justify-center rounded-[14px] bg-brand-600 px-4 py-3 text-sm font-semibold text-white shadow-[0_18px_36px_-26px_rgba(187,61,41,0.9)] transition-colors hover:bg-brand-700"
-        >
-          {locale === 'zh' ? '套用篩選' : 'Apply filters'}
-        </button>
-        <Link
-          href={resetHref}
-          className={[
-            'inline-flex shrink-0 items-center justify-center gap-2 rounded-[14px] border px-4 py-3 text-sm font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-200',
-            hasActiveFilters
-              ? 'border-brand-200 bg-brand-50 text-brand-900 hover:border-brand-300 hover:bg-brand-100'
-              : 'border-[#dfd0c0] bg-[#fffdfa] text-[#6f5a4b] hover:border-[#d3bda7] hover:text-[#30231c]',
-          ].join(' ')}
-        >
-          <RotateCcw className="h-3.5 w-3.5" />
-          {locale === 'zh' ? '清除篩選' : 'Clear filters'}
-        </Link>
-      </div>
+            <SelectField
+              id="category"
+              name="category"
+              label={locale === 'zh' ? '分類' : 'Category'}
+              defaultValue={values.category ?? ''}
+            >
+              <option value="">{locale === 'zh' ? '不限分類' : 'Any category'}</option>
+              {categories.map((category) => (
+                <option key={category.slug} value={category.slug}>
+                  {category.name[locale]}
+                </option>
+              ))}
+            </SelectField>
+
+            <SelectField
+              id="language"
+              name="language"
+              label={locale === 'zh' ? '語言' : 'Language'}
+              defaultValue={values.language ?? ''}
+            >
+              <option value="">{locale === 'zh' ? '不限語言' : 'Any language'}</option>
+              {spokenLanguageOptions
+                .filter((language) => language !== 'English')
+                .map((language) => (
+                  <option key={language} value={language}>
+                    {language === 'Chinese'
+                      ? locale === 'zh'
+                        ? '中文（不限方言）'
+                        : 'Chinese (any dialect)'
+                      : languageLabel(language, locale)}
+                  </option>
+                ))}
+            </SelectField>
+
+            <SelectField
+              id="payment"
+              name="payment"
+              label={locale === 'zh' ? '付款方式' : 'Payment'}
+              defaultValue={values.payment ?? ''}
+            >
+              <option value="">{locale === 'zh' ? '不限付款方式' : 'Any payment'}</option>
+              {paymentFilterOptions.map((payment) => (
+                <option key={payment} value={payment}>
+                  {locale === 'zh' ? paymentLabels[payment].zh : paymentLabels[payment].en}
+                </option>
+              ))}
+            </SelectField>
+
+            <div className="space-y-2">
+              <SelectField
+                id="sort"
+                name="sort"
+                label={locale === 'zh' ? '排序' : 'Sort'}
+                defaultValue={values.sort ?? 'featured'}
+              >
+                <option value="featured">{locale === 'zh' ? '贊助優先' : 'Sponsored first'}</option>
+                <option value="alphabetical">{locale === 'zh' ? '依字母排序' : 'A-Z'}</option>
+                <option value="distance" disabled={!values.city}>
+                  {locale === 'zh'
+                    ? values.city
+                      ? '距離最近'
+                      : '距離最近（先選城市）'
+                    : values.city
+                      ? 'Nearest first'
+                      : 'Nearest first (choose city)'}
+                </option>
+                <option value="newest">{locale === 'zh' ? '最近更新' : 'Newest'}</option>
+              </SelectField>
+              {distanceNeedsCity ? (
+                <p className="text-xs leading-5 text-[#9a6530]">
+                  {locale === 'zh'
+                    ? '距離排序需要先選城市，系統才知道要以哪個地區為基準。'
+                    : 'Distance sorting works once a city is selected, so we know which area to measure from.'}
+                </p>
+              ) : null}
+            </div>
+
+            {/* Phones get their own Apply button at the end of the folded panel;
+            from lg up the Search button above submits everything. */}
+            <div className="col-span-2 flex items-center gap-2 lg:col-span-1">
+              <button
+                type="submit"
+                className="inline-flex min-w-0 flex-1 items-center justify-center rounded-[14px] bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-brand-700 lg:hidden"
+              >
+                {locale === 'zh' ? '套用篩選' : 'Apply filters'}
+              </button>
+              <Link
+                href={resetHref}
+                className={[
+                  'inline-flex shrink-0 items-center justify-center gap-1.5 rounded-[14px] border px-3 py-2.5 text-sm font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-200',
+                  hasActiveFilters
+                    ? 'border-brand-200 bg-brand-50 text-brand-900 hover:border-brand-300 hover:bg-brand-100'
+                    : 'border-[#dfd0c0] bg-[#fffdfa] text-[#6f5a4b] hover:border-[#d3bda7] hover:text-[#30231c]',
+                ].join(' ')}
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                {locale === 'zh' ? '清除篩選' : 'Clear filters'}
+              </Link>
+            </div>
+          </>
+        }
+      />
     </form>
   );
 }
