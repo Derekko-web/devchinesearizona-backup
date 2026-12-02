@@ -5,6 +5,7 @@ import { EmptyState } from '@/components/EmptyState';
 import { TrackedLink } from '@/components/TrackedLink';
 import { advertisePath } from '@/lib/advertise';
 import {
+  allListingsChineseSpeaking,
   cityCategoryPath,
   countChineseSpeakingListings,
   findMetroCategoryCity,
@@ -25,12 +26,14 @@ import {
   getProfessionTitle,
   hasChineseSpeakingSection,
   metroCategoryPath,
+  orderChineseSpeakingFirst,
   slugifyCity,
   splitChineseSpeakingListings,
   splitSponsoredListings,
   type MetroCategorySummary,
 } from '@/lib/metro-categories';
 import { t } from '@/lib/i18n';
+import { listingPageHref, paginateListings, type ListingPage } from '@/lib/listing-pages';
 import { professionPath } from '@/lib/professions';
 import { absoluteUrl } from '@/lib/seo';
 import { JsonLd } from '@/lib/schema';
@@ -115,6 +118,7 @@ function CategoryCityFilters({
   );
 }
 
+// Shown only when the page has a sponsored listing; no empty "spot open" pitch (#614).
 function SponsoredCategorySpots({
   locale,
   site,
@@ -141,35 +145,19 @@ function SponsoredCategorySpots({
           {locale === 'zh' ? 'Sponsored' : '贊助'}
         </span>
       </h2>
-      {sponsored.length > 0 ? (
-        <div className="mt-4 space-y-4">
-          {sponsored.map((business) => (
-            <DirectoryListingCard
-              key={business.id}
-              business={business}
-              category={category}
-              locale={locale}
-              pagePath={pagePath}
-              site={site}
-              stateCode={site.stateCode}
-            />
-          ))}
-        </div>
-      ) : (
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm leading-6 text-[#6d584c]">
-            {locale === 'zh'
-              ? '此分類的贊助版位開放中，可讓你的商家出現在本頁最上方。'
-              : 'This sponsored spot is open. Put your business at the top of this page.'}
-          </p>
-          <Link
-            href={`${withLocale(locale, advertisePath)}?plan=sponsored-category#contact`}
-            className="inline-flex items-center rounded-[14px] border border-brand-200 bg-white px-4 py-2 text-sm font-semibold text-brand-700 transition-colors hover:border-brand-400"
-          >
-            {locale === 'zh' ? '成為贊助商家' : 'Sponsor this category'}
-          </Link>
-        </div>
-      )}
+      <div className="mt-4 space-y-4">
+        {sponsored.map((business) => (
+          <DirectoryListingCard
+            key={business.id}
+            business={business}
+            category={category}
+            locale={locale}
+            pagePath={pagePath}
+            site={site}
+            stateCode={site.stateCode}
+          />
+        ))}
+      </div>
       <div className="mt-3">
         <DirectorySponsoredDisclosure locale={locale} />
       </div>
@@ -214,6 +202,7 @@ function ChineseSpeakingListingGroups({
   listings,
   pagePath,
   chineseSpeakingHeading,
+  pageItems,
 }: {
   locale: Locale;
   site: SiteProfile;
@@ -222,8 +211,12 @@ function ChineseSpeakingListingGroups({
   pagePath: string;
   // Defaults to the category wording; profession pages pass their own.
   chineseSpeakingHeading?: (count: number) => string;
+  // On a paged list, the listings on this page. Each group shows only its own
+  // listings from this page; its heading still counts the whole group (#619).
+  pageItems?: Business[];
 }) {
   const { chineseSpeaking, others } = splitChineseSpeakingListings(listings);
+  const shown = pageItems ? new Set(pageItems.map((business) => business.id)) : null;
   const groups = [
     {
       key: 'chinese-speaking',
@@ -233,7 +226,9 @@ function ChineseSpeakingListingGroups({
       items: chineseSpeaking,
     },
     { key: 'other', heading: formatOtherListingsHeading(others.length, locale), items: others },
-  ].filter((group) => group.items.length > 0);
+  ]
+    .map((group) => (shown ? { ...group, items: group.items.filter((business) => shown.has(business.id)) } : group))
+    .filter((group) => group.items.length > 0);
 
   return (
     <>
@@ -257,14 +252,95 @@ function ChineseSpeakingListingGroups({
   );
 }
 
+// One plain line at the bottom of category, city and profession pages, for owners
+// who see their competitors here: no box, no fine print (#619).
+function AdvertiseInCategoryLink({ locale }: { locale: Locale }) {
+  return (
+    <p className="text-sm" data-testid="advertise-in-category">
+      <Link
+        href={`${withLocale(locale, advertisePath)}?plan=sponsored-category#contact`}
+        className="font-semibold text-[#8a6a55] underline decoration-[#d9c8b6] underline-offset-2 transition-colors hover:text-brand-700"
+      >
+        {locale === 'zh' ? '在這個分類刊登廣告' : 'Advertise in this category'}
+      </Link>
+    </p>
+  );
+}
+
+// 「顯示 25-48，共 131 筆」 with 上一頁／下一頁, like search (#619). Page 1 is the
+// plain URL; later pages add ?page=N.
+function ListingPager({
+  locale,
+  page,
+  basePath,
+}: {
+  locale: Locale;
+  page: ListingPage<Business>;
+  basePath: string;
+}) {
+  if (page.totalPages <= 1) {
+    return null;
+  }
+
+  const previousHref = page.currentPage > 1 ? listingPageHref(basePath, page.currentPage - 1) : null;
+  const nextHref = page.currentPage < page.totalPages ? listingPageHref(basePath, page.currentPage + 1) : null;
+  const previousLabel = locale === 'zh' ? '上一頁' : 'Previous page';
+  const nextLabel = locale === 'zh' ? '下一頁' : 'Next page';
+
+  return (
+    <nav
+      aria-label={locale === 'zh' ? '分頁' : 'Pages'}
+      data-testid="listing-pager"
+      className="flex flex-wrap items-center justify-between gap-3"
+    >
+      <p className="text-sm font-semibold text-[#5c493d]">
+        {locale === 'zh'
+          ? `顯示 ${page.firstNumber}-${page.lastNumber}，共 ${page.total} 筆`
+          : `Showing ${page.firstNumber}-${page.lastNumber} of ${page.total}`}
+      </p>
+      <div className="flex flex-wrap gap-3">
+        {previousHref ? (
+          <Link
+            href={previousHref}
+            rel="prev"
+            className="inline-flex items-center rounded-[14px] border border-[#d9c8b6] bg-white px-4 py-2 text-sm font-semibold text-[#5c493d] transition-colors hover:border-brand-200 hover:text-brand-700"
+          >
+            {previousLabel}
+          </Link>
+        ) : (
+          <span className="inline-flex items-center rounded-[14px] border border-[#eadfd4] bg-[#fffaf3] px-4 py-2 text-sm font-semibold text-[#c0ab9a]">
+            {previousLabel}
+          </span>
+        )}
+        {nextHref ? (
+          <Link
+            href={nextHref}
+            rel="next"
+            className="inline-flex items-center rounded-[14px] bg-brand-600 px-4 py-2 text-sm font-semibold text-white shadow-[0_18px_36px_-26px_rgba(187,61,41,0.9)] transition-colors hover:bg-brand-700"
+          >
+            {nextLabel}
+          </Link>
+        ) : (
+          <span className="inline-flex items-center rounded-[14px] border border-brand-100 bg-brand-50 px-4 py-2 text-sm font-semibold text-brand-300">
+            {nextLabel}
+          </span>
+        )}
+      </div>
+    </nav>
+  );
+}
+
 export async function MetroCategoryPageView({
   locale,
   category,
   site = defaultSiteProfile,
+  page = 1,
 }: {
   locale: Locale;
   category: string;
   site?: SiteProfile;
+  // From ?page=; 24 listings per page (#619).
+  page?: number;
 }) {
   if (!hasLiveDirectoryData(site)) {
     return null;
@@ -288,6 +364,12 @@ export async function MetroCategoryPageView({
   const title = getMetroCategoryTitle(categoryRecord, site, locale);
   const alternateTitle = getMetroCategoryTitle(categoryRecord, site, otherLocale);
   const { sponsored, organic } = splitSponsoredListings(listings);
+  const groupChineseSpeaking = hasChineseSpeakingSection(listings);
+  // Sponsored spots sit on page 1; the rest is paged, Chinese-speaking first.
+  const listingPage = paginateListings(groupChineseSpeaking ? orderChineseSpeakingFirst(organic) : organic, page);
+  if (!listingPage) {
+    return null;
+  }
   const businessesLabel = locale === 'zh' ? '華人商家' : 'Chinese Businesses';
   const jsonLd = [
     {
@@ -369,13 +451,15 @@ export async function MetroCategoryPageView({
 
       <section className="border-b border-[#dccbbb] bg-[#fcf8f1]">
         <div className="mx-auto max-w-7xl space-y-6 px-4 pb-10 sm:px-6 lg:px-8">
-          <SponsoredCategorySpots
-            locale={locale}
-            site={site}
-            category={categoryRecord}
-            sponsored={sponsored}
-            pagePath={pagePath}
-          />
+          {sponsored.length > 0 && listingPage.currentPage === 1 ? (
+            <SponsoredCategorySpots
+              locale={locale}
+              site={site}
+              category={categoryRecord}
+              sponsored={sponsored}
+              pagePath={pagePath}
+            />
+          ) : null}
 
           <div className="space-y-4">
             <h2 className="text-2xl font-semibold text-[#2c2722]">
@@ -390,16 +474,17 @@ export async function MetroCategoryPageView({
                     : 'There are no public listings here yet. Submit the providers you trust and help build local coverage.'
                 }
               />
-            ) : hasChineseSpeakingSection(listings) ? (
+            ) : groupChineseSpeaking ? (
               <ChineseSpeakingListingGroups
                 locale={locale}
                 site={site}
                 category={categoryRecord}
                 listings={organic}
                 pagePath={pagePath}
+                pageItems={listingPage.items}
               />
             ) : (
-              organic.map((business) => (
+              listingPage.items.map((business) => (
                 <DirectoryListingCard
                   key={business.id}
                   business={business}
@@ -412,6 +497,8 @@ export async function MetroCategoryPageView({
               ))
             )}
           </div>
+
+          <ListingPager locale={locale} page={listingPage} basePath={pagePath} />
 
           <div className="flex flex-wrap items-center justify-between gap-4 rounded-[22px] border border-[#e1d0bd] bg-[#fffaf3] px-4 py-4 text-sm text-[#6d584c]">
             <p>
@@ -456,6 +543,8 @@ export async function MetroCategoryPageView({
               </div>
             </nav>
           ) : null}
+
+          <AdvertiseInCategoryLink locale={locale} />
         </div>
       </section>
     </div>
@@ -467,11 +556,14 @@ export async function CityCategoryPageView({
   city,
   category,
   site = defaultSiteProfile,
+  page = 1,
 }: {
   locale: Locale;
   city: string;
   category: string;
   site?: SiteProfile;
+  // From ?page=; 24 listings per page (#619).
+  page?: number;
 }) {
   if (!hasLiveDirectoryData(site)) {
     return null;
@@ -494,6 +586,13 @@ export async function CityCategoryPageView({
   const metroTitle = getMetroCategoryTitle(categoryRecord, site, locale);
   const cityTitle = getCityCategoryTitle(categoryRecord, cityLabel, site, locale);
   const canonicalCityPath = `/business/${citySlug}/${categoryRecord.slug}`;
+  const groupChineseSpeaking = hasChineseSpeakingSection(listings);
+  const listingPage = paginateListings(groupChineseSpeaking ? orderChineseSpeakingFirst(listings) : listings, page);
+  if (!listingPage) {
+    return null;
+  }
+  // The sponsor fine print shows only when something on the page is sponsored (#614).
+  const hasSponsoredListing = listingPage.items.some((business) => business.sponsored);
   const jsonLd = [
     {
       '@context': 'https://schema.org',
@@ -546,13 +645,19 @@ export async function CityCategoryPageView({
 
       <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
         <div className="text-sm text-slate-600">
-          {locale === 'zh'
-            ? `目前顯示 ${listings.length} 筆符合這個城市與分類的公開商家。`
-            : `Showing ${listings.length} public listings that match this city and category.`}
+          {listingPage.totalPages > 1
+            ? locale === 'zh'
+              ? `顯示 ${listingPage.firstNumber}-${listingPage.lastNumber}，共 ${listings.length} 筆符合這個城市與分類的公開商家。`
+              : `Showing ${listingPage.firstNumber}-${listingPage.lastNumber} of ${listings.length} public listings that match this city and category.`
+            : locale === 'zh'
+              ? `目前顯示 ${listings.length} 筆符合這個城市與分類的公開商家。`
+              : `Showing ${listings.length} public listings that match this city and category.`}
         </div>
-        <div className="mt-1">
-          <DirectorySponsoredDisclosure locale={locale} />
-        </div>
+        {hasSponsoredListing ? (
+          <div className="mt-1">
+            <DirectorySponsoredDisclosure locale={locale} />
+          </div>
+        ) : null}
       </div>
 
       {listings.length === 0 ? (
@@ -564,7 +669,7 @@ export async function CityCategoryPageView({
               : 'There are no public listings here yet. Submit the providers you trust and help build local coverage.'
           }
         />
-      ) : hasChineseSpeakingSection(listings) ? (
+      ) : groupChineseSpeaking ? (
         <div className="space-y-8">
           <ChineseSpeakingListingGroups
             locale={locale}
@@ -572,11 +677,12 @@ export async function CityCategoryPageView({
             category={categoryRecord}
             listings={listings}
             pagePath={cityCategoryPagePath}
+            pageItems={listingPage.items}
           />
         </div>
       ) : (
         <div className="space-y-4">
-          {listings.map((business) => (
+          {listingPage.items.map((business) => (
             <DirectoryListingCard
               key={business.id}
               business={business}
@@ -589,23 +695,31 @@ export async function CityCategoryPageView({
           ))}
         </div>
       )}
+
+      <ListingPager locale={locale} page={listingPage} basePath={cityCategoryPagePath} />
+
+      <AdvertiseInCategoryLink locale={locale} />
     </div>
   );
 }
 
 // One profession across the metro, e.g. dentists (#533). Built only with 3+
-// listings; says "Chinese-speaking" only when 3+ of them record a Chinese
-// spoken language. Same cards, labels and order as the category pages.
+// listings. With 3+ that record a Chinese spoken language, those get their own
+// "Chinese-speaking" section; the H1 says it only when every listing does (#614).
+// Same cards, labels and order as the category pages.
 export async function ProfessionPageView({
   locale,
   category,
   profession,
   site = defaultSiteProfile,
+  page = 1,
 }: {
   locale: Locale;
   category: string;
   profession: string;
   site?: SiteProfile;
+  // From ?page=; 24 listings per page (#619).
+  page?: number;
 }) {
   const data = await getProfessionPageData(category, profession, site);
   if (!data) {
@@ -617,7 +731,10 @@ export async function ProfessionPageView({
   const path = professionPath(definition);
   const pagePath = withLocale(locale, path);
   const chineseSpeaking = hasChineseSpeakingSection(listings) && !definition.omitChineseSpeaking;
-  const title = getProfessionTitle(definition, site, locale, { chineseSpeaking });
+  // The H1 says "Chinese-speaking" only when it is true of every listing (#614).
+  const title = getProfessionTitle(definition, site, locale, {
+    chineseSpeaking: chineseSpeaking && allListingsChineseSpeaking(listings),
+  });
   const description = getProfessionDescription(definition, site, locale, {
     total: listings.length,
     chineseSpeaking: countChineseSpeakingListings(listings),
@@ -625,6 +742,12 @@ export async function ProfessionPageView({
   const categoryHeading = getMetroCategoryHeading(categoryRecord, locale);
   const businessesLabel = locale === 'zh' ? '華人商家' : 'Chinese Businesses';
   const { sponsored, organic } = splitSponsoredListings(listings);
+  // Sponsored listings sit on page 1; the rest is paged, Chinese-speaking first.
+  const listingPage = paginateListings(chineseSpeaking ? orderChineseSpeakingFirst(organic) : organic, page);
+  if (!listingPage) {
+    return null;
+  }
+  const showSponsored = sponsored.length > 0 && listingPage.currentPage === 1;
   const jsonLd = [
     {
       '@context': 'https://schema.org',
@@ -687,14 +810,14 @@ export async function ProfessionPageView({
               {title}
             </h1>
             <p className="text-base leading-7 text-[#665247]">{description}</p>
-            <DirectorySponsoredDisclosure locale={locale} />
+            {showSponsored ? <DirectorySponsoredDisclosure locale={locale} /> : null}
           </div>
         </div>
       </section>
 
       <section className="border-b border-[#dccbbb] bg-[#fcf8f1]">
         <div className="mx-auto max-w-7xl space-y-6 px-4 pb-10 sm:px-6 lg:px-8">
-          {sponsored.length > 0 ? <div className="space-y-4">{renderCards(sponsored)}</div> : null}
+          {showSponsored ? <div className="space-y-4">{renderCards(sponsored)}</div> : null}
           <div className="space-y-4">
             {chineseSpeaking ? (
               <ChineseSpeakingListingGroups
@@ -704,11 +827,14 @@ export async function ProfessionPageView({
                 listings={organic}
                 pagePath={pagePath}
                 chineseSpeakingHeading={(count) => formatProfessionChineseSpeakingHeading(definition, count, locale)}
+                pageItems={listingPage.items}
               />
             ) : (
-              renderCards(organic)
+              renderCards(listingPage.items)
             )}
           </div>
+
+          <ListingPager locale={locale} page={listingPage} basePath={pagePath} />
 
           <div className="flex flex-wrap items-center justify-between gap-4 rounded-[22px] border border-[#e1d0bd] bg-[#fffaf3] px-4 py-4 text-sm text-[#6d584c]">
             <p>
@@ -733,6 +859,8 @@ export async function ProfessionPageView({
               </TrackedLink>
             </div>
           </div>
+
+          <AdvertiseInCategoryLink locale={locale} />
         </div>
       </section>
     </div>

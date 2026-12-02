@@ -107,6 +107,86 @@ describe('Chinese search (#545)', () => {
   });
 });
 
+describe('search precision and hot pot (#622)', () => {
+  const more: Business[] = [
+    listing({ slug: 'yu-hot-pot', name: { en: 'Yu Tian Xia Hot Pot' }, city: 'Mesa' }),
+    listing({ slug: 'e-hot-pot', name: { en: 'eHotPot' }, description: { en: 'Chinese and Taiwanese hot pot and noodle soups' } }),
+    listing({ slug: 'tofu-house', name: { en: 'Hodori' }, description: { en: 'Korean soon tofu hot pots and stews' } }),
+    listing({ slug: 'tasty-pot', name: { en: 'Tasty Pot' }, description: { en: '', zh: '台式火鍋連鎖店' } }),
+    listing({
+      slug: 'comfort-food',
+      name: { en: "George's Chinese Cuisine" },
+      description: { en: 'Orange chicken, pot stickers and hot and sour soup', zh: '鍋貼與酸辣湯' },
+    }),
+    listing({ slug: 'immigration-law', categorySlug: 'legal-finance', profession: 'attorney', name: { en: 'Joyce Huang, PLLC' }, searchAliases: ['移民律師'] }),
+    listing({
+      slug: 'bar-association',
+      categorySlug: 'legal-finance',
+      name: { en: 'Asian American Bar Association' },
+      description: { en: 'Find an attorney', zh: '尋找律師' },
+    }),
+    listing({
+      slug: 'merrill-advisor',
+      categorySlug: 'legal-finance',
+      profession: 'financial-advisor',
+      name: { en: 'Jane Zheng, Merrill' },
+      description: { en: "Works with clients' tax advisors and attorneys on estate taxes", zh: '與客戶的稅務顧問及律師合作' },
+    }),
+    listing({
+      slug: 'ex-lawyer-realtor',
+      categorySlug: 'real-estate',
+      profession: 'realtor',
+      name: { en: 'Jill Yen' },
+      description: { en: 'Before real estate she practiced law; she advises investors.', zh: '從事房地產前曾執業律師，協助投資客' },
+    }),
+    listing({
+      slug: 'insured-dentist',
+      categorySlug: 'medical',
+      profession: 'dentist',
+      name: { en: 'API Dental Group' },
+      shortDescription: { en: 'Accepts most insurance', zh: '接受多數保險' },
+    }),
+    listing({ slug: 'state-farm', categorySlug: 'legal-finance', profession: 'insurance', name: { en: 'Katie Lau, State Farm Agent' } }),
+    listing({
+      slug: 'insurance-plus-books',
+      categorySlug: 'legal-finance',
+      profession: 'insurance',
+      name: { en: 'Wong Insurance Agency' },
+      searchAliases: ['bookkeeping', '記帳'],
+    }),
+  ];
+  const find = (query: string) => filterBusinessesBySearch(more, query, context).map((business) => business.slug);
+
+  it('finds English-only hot pot places for 火鍋, and keeps "hot pot" together', () => {
+    const hotPot = ['yu-hot-pot', 'e-hot-pot', 'tofu-house', 'tasty-pot'];
+    expect(find('火鍋')).toEqual(hotPot);
+    expect(find('火锅')).toEqual(hotPot);
+    expect(find('麻辣火鍋')).toEqual(hotPot);
+    // "hot and sour soup" plus "pot stickers" is not hot pot.
+    expect(find('hot pot')).toEqual(hotPot);
+    expect(find('hot pots')).toEqual(hotPot);
+    expect(find('hotpot')).toEqual(hotPot);
+    // Single words still match anywhere.
+    expect(find('pot')).toContain('comfort-food');
+  });
+
+  it('does not find a listing recorded as another profession by a mention in its description', () => {
+    expect(find('律師')).toEqual(['immigration-law', 'bar-association']);
+    expect(find('lawyer')).toEqual(['immigration-law', 'bar-association']);
+    expect(find('attorney')).toEqual(['immigration-law', 'bar-association']);
+    expect(find('國語律師')).toEqual([]);
+    expect(find('保險')).toEqual(['state-farm', 'insurance-plus-books']);
+    expect(find('insurance')).toEqual(['state-farm', 'insurance-plus-books']);
+    // Names, services and search aliases still count for another profession.
+    expect(find('記帳')).toEqual(['insurance-plus-books']);
+    expect(find('移民律師')).toEqual(['immigration-law', 'bar-association']);
+  });
+
+  it('leaves topic words alone: 投資 still finds a realtor who works with investors', () => {
+    expect(find('投資')).toContain('ex-lawyer-realtor');
+  });
+});
+
 describe('directory page search (#545)', () => {
   it('returns results for Chinese queries on the directory listings', async () => {
     for (const query of ['醫生', '地產經紀', '會計', '牙醫', '医生', '会计']) {

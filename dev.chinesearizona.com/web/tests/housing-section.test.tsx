@@ -33,7 +33,7 @@ describe('HousingListingsSection', () => {
     expect(html).toContain('Chandler');
     expect(html).toContain('I-10');
     expect(html).toContain('US 60');
-    expect(html).toContain('Static city orientation');
+    expect(html).toContain('Compare the area first, then look at homes');
     expect(html).not.toContain('local center');
     expect(html).not.toContain('airport / work');
     expect(html).not.toContain('check by actual drive time');
@@ -49,8 +49,8 @@ describe('HousingListingsSection', () => {
 
       expect(html).toContain('Relocation and Newcomer');
       expect(html).toContain('Greater Phoenix map');
-      expect(html).toContain('Static city orientation');
-      expect(html).toContain('Open full city search');
+      expect(html).toContain('Compare the area first, then look at homes');
+      expect(html).toContain('See Chandler homes on Redfin');
       expect(html).not.toContain('Live housing listings are temporarily unavailable');
       expect(html).not.toContain('local center');
       expect(html).not.toContain('airport / work');

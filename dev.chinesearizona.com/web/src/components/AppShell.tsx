@@ -43,7 +43,7 @@ export function AppShell({ children, site, newsIsFresh = false, linkedCategorySl
       <main lang={lang} className="flex flex-1 flex-col">
         {children}
       </main>
-      <Footer site={site} linkedCategorySlugs={linkedCategorySlugs} />
+      <Footer site={site} linkedCategorySlugs={linkedCategorySlugs} newsIsFresh={newsIsFresh} />
     </>
   );
 }
