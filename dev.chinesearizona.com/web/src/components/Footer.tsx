@@ -15,10 +15,14 @@ function oppositeCopy(locale: string, en: string, zh: string) {
 export default function Footer({
   site = defaultSiteProfile,
   linkedCategorySlugs = [],
+  newsIsFresh = false,
 }: {
   site?: SiteProfile;
   // Categories with 3+ public listings; others are not linked (#562).
   linkedCategorySlugs?: string[];
+  // Same freshness rule that hides the header's News link (#546); the newsletter
+  // box promises news only while there is recent news (#614).
+  newsIsFresh?: boolean;
 }) {
   const pathname = usePathname();
   const locale = localeFromPath(pathname);
@@ -110,9 +114,13 @@ export default function Footer({
                   </span>
                 </h4>
                 <p className="mt-1 text-[10px] leading-[1.25] text-[#6f5b50]">
-                  {locale === 'zh'
-                    ? '接收最新新聞、活動與商家更新。'
-                    : 'Get the latest news, events, and business updates.'}
+                  {newsIsFresh
+                    ? locale === 'zh'
+                      ? '接收最新新聞、活動與商家更新。'
+                      : 'Get the latest news, events, and business updates.'
+                    : locale === 'zh'
+                      ? '接收活動與商家更新。'
+                      : 'Get event and business updates.'}
                 </p>
               </div>
 
