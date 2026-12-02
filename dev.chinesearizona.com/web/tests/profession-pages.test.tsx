@@ -108,14 +108,14 @@ describe('profession list', () => {
 });
 
 describe('profession pages', () => {
-  it('say Chinese-speaking only with three or more listings that record a Chinese language', async () => {
-    const listings = await buildListings([...dentists(3, 4), { slug: 'gp', category: 'medical', profession: 'physician', languages: ['English'] }]);
+  it('say Chinese-speaking in the title only when every listing records a Chinese language (#614)', async () => {
+    const listings = await buildListings([...dentists(3, 3), { slug: 'gp', category: 'medical', profession: 'physician', languages: ['English'] }]);
     const { professionMetadata } = await loadWithListings(listings);
 
     const en = await professionMetadata('en', 'medical', 'dentists', site);
     const zh = await professionMetadata('zh', 'medical', 'dentists', site);
     expect(en?.title).toBe('Chinese-Speaking Dentists in Phoenix Metro & Arizona | ChineseArizona');
-    expect(en?.description).toContain('4 listings, 3 of them with a Chinese language on record (Mandarin, Cantonese, Taiwanese or Chinese)');
+    expect(en?.description).toContain('3 listings, 3 of them with a Chinese language on record (Mandarin, Cantonese, Taiwanese or Chinese)');
     expect(zh?.title).toBe('大鳳凰城與亞利桑那會說中文的牙醫 | ChineseArizona');
     expect(zh?.description).toContain('其中 3 筆登記可用中文服務（國語、粵語、台語或中文）');
     expect(en?.alternates).toMatchObject({
@@ -123,6 +123,36 @@ describe('profession pages', () => {
       languages: { zh: 'https://chinesearizona.com/zh/business/category/medical/dentists' },
     });
     expect(zh?.alternates?.canonical).toBe('https://chinesearizona.com/zh/business/category/medical/dentists');
+  });
+
+  it('keep the plain title over a mixed list, and say how many speak Chinese in the description (#614)', async () => {
+    // Like the live dentists page: 4 record a Chinese language, 1 does not.
+    const listings = await buildListings(dentists(4, 5));
+    const { professionMetadata, ProfessionPageView } = await loadWithListings(listings);
+
+    const en = await professionMetadata('en', 'medical', 'dentists', site);
+    const zh = await professionMetadata('zh', 'medical', 'dentists', site);
+    expect(en?.title).toBe('Dentists in Phoenix Metro & Arizona | ChineseArizona');
+    expect(en?.description).toContain('5 listings, 4 of them with a Chinese language on record');
+    expect(zh?.title).toBe('大鳳凰城與亞利桑那牙醫 | ChineseArizona');
+    expect(zh?.description).toContain('共 5 筆，其中 4 筆登記可用中文服務');
+
+    const html = renderToStaticMarkup(
+      (await ProfessionPageView({ locale: 'zh', category: 'medical', profession: 'dentists', site }))!
+    );
+    const h1 = html.match(/<h1[^>]*>([^<]*)<\/h1>/)?.[1];
+    expect(h1).toBe('大鳳凰城與亞利桑那牙醫');
+    // The Chinese-speaking section heading stays, over only those four.
+    expect(html).toContain('會說中文的牙醫（4）');
+    const chineseGroup = html.slice(
+      html.indexOf('data-listing-group="chinese-speaking"'),
+      html.indexOf('data-listing-group="other"')
+    );
+    expect(chineseGroup).toContain('商家 dentist-3');
+    expect(chineseGroup).not.toContain('商家 dentist-4');
+    expect(html.slice(html.indexOf('data-listing-group="other"'))).toContain('商家 dentist-4');
+    // Nothing is sponsored, so there is no sponsor fine print either.
+    expect(html).not.toContain('贊助排序只會影響');
   });
 
   it('keep the plain wording when fewer than three record a Chinese language', async () => {
