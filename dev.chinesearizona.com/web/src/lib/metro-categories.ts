@@ -285,6 +285,13 @@ export function splitChineseSpeakingListings(listings: Business[]): {
   return { chineseSpeaking, others };
 }
 
+// Chinese-speaking listings first, then the rest, each in their own order: the
+// order a grouped list shows in, so paging keeps them first (#619).
+export function orderChineseSpeakingFirst(listings: Business[]): Business[] {
+  const { chineseSpeaking, others } = splitChineseSpeakingListings(listings);
+  return [...chineseSpeaking, ...others];
+}
+
 export function countChineseSpeakingListings(listings: Business[]): number {
   return splitChineseSpeakingListings(listings).chineseSpeaking.length;
 }

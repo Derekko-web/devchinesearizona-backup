@@ -50,14 +50,14 @@ describe('footer newsletter line follows the News freshness rule (#614)', () => 
   });
 });
 
-describe('seed author profiles are gone (#614)', () => {
-  it('returns no page and no metadata for the two seed authors, so both URLs are 404', async () => {
+describe('made-up sample profiles are gone (#614, #619)', () => {
+  it('returns no page and no metadata for the four sample people, so their URLs are 404', async () => {
     const [{ ProfilePageView }, { profileMetadata }] = await Promise.all([
       import('@/views/profile-page'),
       import('@/lib/page-metadata'),
     ]);
 
-    for (const slug of ['phoenix-community-team', 'newcomer-derek']) {
+    for (const slug of ['phoenix-community-team', 'newcomer-derek', 'grace-lin', 'dr-jason-wu']) {
       for (const locale of ['zh', 'en'] as const) {
         expect(await ProfilePageView({ locale, slug }), `${locale} ${slug}`).toBeNull();
         expect(profileMetadata(locale, slug), `${locale} ${slug}`).toBeNull();
