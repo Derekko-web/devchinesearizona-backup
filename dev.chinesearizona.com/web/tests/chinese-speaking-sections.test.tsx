@@ -155,6 +155,25 @@ describe('category pages with enough Chinese-speaking listings', () => {
     expect(cityZh?.title).toBe('梅薩醫師與診所・中文服務 | ChineseArizona');
   });
 
+  it('keep the counted title on page 2 and later, with the page number and out of search (#619, #627)', async () => {
+    const languages: LanguageOption[][] = [
+      ...Array.from({ length: 14 }, (): LanguageOption[] => ['Mandarin']),
+      ...Array.from({ length: 12 }, (): LanguageOption[] => ['English']),
+    ];
+    const { metroCategoryMetadata, cityCategoryMetadata } = await loadWithListings(await clinics(languages));
+
+    const first = await metroCategoryMetadata('en', 'medical', siteProfiles.arizona);
+    expect(first?.title).toBe('14 Chinese-Speaking Doctors & Clinics in Phoenix Metro & Arizona | ChineseArizona');
+    expect(first?.robots).toBeUndefined();
+    const second = await metroCategoryMetadata('zh', 'medical', siteProfiles.arizona, 2);
+    expect(second?.title).toBe('大鳳凰城與亞利桑那醫師與診所・14 家中文服務（第 2 頁） | ChineseArizona');
+    expect(second?.robots).toEqual({ index: false, follow: true });
+    const cityPage2 = await cityCategoryMetadata('en', 'mesa', 'medical', siteProfiles.arizona, 2);
+    expect(cityPage2?.title).toBe('14 Chinese-Speaking Doctors & Clinics in Mesa, AZ (Page 2) | ChineseArizona');
+    expect(cityPage2?.robots).toEqual({ index: false, follow: true });
+    expect(await metroCategoryMetadata('en', 'medical', siteProfiles.arizona, 3)).toBeNull();
+  });
+
   it('keep the plain title when the Chinese-speaking listings are half or fewer (#627)', async () => {
     const listings = await clinics([['Mandarin'], ['Cantonese'], ['Taiwanese'], ['English'], ['English'], ['English']]);
     const { metroCategoryMetadata, cityCategoryMetadata } = await loadWithListings(listings);
