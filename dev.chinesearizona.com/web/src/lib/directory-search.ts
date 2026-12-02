@@ -10,6 +10,9 @@
 //   Simplified → Traditional character map.
 // A query with several words (or several known terms run together, as in
 // 國語牙醫) must match every one of them.
+// - A word that names a profession (律師, 保險, 會計) does not find a listing
+//   recorded as another profession just because its description mentions the
+//   word: a dentist that accepts insurance is not an insurance agent (#622).
 
 import { businessCategories } from '@/data/platform-data';
 import simplifiedSearchAliases from '@/data/search-simplified-aliases.json';
@@ -74,10 +77,13 @@ const SEARCH_CONCEPTS: SearchConcept[] = [
     keywords: ['attorney', 'lawyer', 'law office', 'law firm', 'law group', '律師'],
   },
   {
-    terms: ['理財', '理財顧問', '財務顧問', '財務規劃', '投資'],
+    terms: ['理財', '理財顧問', '財務顧問', '財務規劃'],
     professions: ['financial-advisor'],
     keywords: ['financial advis', 'financial plan', 'wealth', '理財'],
   },
+  // 投資 names a topic, not a profession: realtors (investment property) and
+  // immigration lawyers (investor visas) stay in its results.
+  { terms: ['投資'], keywords: ['financial advis', 'financial plan', 'wealth', '理財'] },
   {
     terms: ['中文學校', '中文班', '中文課', '學中文', '語言學校', '華語學校'],
     professions: ['language-school'],
@@ -88,6 +94,10 @@ const SEARCH_CONCEPTS: SearchConcept[] = [
   {
     terms: ['餐廳', '餐館', '美食', '吃飯', '小吃', '中餐', '中餐館', '中餐廳', '飯館', '外賣', 'restaurant'],
     categories: ['dining'],
+  },
+  {
+    terms: ['火鍋', '涮涮鍋', '麻辣鍋', 'hot pot', 'hotpot', 'shabu'],
+    keywords: ['hot pot', 'hotpot', 'shabu', '火鍋', '涮涮鍋', '麻辣鍋'],
   },
   { terms: ['超市', '超級市場', 'supermarket', 'grocery'], keywords: ['supermarket', 'grocery', 'market', '超市'] },
   { terms: ['購物', '商店', '購物中心'], categories: ['shopping'] },
@@ -155,6 +165,8 @@ export type DirectorySearchContext = {
 type ConceptIndex = {
   byTerm: Map<string, SearchConcept[]>;
   longestChineseTerm: number;
+  // Most words in an English term ("hot pot" is 2).
+  longestWordTerm: number;
 };
 
 function buildConceptIndex(context: DirectorySearchContext): ConceptIndex {
@@ -164,16 +176,19 @@ function buildConceptIndex(context: DirectorySearchContext): ConceptIndex {
   }));
   const byTerm = new Map<string, SearchConcept[]>();
   let longestChineseTerm = 0;
+  let longestWordTerm = 1;
   for (const concept of [...SEARCH_CONCEPTS, ...cityConcepts]) {
     for (const rawTerm of concept.terms) {
       const term = normalizeSearchText(rawTerm);
       byTerm.set(term, [...(byTerm.get(term) ?? []), concept]);
       if (CJK_CHARACTER.test(term)) {
         longestChineseTerm = Math.max(longestChineseTerm, term.length);
+      } else {
+        longestWordTerm = Math.max(longestWordTerm, term.split(' ').length);
       }
     }
   }
-  return { byTerm, longestChineseTerm };
+  return { byTerm, longestChineseTerm, longestWordTerm };
 }
 
 // Known terms inside a run of Chinese, longest first: 國語牙醫 → 國語 + 牙醫.
@@ -207,6 +222,27 @@ function wordForms(word: string): string[] {
   return forms;
 }
 
+// English words, with a known term of several words kept together: "hot pot"
+// is one part, so "hot and sour soup" plus "pot stickers" is not a match.
+function wordParts(words: string[], index: ConceptIndex): QueryPart[] {
+  const parts: QueryPart[] = [];
+  let position = 0;
+  while (position < words.length) {
+    let length = Math.min(index.longestWordTerm, words.length - position);
+    for (; length >= 1; length -= 1) {
+      const leading = words.slice(position, position + length - 1);
+      const forms = wordForms(words[position + length - 1]).map((form) => [...leading, form].join(' '));
+      const concepts = forms.flatMap((form) => index.byTerm.get(form) ?? []);
+      if (length === 1 || concepts.length > 0) {
+        parts.push({ kind: 'word', forms, concepts });
+        break;
+      }
+    }
+    position += length;
+  }
+  return parts;
+}
+
 export function parseDirectorySearch(query: string | undefined, context: DirectorySearchContext = {}): DirectorySearch | null {
   const normalized = normalizeSearchText(query ?? '');
   if (!normalized) {
@@ -215,63 +251,76 @@ export function parseDirectorySearch(query: string | undefined, context: Directo
 
   const index = buildConceptIndex(context);
   const parts: QueryPart[] = [];
+  let words: string[] = [];
   for (const piece of normalized.match(QUERY_PARTS) ?? []) {
     if (CJK_CHARACTER.test(piece)) {
+      parts.push(...wordParts(words, index));
+      words = [];
       parts.push({ kind: 'chinese', text: piece, concepts: findChineseConcepts(piece, index) });
       continue;
     }
-    for (const word of toWords(piece).split(' ').filter(Boolean)) {
-      const forms = wordForms(word);
-      const concepts = forms.flatMap((form) => index.byTerm.get(form) ?? []);
-      parts.push({ kind: 'word', forms, concepts });
-    }
+    words.push(...toWords(piece).split(' ').filter(Boolean));
   }
+  parts.push(...wordParts(words, index));
 
   return parts.length > 0 ? { parts } : null;
 }
 
-type SearchableListing = {
+type SearchableText = {
   text: string;
   words: string;
 };
 
-function searchableListing(business: Business, context: DirectorySearchContext): SearchableListing {
-  const category = businessCategories.find((item) => item.slug === business.categorySlug);
-  const profession = business.profession ? getProfessionDefinition(business.profession) : undefined;
-  const text = normalizeSearchText(
-    [
-      business.name.en,
-      business.name.zh ?? '',
-      business.shortDescription.en,
-      business.shortDescription.zh ?? '',
-      business.description.en,
-      business.description.zh ?? '',
-      ...business.services.flatMap((service) => [service.en, service.zh ?? '']),
-      business.city,
-      context.cityNamesZh?.[business.city] ?? '',
-      business.region,
-      business.address ?? '',
-      business.serviceAreaText ?? '',
-      ...business.searchAliases,
-      category?.name.en ?? '',
-      category?.name.zh ?? '',
-      profession?.label.en ?? '',
-      profession?.label.zh ?? '',
-    ].join(' ')
-  );
+type SearchableListing = {
+  // Everything a reader can see on the listing.
+  all: SearchableText;
+  // What the listing is: names, services, search aliases, place, category and
+  // profession, without the descriptions.
+  identity: SearchableText;
+};
+
+function searchableText(values: string[]): SearchableText {
+  const text = normalizeSearchText(values.join(' '));
   return { text, words: ` ${toWords(text)} ` };
 }
 
-function containsWordStart(listing: SearchableListing, phrase: string): boolean {
+function searchableListing(business: Business, context: DirectorySearchContext): SearchableListing {
+  const category = businessCategories.find((item) => item.slug === business.categorySlug);
+  const profession = business.profession ? getProfessionDefinition(business.profession) : undefined;
+  const identity = [
+    business.name.en,
+    business.name.zh ?? '',
+    ...business.services.flatMap((service) => [service.en, service.zh ?? '']),
+    business.city,
+    context.cityNamesZh?.[business.city] ?? '',
+    business.region,
+    business.address ?? '',
+    business.serviceAreaText ?? '',
+    ...business.searchAliases,
+    category?.name.en ?? '',
+    category?.name.zh ?? '',
+    profession?.label.en ?? '',
+    profession?.label.zh ?? '',
+  ];
+  const descriptions = [
+    business.shortDescription.en,
+    business.shortDescription.zh ?? '',
+    business.description.en,
+    business.description.zh ?? '',
+  ];
+  return { all: searchableText([...identity, ...descriptions]), identity: searchableText(identity) };
+}
+
+function containsWordStart(listing: SearchableText, phrase: string): boolean {
   return listing.words.includes(` ${phrase}`);
 }
 
-function containsKeyword(listing: SearchableListing, keyword: string): boolean {
+function containsKeyword(listing: SearchableText, keyword: string): boolean {
   const normalized = normalizeSearchText(keyword);
   return CJK_CHARACTER.test(normalized) ? listing.text.includes(normalized) : containsWordStart(listing, toWords(normalized));
 }
 
-function matchesConcept(business: Business, listing: SearchableListing, concept: SearchConcept): boolean {
+function matchesConcept(business: Business, listing: SearchableText, concept: SearchConcept): boolean {
   return Boolean(
     concept.categories?.includes(business.categorySlug) ||
       (business.profession && concept.professions?.includes(business.profession)) ||
@@ -283,11 +332,24 @@ function matchesConcept(business: Business, listing: SearchableListing, concept:
 
 // Within one Chinese run, each known term must match (國語牙醫: Mandarin AND
 // dentist); several terms of the same kind are alternatives.
-function matchesConcepts(business: Business, listing: SearchableListing, concepts: SearchConcept[]): boolean {
+function matchesConcepts(business: Business, listing: SearchableText, concepts: SearchConcept[]): boolean {
   return concepts.length > 0 && concepts.every((concept) => matchesConcept(business, listing, concept));
 }
 
-function matchesPart(business: Business, listing: SearchableListing, part: QueryPart): boolean {
+// 律師 names attorneys. A listing recorded as another profession (a financial
+// advisor who works with clients' attorneys, a realtor who once practised
+// law) is not found by a mention in its descriptions; its name, services and
+// search aliases still count (#622).
+function namesAnotherProfession(business: Business, part: QueryPart): boolean {
+  if (!business.profession) {
+    return false;
+  }
+  const named = part.concepts.flatMap((concept) => concept.professions ?? []);
+  return named.length > 0 && !named.includes(business.profession);
+}
+
+function matchesPart(business: Business, searchable: SearchableListing, part: QueryPart): boolean {
+  const listing = namesAnotherProfession(business, part) ? searchable.identity : searchable.all;
   if (part.kind === 'chinese') {
     return listing.text.includes(part.text) || matchesConcepts(business, listing, part.concepts);
   }
