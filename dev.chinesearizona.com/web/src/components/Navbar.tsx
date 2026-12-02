@@ -5,7 +5,7 @@ import { Heart, Menu, Plus, UserRound, X } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useState, type MouseEvent } from 'react';
+import { Suspense, useState, useSyncExternalStore, type MouseEvent } from 'react';
 
 import { useAuth } from '@/components/auth/AuthProvider';
 import { canServeArizonaOnlyContent } from '@/lib/arizona-only-routes';
@@ -47,6 +47,10 @@ function accountHandle(user: User): string {
 
 function accountInitial(label: string): string {
   return label.charAt(0).toUpperCase() || 'A';
+}
+
+function subscribeToNothing() {
+  return () => {};
 }
 
 function oppositeCopy(locale: string, en: string, zh: string) {
@@ -92,7 +96,15 @@ export default function Navbar({
   const currentSearch = searchParams.toString();
   const locale = localeFromPath(pathname);
   const currentPath = appendSearch(pathname, currentSearch);
-  const { isLoading, signOut, user } = useAuth();
+  const auth = useAuth();
+  // The header sits in its own Suspense boundary, so the sign-in check can finish
+  // before it hydrates. Until then it renders what the server rendered (no user,
+  // still loading when Supabase is set up); otherwise React throws the server
+  // header away and logs a hydration error (#615).
+  const isHydrated = useSyncExternalStore(subscribeToNothing, () => true, () => false);
+  const { signOut } = auth;
+  const user = isHydrated ? auth.user : null;
+  const isLoading = isHydrated ? auth.isLoading : auth.isConfigured;
   const canShowArizonaOnlyLinks = canServeArizonaOnlyContent(site);
   // The rendered links carry no per-page return path, so crawlers see one
   // sign-in URL instead of one per page and filter combination (they walked

@@ -195,6 +195,29 @@ describe('public chrome', () => {
     expect(navbarHtml).toMatch(/href="\/zh\/auth\/login" rel="nofollow"/);
     expect(navbarHtml).toMatch(/href="\/zh\/auth\/join" rel="nofollow"/);
   });
+
+  it('renders the account area as the server did until the header hydrates (#615)', async () => {
+    const Navbar = (await import('@/components/Navbar')).default;
+
+    // The sign-in check finished before the header hydrated: the first render
+    // must still match the server HTML (loading placeholder), not the account menu.
+    useAuthMock.mockReturnValue({
+      user: { id: 'u1', email: 'owner@example.com', user_metadata: {} },
+      isLoading: false,
+      isConfigured: true,
+      signOut: vi.fn(async () => null),
+    });
+    const configured = renderToStaticMarkup(<Navbar />);
+    expect(configured).toContain('animate-pulse');
+    expect(configured).not.toContain('帳號選單');
+    expect(configured).toMatch(/<a href="\/zh\/auth\/login" rel="nofollow" aria-label="收藏"/);
+
+    // Without Supabase the server renders the sign-in link, so the first render does too.
+    useAuthMock.mockReturnValue({ user: null, isLoading: false, isConfigured: false, signOut: vi.fn(async () => null) });
+    const unconfigured = renderToStaticMarkup(<Navbar />);
+    expect(unconfigured).not.toContain('animate-pulse');
+    expect(unconfigured).toMatch(/href="\/zh\/auth\/login" rel="nofollow" aria-label="登入"/);
+  });
 });
 
 describe('no live-news claims (#546)', () => {

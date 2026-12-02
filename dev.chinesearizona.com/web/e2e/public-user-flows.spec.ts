@@ -219,6 +219,8 @@ test.describe('signed-out auth and form validation', () => {
     await page.goto('/add-business');
 
     await expect(page.getByRole('heading', { level: 1, name: 'Claim or add a business' })).toBeVisible();
+    // The three boxes are in the page once, not once per screen size (#615).
+    await expect(page.getByText('Quick approval', { exact: true })).toHaveCount(1);
     await expect(page.getByText('Account required')).toBeVisible();
     await expect(page.getByRole('heading', { level: 2, name: 'Log in to claim or add a business' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Log in or sign up' })).toHaveAttribute(
@@ -230,19 +232,20 @@ test.describe('signed-out auth and form validation', () => {
   test('names the listing and puts sign-in first when claiming from a listing page', async ({ page }) => {
     await page.goto('/add-business?businessName=China%20Chili&businessSlug=china-chili-phoenix');
 
-    const signIn = page.getByRole('heading', { level: 2, name: 'Sign in to claim China Chili' });
-    await expect(signIn).toBeVisible();
+    // The business name is the page heading and sign-in is on the first screen (#615).
+    await expect(page.getByRole('heading', { level: 1, name: 'Sign in to claim China Chili' })).toBeVisible();
     await expect(page.getByText('Account required')).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Log in or sign up' })).toHaveAttribute(
-      'href',
-      /\/auth\/login\?next=%2Fadd-business%3F.*china-chili-phoenix/
-    );
-
-    // The claim step comes before the page intro (#543).
-    const intro = page.getByRole('heading', { level: 1, name: 'Claim or add a business' });
+    const signIn = page.getByRole('link', { name: 'Log in or sign up' });
+    await expect(signIn).toHaveAttribute('href', /\/auth\/login\?next=%2Fadd-business%3F.*china-chili-phoenix/);
     const signInBox = await signIn.boundingBox();
-    const introBox = await intro.boundingBox();
-    expect(signInBox && introBox && signInBox.y < introBox.y).toBe(true);
+    const viewport = page.viewportSize();
+    expect(signInBox && viewport && signInBox.y + signInBox.height <= viewport.height).toBe(true);
+    await expect(page.getByRole('heading', { name: 'What happens next' })).toBeVisible();
+
+    // Nothing repeats: no general intro, no three boxes, no generic workflow.
+    await expect(page.getByRole('heading', { name: 'Claim or add a business' })).toHaveCount(0);
+    await expect(page.getByText('Quick approval', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('From request to live profile')).toHaveCount(0);
   });
 
   test('validates login form fields before attempting authentication', async ({ page }) => {

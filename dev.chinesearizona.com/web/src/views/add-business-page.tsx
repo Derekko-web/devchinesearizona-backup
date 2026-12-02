@@ -4,8 +4,10 @@ import Link from 'next/link';
 
 import { BusinessClaimForm } from '@/components/forms/BusinessClaimForm';
 import { advertisePath } from '@/lib/advertise';
-import { getDirectoryBusinesses } from '@/lib/directory';
+import { getBusinessCategories } from '@/lib/content';
+import { getDirectoryBusinessBySlug, getDirectoryBusinesses } from '@/lib/directory';
 import { t } from '@/lib/i18n';
+import { getLocalizedCityName } from '@/lib/metro-categories';
 import { withLocale } from '@/lib/routing';
 import { defaultSiteProfile, hasLiveDirectoryData, type SiteProfile } from '@/lib/site-config';
 import type { Locale } from '@/lib/types';
@@ -23,6 +25,23 @@ export async function AddBusinessPageView({
   site?: SiteProfile;
 }) {
   const businesses = hasLiveDirectoryData(site) ? await getDirectoryBusinesses({}, { limit: 200, site }) : [];
+  // From a listing's claim strip: look the listing up by its slug (not only in the
+  // first 200), so the page names it in this locale and knows its category and city.
+  const claimedBusiness =
+    searchParams?.businessSlug && hasLiveDirectoryData(site)
+      ? await getDirectoryBusinessBySlug(searchParams.businessSlug, { site })
+      : undefined;
+  const claimedCategory = claimedBusiness
+    ? getBusinessCategories().find((item) => item.slug === claimedBusiness.categorySlug)
+    : undefined;
+  const claimingListing = claimedBusiness
+    ? {
+        name: t(claimedBusiness.name, locale),
+        place: [claimedCategory ? t(claimedCategory.name, locale) : undefined, getLocalizedCityName(claimedBusiness.city, site, locale)]
+          .filter(Boolean)
+          .join(' · '),
+      }
+    : undefined;
   const trustFacts = [
     {
       icon: ShieldCheck,
@@ -83,6 +102,24 @@ export async function AddBusinessPageView({
           : 'Once approved, the business goes live and the owner gets dashboard access for edits, claim tracking, and ongoing management.',
     },
   ];
+  // What happens after an owner signs in to claim a listing (#615); the sign-in
+  // card above already says how to sign in.
+  const claimSteps = [
+    {
+      title: locale === 'zh' ? '送出認領' : 'Send the claim',
+      description:
+        locale === 'zh'
+          ? '填寫簡短表單。Google Email 與商家登記的 Email 相同時立即核准；其他認領由我們人工審核，通常在一個工作天內完成。'
+          : 'Fill in a short form. It is approved right away when your Google email matches the listing; otherwise we review it by hand, usually within one business day.',
+    },
+    {
+      title: locale === 'zh' ? '管理你的商家頁面' : 'Manage your listing',
+      description:
+        locale === 'zh'
+          ? '核准後在商家後台更新資料、加入照片，並查看客人的點擊與詢問。'
+          : 'Once approved, update details, add photos, and see customer clicks and inquiries in your dashboard.',
+    },
+  ];
   const operatingPrinciples = [
     locale === 'zh'
       ? '重視可搜尋、可維護、可驗證，而不是一次性聊天推薦。'
@@ -113,9 +150,30 @@ export async function AddBusinessPageView({
       : 'Arizona Chinese business storefront'
     : t(site.home.heroImageAlt, locale);
 
-  // From a listing's "Claim this listing free" link (#543), the claim step
-  // comes first, so the owner sees it without scrolling past the intro.
+  // From a listing's "Claim this listing free" link (#543).
   const claimingExisting = Boolean(searchParams?.businessSlug);
+  // Shown under the sign-in card only (#615): once signed in, the form says the same
+  // by its Send button.
+  const claimNextSteps = (
+    <div className="border-y border-[#d9cbbd] bg-[#f7f1e8]">
+      <h2 className="border-b border-[#ded2c5] p-5 text-xl font-semibold leading-tight text-[#2c2722] [font-family:var(--font-display)]">
+        {locale === 'zh' ? '接下來會怎樣' : 'What happens next'}
+      </h2>
+      <ol className="divide-y divide-[#ded2c5]">
+        {claimSteps.map((step, index) => (
+          <li key={step.title} className="grid grid-cols-[2rem_1fr] gap-3 px-5 py-4">
+            <span className="text-sm font-black text-[#bd2730] [font-variant-numeric:tabular-nums]">
+              {index + 1}
+            </span>
+            <span>
+              <span className="block text-sm font-semibold text-[#3d342e]">{step.title}</span>
+              <span className="mt-1 block text-sm leading-6 text-[#6d6258]">{step.description}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
   const formSection = (
     <section className="border-b border-[#ded5c9] bg-[#fbf7f0]">
       <div className="mx-auto max-w-7xl px-4 py-7 sm:px-6 sm:py-9 lg:px-8">
@@ -125,51 +183,60 @@ export async function AddBusinessPageView({
             businesses={businesses}
             initialBusinessName={searchParams?.businessName}
             initialBusinessSlug={searchParams?.businessSlug}
+            claimingListing={claimingListing}
+            signedOutNextSteps={claimingExisting ? claimNextSteps : undefined}
           />
 
           <aside className="homepage-rise homepage-rise-delay-2 lg:sticky lg:top-24 lg:self-start">
-            <div className="border-y border-[#d9cbbd] bg-[#f7f1e8]">
-              <div className="border-b border-[#ded2c5] p-5">
-                <p className="text-xs font-semibold tracking-[0.16em] text-[#8b8176]">
-                  {locale === 'zh' ? '上架流程' : 'LISTING WORKFLOW'}
-                </p>
-                <h2 className="mt-2 text-2xl font-semibold leading-tight tracking-tight text-[#2c2722] [font-family:var(--font-display)]">
-                  {locale === 'zh' ? '從提交到上架的節奏' : 'From request to live profile'}
-                </h2>
-              </div>
+            {claimingExisting ? null : (
+              <>
+                <div className="border-y border-[#d9cbbd] bg-[#f7f1e8]">
+                  <div className="border-b border-[#ded2c5] p-5">
+                    <p className="text-xs font-semibold tracking-[0.16em] text-[#8b8176]">
+                      {locale === 'zh' ? '上架流程' : 'LISTING WORKFLOW'}
+                    </p>
+                    <h2 className="mt-2 text-2xl font-semibold leading-tight tracking-tight text-[#2c2722] [font-family:var(--font-display)]">
+                      {locale === 'zh' ? '從提交到上架的節奏' : 'From request to live profile'}
+                    </h2>
+                  </div>
 
-              <ol className="divide-y divide-[#ded2c5]">
-                {workflowSteps.map((step) => (
-                  <li key={step.label} className="grid grid-cols-[3.25rem_1fr] gap-4 p-5">
-                    <span className="text-sm font-black text-[#bd2730] [font-variant-numeric:tabular-nums]">
-                      {step.label}
-                    </span>
-                    <span>
-                      <span className="block text-sm font-semibold text-[#3d342e]">{step.title}</span>
-                      <span className="mt-1 block text-sm leading-6 text-[#6d6258]">{step.description}</span>
-                    </span>
-                  </li>
-                ))}
-              </ol>
-            </div>
+                  <ol className="divide-y divide-[#ded2c5]">
+                    {workflowSteps.map((step) => (
+                      <li key={step.label} className="grid grid-cols-[3.25rem_1fr] gap-4 p-5">
+                        <span className="text-sm font-black text-[#bd2730] [font-variant-numeric:tabular-nums]">
+                          {step.label}
+                        </span>
+                        <span>
+                          <span className="block text-sm font-semibold text-[#3d342e]">{step.title}</span>
+                          <span className="mt-1 block text-sm leading-6 text-[#6d6258]">{step.description}</span>
+                        </span>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
 
-            <div className="mt-5 border-l-4 border-[#bd2730] bg-[#f7f1e8]">
-              <div className="p-5">
-                <h2 className="text-xl font-semibold leading-tight text-[#2c2722] [font-family:var(--font-display)]">
-                  {locale === 'zh' ? '平台營運原則' : 'Platform operating principles'}
-                </h2>
-                <ul className="mt-4 space-y-3 text-sm leading-6 text-[#6d6258]">
-                  {operatingPrinciples.map((principle) => (
-                    <li key={principle} className="flex gap-3">
-                      <CheckCircle2 className="mt-0.5 h-4 w-4 flex-shrink-0 text-[#bd2730]" aria-hidden="true" />
-                      <span>{principle}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </div>
+                <div className="mt-5 border-l-4 border-[#bd2730] bg-[#f7f1e8]">
+                  <div className="p-5">
+                    <h2 className="text-xl font-semibold leading-tight text-[#2c2722] [font-family:var(--font-display)]">
+                      {locale === 'zh' ? '平台營運原則' : 'Platform operating principles'}
+                    </h2>
+                    <ul className="mt-4 space-y-3 text-sm leading-6 text-[#6d6258]">
+                      {operatingPrinciples.map((principle) => (
+                        <li key={principle} className="flex gap-3">
+                          <CheckCircle2 className="mt-0.5 h-4 w-4 flex-shrink-0 text-[#bd2730]" aria-hidden="true" />
+                          <span>{principle}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              </>
+            )}
 
-            <div id="advertise-plans" className="mt-5 border border-[#ded2c5] bg-[#fbf7f0] p-5">
+            <div
+              id="advertise-plans"
+              className={`${claimingExisting ? '' : 'mt-5 '}border border-[#ded2c5] bg-[#fbf7f0] p-5`}
+            >
               <h2 className="text-xl font-semibold leading-tight text-[#2c2722] [font-family:var(--font-display)]">
                 {locale === 'zh' ? '想讓更多顧客找到你？' : 'Want more customers to find you?'}
               </h2>
@@ -191,9 +258,14 @@ export async function AddBusinessPageView({
     </section>
   );
 
+  // From a listing, the claim section is the whole page (#615): the general intro
+  // below would repeat "claim free" and name no business.
+  if (claimingExisting) {
+    return <div className="flex-grow overflow-x-hidden bg-[#f7f1e8] text-[#2c2722]">{formSection}</div>;
+  }
+
   return (
     <div className="flex-grow overflow-x-hidden bg-[#f7f1e8] text-[#2c2722]">
-      {claimingExisting ? formSection : null}
       <section className="overflow-hidden border-b border-[#ded5c9] bg-[#f7f1e8]">
         <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
           <div className="grid items-stretch gap-8 lg:grid-cols-[0.96fr_1.04fr]">
@@ -224,7 +296,7 @@ export async function AddBusinessPageView({
                   : 'Search existing coverage first, then submit a claim or a new listing request. After approval, the business enters the directory and the owner can manage details and photos from the dashboard.'}
               </p>
 
-              <div className="mt-7 hidden gap-3 sm:grid sm:grid-cols-3">
+              <div className="mt-7 grid gap-3 sm:grid-cols-3">
                 {trustFacts.map((fact) => {
                   const Icon = fact.icon;
 
@@ -277,25 +349,11 @@ export async function AddBusinessPageView({
                 </div>
               </div>
             </div>
-
-            <div className="homepage-rise homepage-rise-delay-2 grid gap-3 sm:hidden">
-              {trustFacts.map((fact) => {
-                const Icon = fact.icon;
-
-                return (
-                  <div key={fact.title} className="border-l border-[#ddcdbb] pl-4">
-                    <Icon className="h-5 w-5 text-[#bd2730]" aria-hidden="true" />
-                    <p className="mt-3 text-sm font-semibold text-[#2c2019]">{fact.title}</p>
-                    <p className="mt-1 text-xs leading-5 text-[#6d6258]">{fact.description}</p>
-                  </div>
-                );
-              })}
-            </div>
           </div>
         </div>
       </section>
 
-      {claimingExisting ? null : formSection}
+      {formSection}
     </div>
   );
 }

@@ -31,6 +31,15 @@ vi.mock('next/image', () => ({
 vi.mock('@/lib/directory', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/directory')>()),
   getDirectoryBusinesses: async () => [],
+  getDirectoryBusinessBySlug: async (slug: string) =>
+    slug === 'tak-sun-comparion-insurance-chandler'
+      ? {
+          slug,
+          name: { en: 'Tak Sun, Comparion Insurance Agency', zh: 'Tak Sun, Comparion Insurance Agency' },
+          categorySlug: 'legal-finance',
+          city: 'Chandler',
+        }
+      : undefined,
 }));
 
 const claimParams = {
@@ -48,35 +57,58 @@ beforeEach(() => {
 });
 
 describe('claim page opened from a listing', () => {
-  it('signed out: names the business and shows the sign-in step before the intro', async () => {
+  it('signed out: the business name is the heading, then sign-in, then what happens next; no repeated intro (#615)', async () => {
     const html = await render('en', claimParams);
-    const signIn = html.indexOf('Sign in to claim Tak Sun, Comparion Insurance Agency');
-    const intro = html.indexOf('Claim or add');
+    const signIn = html.indexOf('<h1 class="mt-3 text-xl font-bold text-slate-900">Sign in to claim Tak Sun, Comparion Insurance Agency</h1>');
+    const next = html.indexOf('What happens next');
 
     expect(signIn).toBeGreaterThan(-1);
-    expect(intro).toBeGreaterThan(signIn);
+    expect(next).toBeGreaterThan(signIn);
+    expect(html.match(/<h1/g)).toHaveLength(1);
     expect(html).toContain('Claiming is free. Sign in with Google or your email');
+    expect(html).toContain('your Google email matches the listing');
+    // The general intro, its three boxes and the platform principles only repeat or do not apply.
+    for (const gone of ['Claim or add a business', 'Quick approval', 'Platform operating principles', 'Submit a new business']) {
+      expect(html).not.toContain(gone);
+    }
+    expect(html).toContain('See plans and prices');
   });
 
   it('signed out in Chinese: names the business first', async () => {
     const html = await render('zh', claimParams);
     expect(html).toContain('登入以認領「Tak Sun, Comparion Insurance Agency」');
     expect(html).toContain('認領免費。可以用 Google 或 Email 登入');
+    expect(html).toContain('接下來會怎樣');
+    expect(html).not.toContain('快速核准');
   });
 
-  it('signed in: the claim form, titled with the business, comes before the intro', async () => {
+  it('signed in: the form is titled with the business and names the listing instead of asking again (#615)', async () => {
     authMock.mockReturnValue({ user: { email: 'owner@example.com', user_metadata: {} }, isLoading: false });
     const html = await render('en', claimParams);
-    const form = html.indexOf('Claim Tak Sun, Comparion Insurance Agency');
-    const intro = html.indexOf('Claim or add');
 
-    expect(form).toBeGreaterThan(-1);
-    expect(intro).toBeGreaterThan(form);
+    expect(html).toMatch(/<h1 id="business-claim-form-title"[^>]*>Claim Tak Sun, Comparion Insurance Agency<\/h1>/);
+    expect(html.match(/<h1/g)).toHaveLength(1);
     expect(html).toContain('CLAIM YOUR LISTING');
     expect(html).not.toContain('Business request intake');
+    expect(html).not.toContain('Claim or add a business');
+
+    // The listing is a fixed line; its category and city are already known.
+    expect(html).toContain('Listing you are claiming');
+    expect(html).toContain('name="businessSlug" value="tak-sun-comparion-insurance-chandler"');
+    expect(html).not.toContain('Possible duplicate listings');
+    expect(html).not.toContain('id="category"');
+    expect(html).not.toContain('id="city"');
+    expect(html).toContain('Not this one?');
+    // The Send button already says how claims are approved; no second copy below it.
+    expect(html).not.toContain('What happens next');
+
+    expect(html).toContain('Tak Sun, Comparion Insurance Agency</span><span class="text-[#6d6258]"> · ');
+    expect(html).toContain('Chandler');
 
     const zh = await render('zh', claimParams);
-    expect(zh).toContain('認領「Tak Sun, Comparion Insurance Agency」');
+    expect(zh).toContain('要認領的商家');
+    expect(zh).toContain('錢德勒');
+    expect(zh).not.toContain('找到可能重複的商家');
   });
 
   it('says how claims are really approved, and labels the button for a claim (#584)', async () => {
@@ -84,11 +116,10 @@ describe('claim page opened from a listing', () => {
 
     const claim = await render('en', claimParams);
     expect(claim).toContain('your Google email matches the email on the listing, your claim is approved right away');
-    expect(claim).toContain('usually within one business day');
+    expect(claim).toContain('Other claims are reviewed by hand, usually within one business day');
     expect(claim).toContain('Send claim');
     expect(claim).not.toContain('We verify by email');
     expect(claim).not.toContain('wait for manual verification');
-    expect(claim).toContain('Quick approval');
 
     const zh = await render('zh', claimParams);
     expect(zh).toContain('認領會立即核准');
@@ -98,13 +129,19 @@ describe('claim page opened from a listing', () => {
     // Without a named listing the form can be a claim or a new listing.
     const general = await render('en');
     expect(general).toContain('Submit claim / new listing');
+    expect(general).toContain('Other claims and new listings are reviewed by hand');
   });
 
-  it('opened directly, without a listing: keeps the intro first and the general wording', async () => {
+  it('opened directly, without a listing: keeps the intro first, the three boxes once, and the general wording', async () => {
     const html = await render('en');
     const signIn = html.indexOf('Log in to claim or add a business');
 
     expect(signIn).toBeGreaterThan(html.indexOf('Claim or add'));
     expect(html).not.toContain('Sign in to claim');
+    // Each box used to be in the page twice, once per screen size (#615).
+    for (const box of ['Quick approval', 'Duplicate check', 'Owner access']) {
+      expect(html.split(`>${box}<`)).toHaveLength(2);
+    }
+    expect((await render('zh')).split('>快速核准<')).toHaveLength(2);
   });
 });
