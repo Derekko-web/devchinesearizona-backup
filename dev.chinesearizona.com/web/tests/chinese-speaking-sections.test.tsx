@@ -88,16 +88,17 @@ describe('Chinese-speaking helpers', () => {
 });
 
 describe('category pages with enough Chinese-speaking listings', () => {
-  it('list them first under their own heading and say so in the title and description', async () => {
+  it('list them first under their own heading and count them in the description, with a plain title over a mixed list', async () => {
     const listings = await clinics([['English'], ['English', 'Mandarin'], ['Cantonese'], ['Mandarin', 'Taiwanese']]);
     const { metroCategoryMetadata, cityCategoryMetadata, MetroCategoryPageView, CityCategoryPageView } =
       await loadWithListings(listings);
 
+    // One clinic records only English, so the title does not call the page Chinese-speaking (#627).
     const metro = await metroCategoryMetadata('en', 'medical', siteProfiles.arizona);
-    expect(metro?.title).toBe('Chinese-Speaking Doctors & Clinics in Phoenix Metro & Arizona | ChineseArizona');
+    expect(metro?.title).toBe('Doctors & Clinics in Phoenix Metro & Arizona | ChineseArizona');
     expect(metro?.description).toContain('3 of them are Chinese-speaking.');
     const cityZh = await cityCategoryMetadata('zh', 'mesa', 'medical', siteProfiles.arizona);
-    expect(cityZh?.title).toBe('梅薩醫師與診所・中文服務 | ChineseArizona');
+    expect(cityZh?.title).toBe('梅薩醫師與診所 | ChineseArizona');
     expect(cityZh?.description).toContain('其中 3 家提供中文服務。');
 
     const html = renderToStaticMarkup(
@@ -117,6 +118,30 @@ describe('category pages with enough Chinese-speaking listings', () => {
     );
     expect(cityHtml).toContain('會說中文的醫師與診所（3）');
     expect(cityHtml).toContain('其他商家（1）');
+  });
+
+  it('say Chinese-speaking in the title when every listing records a Chinese spoken language (#627)', async () => {
+    const listings = await clinics([['Mandarin'], ['English', 'Cantonese'], ['Taiwanese']]);
+    const { metroCategoryMetadata, cityCategoryMetadata } = await loadWithListings(listings);
+
+    const metro = await metroCategoryMetadata('en', 'medical', siteProfiles.arizona);
+    expect(metro?.title).toBe('Chinese-Speaking Doctors & Clinics in Phoenix Metro & Arizona | ChineseArizona');
+    expect(metro?.description).toContain('3 of them are Chinese-speaking.');
+    const metroZh = await metroCategoryMetadata('zh', 'medical', siteProfiles.arizona);
+    expect(metroZh?.title).toBe('大鳳凰城與亞利桑那醫師與診所・中文服務 | ChineseArizona');
+    const city = await cityCategoryMetadata('en', 'mesa', 'medical', siteProfiles.arizona);
+    expect(city?.title).toBe('Chinese-Speaking Doctors & Clinics in Mesa, AZ | ChineseArizona');
+    const cityZh = await cityCategoryMetadata('zh', 'mesa', 'medical', siteProfiles.arizona);
+    expect(cityZh?.title).toBe('梅薩醫師與診所・中文服務 | ChineseArizona');
+  });
+
+  it('keep the plain title when fewer than three listings record a Chinese language, even if all do', async () => {
+    const listings = await clinics([['Mandarin'], ['Cantonese']]);
+    const { metroCategoryMetadata } = await loadWithListings(listings);
+
+    const metro = await metroCategoryMetadata('en', 'medical', siteProfiles.arizona);
+    expect(metro?.title).toBe('Doctors & Clinics in Phoenix Metro & Arizona | ChineseArizona');
+    expect(metro?.description).not.toContain('Chinese-speaking');
   });
 
   it('keep the plain wording and one list below three', async () => {

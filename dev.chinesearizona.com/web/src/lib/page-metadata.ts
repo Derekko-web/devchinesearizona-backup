@@ -562,11 +562,13 @@ export async function metroCategoryMetadata(
   }
 
   const { summary, listings } = data;
-  // "Chinese-speaking" only when 3+ listings on this page record a Chinese spoken language.
-  const chineseSpeaking = hasChineseSpeakingSection(listings);
-  const chineseLine = chineseSpeaking
+  // The description counts the Chinese-speaking listings once 3+ record a
+  // Chinese spoken language; the title calls the whole page "Chinese-speaking"
+  // only when every listing does (#614, #627).
+  const chineseLine = hasChineseSpeakingSection(listings)
     ? ` ${formatChineseSpeakingCountLine(countChineseSpeakingListings(listings), locale)}`
     : '';
+  const chineseSpeaking = hasChineseSpeakingSection(listings) && allListingsChineseSpeaking(listings);
   return buildMetadata({
     title: `${getMetroCategoryTitle(summary.category, site, locale, { chineseSpeaking })} | ${site.brandName}`,
     description: `${getMetroCategoryIntro(summary.category, site, locale)} ${formatListingCountLine(summary, locale)}${
@@ -625,10 +627,12 @@ export async function cityCategoryMetadata(
   const cityListings = resolvedCity
     ? data.listings.filter((business) => slugifyCity(business.city) === resolvedCity.slug)
     : [];
-  const chineseSpeaking = hasChineseSpeakingSection(cityListings);
-  const chineseLine = chineseSpeaking
+  // Same rule as the metro page: a count in the description, "Chinese-speaking"
+  // in the title only when every listing in the city records it (#627).
+  const chineseLine = hasChineseSpeakingSection(cityListings)
     ? ` ${formatChineseSpeakingCountLine(countChineseSpeakingListings(cityListings), locale)}`
     : '';
+  const chineseSpeaking = hasChineseSpeakingSection(cityListings) && allListingsChineseSpeaking(cityListings);
 
   return buildMetadata({
     title: `${getCityCategoryTitle(summary.category, cityLabel, site, locale, { chineseSpeaking })} | ${site.brandName}`,
