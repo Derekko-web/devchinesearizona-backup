@@ -13,6 +13,8 @@ type AuthActionPromptProps = {
   description: string;
   ctaLabel: string;
   variant?: 'card' | 'compact';
+  // The claim page has no other heading when an owner arrives from a listing.
+  titleAs?: 'h1' | 'h2';
 };
 
 export function useAuthActionHref(locale: Locale): string {
@@ -27,6 +29,7 @@ export function AuthActionPrompt({
   description,
   ctaLabel,
   variant = 'card',
+  titleAs: Title = 'h2',
 }: AuthActionPromptProps) {
   const authHref = useAuthActionHref(locale);
 
@@ -50,7 +53,7 @@ export function AuthActionPrompt({
       <p className="text-sm font-semibold uppercase tracking-[0.18em] text-brand-700">
         {locale === 'zh' ? '需要帳號' : 'Account required'}
       </p>
-      <h2 className="mt-3 text-xl font-bold text-slate-900">{title}</h2>
+      <Title className="mt-3 text-xl font-bold text-slate-900">{title}</Title>
       <p className="mt-3 text-sm leading-6 text-slate-700">{description}</p>
       <Link
         href={authHref}

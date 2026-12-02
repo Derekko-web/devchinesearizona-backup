@@ -30,7 +30,8 @@ export function BusinessPhotoEditor({ business, locale }: BusinessPhotoEditorPro
   const [heroImage, setHeroImage] = useState(ownerCoverPhoto(business.heroImage));
   const [galleryText, setGalleryText] = useState(initialGalleryText);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [status, setStatus] = useState<string | null>(null);
+  // Saved shows green and a failure red, as in the basics editor (#615).
+  const [status, setStatus] = useState<{ tone: 'success' | 'error'; message: string } | null>(null);
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
   const [uploadingField, setUploadingField] = useState<'hero' | 'gallery' | null>(null);
   const heroImageWarning = getBusinessHeroImageWarning(heroImage, locale);
@@ -139,16 +140,23 @@ export function BusinessPhotoEditor({ business, locale }: BusinessPhotoEditorPro
         );
       }
 
-      setStatus(data.message ?? null);
+      // The "press Save photos" note no longer applies once they are saved.
+      setUploadStatus(null);
+      setStatus({
+        tone: 'success',
+        message: data.message ?? (locale === 'zh' ? '商家照片已更新。' : 'Business photos updated.'),
+      });
       router.refresh();
     } catch (error) {
-      setStatus(
-        error instanceof Error
-          ? error.message
-          : locale === 'zh'
-            ? '無法更新商家照片。'
-            : 'Unable to update business photos.'
-      );
+      setStatus({
+        tone: 'error',
+        message:
+          error instanceof Error
+            ? error.message
+            : locale === 'zh'
+              ? '無法更新商家照片。'
+              : 'Unable to update business photos.',
+      });
     } finally {
       setIsSubmitting(false);
     }
@@ -261,8 +269,15 @@ export function BusinessPhotoEditor({ business, locale }: BusinessPhotoEditorPro
           ) : null}
 
           {status ? (
-            <p className="text-sm font-medium text-brand-700" aria-live="polite">
-              {status}
+            <p
+              role="status"
+              className={`rounded-xl border px-3 py-2 text-sm leading-6 ${
+                status.tone === 'success'
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                  : 'border-rose-200 bg-rose-50 text-rose-700'
+              }`}
+            >
+              {status.message}
             </p>
           ) : null}
         </div>

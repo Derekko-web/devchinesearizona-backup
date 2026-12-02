@@ -1,6 +1,6 @@
 'use client';
 
-import type { ClipboardEvent } from 'react';
+import type { ClipboardEvent, ReactNode } from 'react';
 import { useMemo, useState } from 'react';
 import { Camera, CheckCircle2, ImageIcon, Search, ShieldCheck } from 'lucide-react';
 
@@ -15,6 +15,11 @@ type BusinessClaimFormProps = {
   businesses: Business[];
   initialBusinessName?: string;
   initialBusinessSlug?: string;
+  // The listing an owner arrived from (#615): its name in this locale, and its
+  // category and city, which are already known, so the form does not ask again.
+  claimingListing?: { name: string; place: string };
+  // What happens after signing in, shown under the sign-in card.
+  signedOutNextSteps?: ReactNode;
 };
 
 const humanAnswer = '7';
@@ -24,6 +29,8 @@ export function BusinessClaimForm({
   businesses,
   initialBusinessName = '',
   initialBusinessSlug,
+  claimingListing,
+  signedOutNextSteps,
 }: BusinessClaimFormProps) {
   const { user } = useAuth();
   const [businessName, setBusinessName] = useState(initialBusinessName);
@@ -34,6 +41,9 @@ export function BusinessClaimForm({
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
   const [uploadingField, setUploadingField] = useState<'hero' | 'gallery' | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // Once a request is received the button stays off, so a second tap does not
+  // file the same claim twice (#615).
+  const [isSent, setIsSent] = useState(false);
   const fullName =
     typeof user?.user_metadata?.full_name === 'string'
       ? user.user_metadata.full_name
@@ -142,15 +152,18 @@ export function BusinessClaimForm({
       window.location.assign(data.dashboardHref);
       return;
     }
+    setIsSent(response.ok);
     setIsSubmitting(false);
   }
 
   // Arriving from "Claim this listing free" on a listing page (#543): name the
   // business so the owner knows they are in the right place.
-  const claimingName = initialBusinessSlug ? initialBusinessName.trim() : '';
+  const claimingName = initialBusinessSlug ? (claimingListing?.name ?? initialBusinessName).trim() : '';
+  // From a listing the page has no other heading, so the name is the page's h1.
+  const Heading = claimingName ? 'h1' : 'h2';
 
   if (!user) {
-    return (
+    const prompt = (
       <AuthActionPrompt
         locale={locale}
         title={
@@ -172,7 +185,17 @@ export function BusinessClaimForm({
               : 'Directory browsing stays open to everyone, but claims, new listings, future edits, and dashboard access are tied to an owner account. After login, we will bring you right back to this flow.'
         }
         ctaLabel={locale === 'zh' ? '登入或註冊' : 'Log in or sign up'}
+        titleAs={Heading}
       />
+    );
+
+    return signedOutNextSteps ? (
+      <div className="grid gap-5">
+        {prompt}
+        {signedOutNextSteps}
+      </div>
+    ) : (
+      prompt
     );
   }
 
@@ -194,7 +217,7 @@ export function BusinessClaimForm({
                 ? '先查重複，再送出申請'
                 : 'SEARCH FIRST, THEN SUBMIT'}
           </p>
-          <h2 id="business-claim-form-title" className="mt-2 text-3xl font-semibold leading-tight tracking-tight text-[#2c2722] [font-family:var(--font-display)]">
+          <Heading id="business-claim-form-title" className="mt-2 text-3xl font-semibold leading-tight tracking-tight text-[#2c2722] [font-family:var(--font-display)]">
             {claimingName
               ? locale === 'zh'
                 ? `認領「${claimingName}」`
@@ -202,7 +225,7 @@ export function BusinessClaimForm({
               : locale === 'zh'
                 ? '商家申請與重複檢查'
                 : 'Business request intake'}
-          </h2>
+          </Heading>
           <p className="mt-3 max-w-3xl text-sm leading-6 text-[#6d6258]">
             {claimingName
               ? locale === 'zh'
@@ -225,48 +248,68 @@ export function BusinessClaimForm({
       </div>
 
       <form action={handleSubmit} className="space-y-6 px-4 py-6 sm:px-6">
-        <div>
-          <label htmlFor="businessName" className={labelClass}>
-            {locale === 'zh' ? '商家名稱' : 'Business name'}
-          </label>
-          <input
-            id="businessName"
-            name="businessName"
-            value={businessName}
-            onChange={(event) => setBusinessName(event.target.value)}
-            placeholder={locale === 'zh' ? '例如：Elite AZ Realty Team' : 'e.g. Elite AZ Realty Team'}
-            className={fieldClass}
-            required
-          />
-        </div>
-
-        {matches.length > 0 ? (
-          <div className="border-l-4 border-[#bd2730] bg-[#f7f1e8] px-4 py-3">
-            <p className="flex items-center gap-2 text-sm font-semibold text-[#8f1c22]">
-              <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-              {locale === 'zh' ? '找到可能重複的商家：' : 'Possible duplicate listings:'}
+        {claimingListing && initialBusinessSlug ? (
+          <div>
+            <p className={labelClass}>{locale === 'zh' ? '要認領的商家' : 'Listing you are claiming'}</p>
+            <p className="rounded-md border border-[#d7cabe] bg-[#f0e6da] px-4 py-3 text-sm text-[#33251d]">
+              <span className="font-semibold">{claimingListing.name}</span>
+              {claimingListing.place ? <span className="text-[#6d6258]"> · {claimingListing.place}</span> : null}
             </p>
-            <ul className="mt-3 grid gap-2 text-sm text-[#5f554c]">
-              {matches.slice(0, 3).map((business) => (
-                <li key={business.id}>
-                  <label className="flex items-center gap-3 rounded-md border border-[#d7cabe] bg-[#fffdf8] px-3 py-2.5 transition-colors hover:border-[#bd2730]/45">
-                    <input
-                      type="radio"
-                      name="businessSlug"
-                      value={business.slug}
-                      defaultChecked={business.slug === initialBusinessSlug}
-                      className="accent-[#bd2730]"
-                    />
-                    <span>
-                      {business.name[locale] ?? business.name.en} · {business.city}
-                    </span>
-                  </label>
-                </li>
-              ))}
-            </ul>
+            <input type="hidden" name="businessName" value={businessName} />
+            <input type="hidden" name="businessSlug" value={initialBusinessSlug} />
+            <a
+              href={locale === 'zh' ? '/zh/add-business' : '/add-business'}
+              className="mt-2 inline-block text-xs font-semibold text-[#8f1c22] underline underline-offset-4"
+            >
+              {locale === 'zh' ? '不是這家？搜尋或新增其他商家' : 'Not this one? Search for or add another business'}
+            </a>
           </div>
         ) : (
-          <input type="hidden" name="businessSlug" value={initialBusinessSlug ?? ''} />
+          <>
+          <div>
+            <label htmlFor="businessName" className={labelClass}>
+              {locale === 'zh' ? '商家名稱' : 'Business name'}
+            </label>
+            <input
+              id="businessName"
+              name="businessName"
+              value={businessName}
+              onChange={(event) => setBusinessName(event.target.value)}
+              placeholder={locale === 'zh' ? '例如：Elite AZ Realty Team' : 'e.g. Elite AZ Realty Team'}
+              className={fieldClass}
+              required
+            />
+          </div>
+
+          {matches.length > 0 ? (
+            <div className="border-l-4 border-[#bd2730] bg-[#f7f1e8] px-4 py-3">
+              <p className="flex items-center gap-2 text-sm font-semibold text-[#8f1c22]">
+                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                {locale === 'zh' ? '找到可能重複的商家：' : 'Possible duplicate listings:'}
+              </p>
+              <ul className="mt-3 grid gap-2 text-sm text-[#5f554c]">
+                {matches.slice(0, 3).map((business) => (
+                  <li key={business.id}>
+                    <label className="flex items-center gap-3 rounded-md border border-[#d7cabe] bg-[#fffdf8] px-3 py-2.5 transition-colors hover:border-[#bd2730]/45">
+                      <input
+                        type="radio"
+                        name="businessSlug"
+                        value={business.slug}
+                        defaultChecked={business.slug === initialBusinessSlug}
+                        className="accent-[#bd2730]"
+                      />
+                      <span>
+                        {business.name[locale] ?? business.name.en} · {business.city}
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : (
+            <input type="hidden" name="businessSlug" value={initialBusinessSlug ?? ''} />
+          )}
+          </>
         )}
 
         <div className="grid gap-4 sm:grid-cols-2">
@@ -296,28 +339,32 @@ export function BusinessClaimForm({
               required
             />
           </div>
-          <div>
-            <label htmlFor="category" className={labelClass}>
-              {locale === 'zh' ? '分類' : 'Category'}
-            </label>
-            <input
-              id="category"
-              name="category"
-              className={fieldClass}
-              placeholder={locale === 'zh' ? '例如：房地產' : 'e.g. Real Estate'}
-            />
-          </div>
-          <div>
-            <label htmlFor="city" className={labelClass}>
-              {locale === 'zh' ? '城市' : 'City'}
-            </label>
-            <input
-              id="city"
-              name="city"
-              className={fieldClass}
-              placeholder="Chandler"
-            />
-          </div>
+          {claimingListing ? null : (
+            <>
+              <div>
+                <label htmlFor="category" className={labelClass}>
+                  {locale === 'zh' ? '分類' : 'Category'}
+                </label>
+                <input
+                  id="category"
+                  name="category"
+                  className={fieldClass}
+                  placeholder={locale === 'zh' ? '例如：房地產' : 'e.g. Real Estate'}
+                />
+              </div>
+              <div>
+                <label htmlFor="city" className={labelClass}>
+                  {locale === 'zh' ? '城市' : 'City'}
+                </label>
+                <input
+                  id="city"
+                  name="city"
+                  className={fieldClass}
+                  placeholder="Chandler"
+                />
+              </div>
+            </>
+          )}
         </div>
 
         <div>
@@ -429,31 +476,35 @@ export function BusinessClaimForm({
               {/* What really happens (#584): instant approval when the Google email
                   equals the listing's email (#537), otherwise a manual review. */}
               {locale === 'zh'
-                ? '如果你用 Google 登入，且 Google Email 與這家商家登記的 Email 相同，認領會立即核准。其他認領與新增申請由我們人工審核，通常在一個工作天內完成。'
-                : "If you signed in with Google and your Google email matches the email on the listing, your claim is approved right away. Other claims and new listings are reviewed by hand, usually within one business day."}
+                ? `如果你用 Google 登入，且 Google Email 與這家商家登記的 Email 相同，認領會立即核准。${claimingName ? '其他認領' : '其他認領與新增申請'}由我們人工審核，通常在一個工作天內完成。`
+                : `If you signed in with Google and your Google email matches the email on the listing, your claim is approved right away. ${claimingName ? 'Other claims are' : 'Other claims and new listings are'} reviewed by hand, usually within one business day.`}
             </span>
           </p>
 
           <button
             type="submit"
-            disabled={isSubmitting || uploadingField !== null}
+            disabled={isSubmitting || isSent || uploadingField !== null}
             className="inline-flex min-h-12 items-center justify-center rounded-md bg-[#bd2730] px-5 py-3 text-sm font-semibold text-white shadow-[0_12px_24px_rgba(189,39,48,0.22)] transition-colors hover:bg-[#a91f27] disabled:cursor-not-allowed disabled:opacity-70"
           >
             {isSubmitting
               ? locale === 'zh'
                 ? '送出中...'
                 : 'Submitting...'
-              : uploadingField
+              : isSent
                 ? locale === 'zh'
-                  ? '圖片上傳中...'
-                  : 'Uploading image...'
-                : claimingName
+                  ? '已送出'
+                  : 'Sent'
+                : uploadingField
                   ? locale === 'zh'
-                    ? '送出認領'
-                    : 'Send claim'
-                  : locale === 'zh'
-                    ? '送出認領／新增申請'
-                    : 'Submit claim / new listing'}
+                    ? '圖片上傳中...'
+                    : 'Uploading image...'
+                  : claimingName
+                    ? locale === 'zh'
+                      ? '送出認領'
+                      : 'Send claim'
+                    : locale === 'zh'
+                      ? '送出認領／新增申請'
+                      : 'Submit claim / new listing'}
           </button>
         </div>
 

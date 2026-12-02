@@ -118,8 +118,8 @@ export function OwnerNextSteps({
               </ul>
               <p className="text-sm leading-6 text-slate-600">
                 {zh
-                  ? '我們會人工審核每一筆認領。核准後，商家會出現在下方，你就可以更新資料、加入照片並查看客人聯絡次數。'
-                  : 'We review every claim by hand. Once it is approved, the listing appears below so you can update details, add photos and see how customers reach you.'}
+                  ? '我們會人工審核每一筆認領，通常在一個工作天內完成。核准後，商家會出現在下方，你就可以更新資料、加入照片並查看客人聯絡次數。'
+                  : 'We review every claim by hand, usually within one business day. Once it is approved, the listing appears below so you can update details, add photos and see how customers reach you.'}
               </p>
             </div>
           </div>
