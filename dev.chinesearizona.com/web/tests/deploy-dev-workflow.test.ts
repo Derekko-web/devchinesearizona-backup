@@ -1,4 +1,6 @@
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -199,5 +201,94 @@ describe('Deploy Dev smoke scope', () => {
     // Set before both the rollback smoke and the main smoke.
     expect(skip).toBeLessThan(workflow.indexOf('rollback_to_previous_sha() {'));
     expect(skip).toBeLessThan(workflow.indexOf('if ! npm run smoke:dev; then'));
+  });
+});
+
+describe('Deploy Dev stale runs (#616)', () => {
+  const workflow = fs.readFileSync(workflowPath, 'utf8');
+  const gateStart = workflow.indexOf('\n  gate:\n');
+  const deployStart = workflow.indexOf('\n  deploy:\n');
+  const gate = workflow.slice(gateStart, deployStart);
+  const deploy = workflow.slice(deployStart);
+
+  function freshnessScript() {
+    const step = gate.slice(gate.indexOf('- name: Check deploy freshness'));
+    const body = step.slice(step.indexOf('run: |\n') + 'run: |\n'.length);
+    return body
+      .split('\n')
+      .map((line) => line.replace(/^ {10}/, ''))
+      .join('\n');
+  }
+
+  function runFreshness(env: { EVENT_NAME: string; INPUT_SHA?: string; DEPLOY_SHA: string; mainSha: string }) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'deploy-dev-freshness-'));
+    const bin = path.join(dir, 'bin');
+    fs.mkdirSync(bin);
+    // Stand-in for `git ls-remote origin refs/heads/main`.
+    fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nprintf '%s\\trefs/heads/main\\n' "${env.mainSha}"\n`, { mode: 0o755 });
+    const output = path.join(dir, 'output');
+    fs.writeFileSync(output, '');
+    const result = spawnSync('bash', ['-c', freshnessScript()], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH}`,
+        EVENT_NAME: env.EVENT_NAME,
+        INPUT_SHA: env.INPUT_SHA ?? '',
+        DEPLOY_SHA: env.DEPLOY_SHA,
+        GITHUB_OUTPUT: output,
+      },
+    });
+    const written = fs.readFileSync(output, 'utf8');
+    fs.rmSync(dir, { recursive: true, force: true });
+    return { status: result.status, written };
+  }
+
+  it('has no workflow-level concurrency group a run would join before it knows it is stale', () => {
+    expect(gateStart).toBeGreaterThan(-1);
+    expect(deployStart).toBeGreaterThan(gateStart);
+    expect(workflow.slice(0, workflow.indexOf('\njobs:\n'))).not.toMatch(/^concurrency:/m);
+    expect(workflow).not.toContain('cancel-in-progress: true');
+  });
+
+  it('decides freshness and the verified-main gate in a job outside any concurrency group', () => {
+    expect(gate).not.toContain('concurrency:');
+    expect(gate).toContain("if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'");
+    expect(gate).toContain('- name: Check deploy SHA is verified main');
+    expect(gate).toContain('- name: Check deploy freshness');
+    expect(gate).toContain('deploy: ${{ steps.freshness.outputs.deploy }}');
+    expect(gate).not.toContain('secrets.');
+  });
+
+  it('lets only a fresh run join the deploy-dev group, and never cancels a deploy in progress', () => {
+    expect(deploy).toContain('needs: gate');
+    expect(deploy).toContain("if: needs.gate.outputs.deploy == 'true'");
+    expect(deploy).toContain(
+      "group: ${{ needs.gate.outputs.deploy == 'true' && 'deploy-dev' || format('deploy-dev-skipped-{0}', github.run_id) }}"
+    );
+    expect(deploy).toContain('cancel-in-progress: false');
+    expect(deploy.indexOf('concurrency:')).toBeLessThan(deploy.indexOf('steps:'));
+    // Deploy Prod finds the dev deploy by this step name.
+    expect(deploy).toContain('- name: Deploy exact SHA to VPS');
+    expect(deploy).toContain('run: npm run verify');
+    expect(deploy).not.toContain('steps.freshness');
+  });
+
+  it('marks a run stale when main has moved past its commit, and fresh when it is main', () => {
+    const older = 'a'.repeat(40);
+    const newest = 'b'.repeat(40);
+
+    const stale = runFreshness({ EVENT_NAME: 'workflow_run', DEPLOY_SHA: older, mainSha: newest });
+    expect(stale.status).toBe(0);
+    expect(stale.written).toBe('deploy=false\n');
+
+    const fresh = runFreshness({ EVENT_NAME: 'workflow_run', DEPLOY_SHA: newest, mainSha: newest });
+    expect(fresh.status).toBe(0);
+    expect(fresh.written).toBe('deploy=true\n');
+
+    // A manual run given an exact sha deploys it on purpose (for example a rollback).
+    const manual = runFreshness({ EVENT_NAME: 'workflow_dispatch', INPUT_SHA: older, DEPLOY_SHA: older, mainSha: newest });
+    expect(manual.status).toBe(0);
+    expect(manual.written).toBe('deploy=true\n');
   });
 });
