@@ -1,5 +1,4 @@
-import { CheckCircle2, Search, ShieldCheck, Store, UserRound } from 'lucide-react';
-import Image from 'next/image';
+import { CheckCircle2, Search, ShieldCheck, UserRound } from 'lucide-react';
 import Link from 'next/link';
 
 import { BusinessClaimForm } from '@/components/forms/BusinessClaimForm';
@@ -141,14 +140,6 @@ export async function AddBusinessPageView({
       : `${site.brandName} business directory`;
   // Says what an owner can do here, not what the platform does (issue #509).
   const heroLead = locale === 'zh' ? '認領你的商家頁面，完全免費。' : "Claim your business page. It's free.";
-  const heroImageSrc = isDefaultSite
-    ? '/directory-ai-replacements/lee-lee-oriental-supermarket-chandler.webp'
-    : site.home.heroImageUrl;
-  const heroImageAlt = isDefaultSite
-    ? locale === 'zh'
-      ? '亞利桑那華人商家店面'
-      : 'Arizona Chinese business storefront'
-    : t(site.home.heroImageAlt, locale);
 
   // From a listing's "Claim this listing free" link (#543).
   const claimingExisting = Boolean(searchParams?.businessSlug);
@@ -264,96 +255,48 @@ export async function AddBusinessPageView({
     return <div className="flex-grow overflow-x-hidden bg-[#f7f1e8] text-[#2c2722]">{formSection}</div>;
   }
 
+  // Opened directly (#634): a short heading and one line, then the sign-in step,
+  // so on a phone the owner sees what the page is for and the first action on
+  // the first screen. No stock or AI picture; the three boxes follow the form.
   return (
     <div className="flex-grow overflow-x-hidden bg-[#f7f1e8] text-[#2c2722]">
-      <section className="overflow-hidden border-b border-[#ded5c9] bg-[#f7f1e8]">
-        <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
-          <div className="grid items-stretch gap-8 lg:grid-cols-[0.96fr_1.04fr]">
-            <div className="homepage-rise flex flex-col justify-center py-3">
-              <Link
-                href={withLocale(locale, '/business')}
-                className="inline-flex w-fit items-center gap-2 rounded-md bg-[#efe7dc] px-3.5 py-2 text-xs font-semibold text-[#5b5047] transition-colors hover:bg-[#e7d9ca] hover:text-[#bd2730]"
-              >
-                <Store className="h-4 w-4" aria-hidden="true" />
-                {directoryLabel}
-              </Link>
-
-              <h1
-                className="mt-5 max-w-[11ch] text-[3.5rem] font-black leading-[0.9] tracking-tight text-[#2c2019] sm:text-[4.5rem] lg:text-[5.35rem] [font-family:var(--font-display)]"
-                style={{
-                  WebkitTextStroke: '0.35px rgba(44, 32, 25, 0.42)',
-                }}
-              >
-                {locale === 'zh' ? '認領或新增商家' : 'Claim or add a business'}
-              </h1>
-
-              <p className="mt-5 max-w-2xl text-lg font-semibold leading-7 text-[#bd2730]">
-                {heroLead}
-              </p>
-              <p className="mt-3 max-w-2xl text-base leading-7 text-[#6d6258]">
-                {locale === 'zh'
-                  ? '先搜尋是否已有商家頁面，再送出認領或新增申請。核准後，商家會進入目錄，主理人也能進入後台管理資料與照片。'
-                  : 'Search existing coverage first, then submit a claim or a new listing request. After approval, the business enters the directory and the owner can manage details and photos from the dashboard.'}
-              </p>
-
-              <div className="mt-7 grid gap-3 sm:grid-cols-3">
-                {trustFacts.map((fact) => {
-                  const Icon = fact.icon;
-
-                  return (
-                    <div key={fact.title} className="border-l border-[#ddcdbb] pl-4">
-                      <Icon className="h-5 w-5 text-[#bd2730]" aria-hidden="true" />
-                      <p className="mt-3 text-sm font-semibold text-[#2c2019]">{fact.title}</p>
-                      <p className="mt-1 text-xs leading-5 text-[#6d6258]">{fact.description}</p>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="homepage-rise homepage-rise-delay-1 relative min-h-[330px] overflow-hidden rounded-lg border border-[#dfd4c8] bg-[#d8c7b5] shadow-[0_24px_70px_rgba(85,58,28,0.12)] sm:min-h-[420px]">
-              <Image
-                src={heroImageSrc}
-                alt={heroImageAlt}
-                fill
-                sizes="(min-width: 1024px) 50vw, 100vw"
-                className="object-cover"
-                loading="eager"
-              />
-              <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(42,30,22,0),rgba(42,30,22,0.26))]" />
-
-              <div className="absolute left-5 top-5 max-w-[17rem] border-l-4 border-[#bd2730] bg-[#fbf7f0]/92 px-4 py-3 shadow-[0_16px_40px_rgba(42,30,22,0.16)] backdrop-blur">
-                <p className="text-xs font-semibold tracking-[0.18em] text-[#8b8176]">
-                  {locale === 'zh' ? '審核佇列' : 'REVIEW QUEUE'}
-                </p>
-                <p className="mt-2 text-lg font-semibold leading-tight text-[#2c2722]">
-                  {locale === 'zh' ? '認領、新增、照片，一次送審。' : 'Claims, new listings, and photos in one request.'}
-                </p>
-              </div>
-
-              <div className="absolute bottom-5 right-5 w-[min(22rem,calc(100%-2.5rem))] border border-[#dfd4c8] bg-[#fbf7f0] p-4 shadow-[0_16px_40px_rgba(42,30,22,0.16)]">
-                <div className="flex items-start gap-3">
-                  <span className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-md bg-[#bd2730] text-white">
-                    <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
-                  </span>
-                  <div>
-                    <p className="text-sm font-semibold text-[#2c2722]">
-                      {locale === 'zh' ? '商家資料通過審核後上架' : 'Approved profiles go live in the directory'}
-                    </p>
-                    <p className="mt-1 text-xs leading-5 text-[#6d6258]">
-                      {locale === 'zh'
-                        ? '雙語搜尋、分類、城市、照片與後台管理會一起啟用。'
-                        : 'Bilingual search, category, city, photos, and owner tools activate together.'}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
+      <section className="border-b border-[#ded5c9] bg-[#f7f1e8]" data-testid="add-business-intro">
+        <div className="mx-auto max-w-7xl px-4 pb-5 pt-5 sm:px-6 sm:pb-6 sm:pt-8 lg:px-8">
+          <Link
+            href={withLocale(locale, '/business')}
+            className="text-xs font-semibold text-[#8b8176] transition-colors hover:text-[#bd2730]"
+          >
+            {directoryLabel}
+          </Link>
+          <h1 className="mt-1 text-[2rem] font-black leading-tight tracking-tight text-[#2c2019] sm:text-5xl [font-family:var(--font-display)]">
+            {locale === 'zh' ? '認領或新增商家' : 'Claim or add a business'}
+          </h1>
+          <p className="mt-2 max-w-2xl text-base leading-7 text-[#6d6258]">
+            <span className="font-semibold text-[#bd2730]">{heroLead}</span>{' '}
+            {locale === 'zh'
+              ? '已在目錄裡就認領，還沒有就新增。'
+              : "Claim it if it's already listed, or add it if it's not."}
+          </p>
         </div>
       </section>
 
       {formSection}
+
+      <section className="border-b border-[#ded5c9] bg-[#f7f1e8]" data-testid="add-business-facts">
+        <div className="mx-auto grid max-w-7xl gap-5 px-4 py-7 sm:grid-cols-3 sm:px-6 lg:px-8">
+          {trustFacts.map((fact) => {
+            const Icon = fact.icon;
+
+            return (
+              <div key={fact.title} className="border-l border-[#ddcdbb] pl-4">
+                <Icon className="h-5 w-5 text-[#bd2730]" aria-hidden="true" />
+                <p className="mt-3 text-sm font-semibold text-[#2c2019]">{fact.title}</p>
+                <p className="mt-1 text-xs leading-5 text-[#6d6258]">{fact.description}</p>
+              </div>
+            );
+          })}
+        </div>
+      </section>
     </div>
   );
 }
