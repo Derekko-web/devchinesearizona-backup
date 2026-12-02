@@ -29,6 +29,7 @@ import {
   formatChineseSpeakingCountLine,
   formatCityListingCountLine,
   formatListingCountLine,
+  getChineseSpeakingTitleOptions,
   getCityCategoryIntro,
   getCityCategoryTitle,
   getLocalizedCityName,
@@ -563,14 +564,14 @@ export async function metroCategoryMetadata(
 
   const { summary, listings } = data;
   // The description counts the Chinese-speaking listings once 3+ record a
-  // Chinese spoken language; the title calls the whole page "Chinese-speaking"
-  // only when every listing does (#614, #627).
+  // Chinese spoken language; the title says so for all of them, gives the
+  // count when they are more than half, or stays plain (#614, #627).
   const chineseLine = hasChineseSpeakingSection(listings)
     ? ` ${formatChineseSpeakingCountLine(countChineseSpeakingListings(listings), locale)}`
     : '';
-  const chineseSpeaking = hasChineseSpeakingSection(listings) && allListingsChineseSpeaking(listings);
+  const titleOptions = getChineseSpeakingTitleOptions(listings);
   return buildMetadata({
-    title: `${getMetroCategoryTitle(summary.category, site, locale, { chineseSpeaking })} | ${site.brandName}`,
+    title: `${getMetroCategoryTitle(summary.category, site, locale, titleOptions)} | ${site.brandName}`,
     description: `${getMetroCategoryIntro(summary.category, site, locale)} ${formatListingCountLine(summary, locale)}${
       locale === 'zh' ? '。' : '.'
     }${chineseLine}`,
@@ -627,15 +628,14 @@ export async function cityCategoryMetadata(
   const cityListings = resolvedCity
     ? data.listings.filter((business) => slugifyCity(business.city) === resolvedCity.slug)
     : [];
-  // Same rule as the metro page: a count in the description, "Chinese-speaking"
-  // in the title only when every listing in the city records it (#627).
+  // Same rule as the metro page, over the listings in this city (#627).
   const chineseLine = hasChineseSpeakingSection(cityListings)
     ? ` ${formatChineseSpeakingCountLine(countChineseSpeakingListings(cityListings), locale)}`
     : '';
-  const chineseSpeaking = hasChineseSpeakingSection(cityListings) && allListingsChineseSpeaking(cityListings);
+  const titleOptions = getChineseSpeakingTitleOptions(cityListings);
 
   return buildMetadata({
-    title: `${getCityCategoryTitle(summary.category, cityLabel, site, locale, { chineseSpeaking })} | ${site.brandName}`,
+    title: `${getCityCategoryTitle(summary.category, cityLabel, site, locale, titleOptions)} | ${site.brandName}`,
     description: `${getCityCategoryIntro(summary.category, cityLabel, site, locale)} ${formatCityListingCountLine(
       listingCount,
       cityLabel,
