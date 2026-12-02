@@ -72,10 +72,11 @@ export async function RelocationGuidePageView({ locale }: { locale: Locale }) {
   const featuredGuide =
     guideList.find((guide) => guide.slug === 'where-tsmc-families-look-first') ?? guideList[0];
   const movingGuide = guideList.find((guide) => guide.slug === 'az-moving-checklist') ?? featuredGuide;
+  // Every guide appears once: the featured one, then all the others in the
+  // guide library next to it. No second "all guides" grid (#624).
   const guideRows = featuredGuide
     ? guideList.filter((guide) => guide.slug !== featuredGuide.slug)
     : guideList;
-  const primaryGuideRows = guideRows.slice(0, 3);
   const settlementSteps = [
     {
       label: locale === 'zh' ? '先落腳' : 'Soft landing',
@@ -238,7 +239,7 @@ export async function RelocationGuidePageView({ locale }: { locale: Locale }) {
       <section id="relocation-guides" className="border-b border-[#e3d4c5] bg-[#fffaf3]">
         <div className="mx-auto grid max-w-7xl gap-8 px-4 py-10 sm:px-6 lg:grid-cols-[1fr_0.92fr] lg:px-8 lg:py-12">
           {featuredGuide ? (
-            <article className="homepage-rise space-y-4">
+            <article className="homepage-rise space-y-4 lg:sticky lg:top-24 lg:self-start">
               <div className="flex items-center gap-3 text-xs font-semibold uppercase tracking-[0.2em] text-brand-700">
                 <span className="h-px w-10 bg-brand-400" aria-hidden="true" />
                 {locale === 'zh' ? '精選指南' : 'Featured guide'}
@@ -306,7 +307,7 @@ export async function RelocationGuidePageView({ locale }: { locale: Locale }) {
             </div>
 
             <div className="divide-y divide-[#e2d2c2] border-t border-[#e2d2c2]">
-              {primaryGuideRows.map((guide) => (
+              {guideRows.map((guide) => (
                 <TrackedLink
                   key={guide.slug}
                   href={withLocale(locale, `/relocation-guide/${guide.slug}`)}
@@ -335,17 +336,6 @@ export async function RelocationGuidePageView({ locale }: { locale: Locale }) {
                 </TrackedLink>
               ))}
 
-              {guideRows.length > primaryGuideRows.length ? (
-                <div className="py-4">
-                  <a
-                    href="#all-relocation-guides"
-                    className="inline-flex items-center justify-center gap-2 rounded-[14px] border border-[#d9c7b6] bg-white/76 px-4 py-2.5 text-sm font-semibold text-[#5b4739] transition-colors hover:border-brand-300 hover:text-brand-700"
-                  >
-                    {locale === 'zh' ? '查看更多指南' : 'See more guides'}
-                    <ChevronRight className="h-4 w-4 text-brand-700" aria-hidden="true" />
-                  </a>
-                </div>
-              ) : null}
             </div>
           </div>
         </div>
@@ -364,53 +354,6 @@ export async function RelocationGuidePageView({ locale }: { locale: Locale }) {
                 </h2>
                 <p className="mt-3 text-sm leading-7 text-[#6a5547]">{step.description}</p>
               </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      <section id="all-relocation-guides" className="border-b border-[#e3d4c5] bg-[#fffaf3]">
-        <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8 lg:py-12">
-          <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-700">
-                {locale === 'zh' ? '全部指南' : 'All guides'}
-              </p>
-              <h2 className="mt-2 text-3xl font-semibold leading-tight text-[#2b1f18] [font-family:var(--font-display)]">
-                {locale === 'zh' ? '按需求選下一步' : 'Choose the next step'}
-              </h2>
-            </div>
-            <span className="text-sm font-medium text-[#8a7566]">
-              {locale === 'zh' ? `${guideList.length} 份指南` : `${guideList.length} guides`}
-            </span>
-          </div>
-
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {guideList.map((guide) => (
-              <TrackedLink
-                key={guide.slug}
-                href={withLocale(locale, `/relocation-guide/${guide.slug}`)}
-                eventType="guide_click"
-                entitySlug={guide.slug}
-                className="group flex min-h-[190px] flex-col justify-between border-y border-[#dfcdbb] py-5 text-[#2c2019] hover:text-brand-700 md:border-r md:px-5 md:first:pl-0 xl:[&:nth-child(3n)]:border-r-0"
-              >
-                <span>
-                  <span className="mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-[#f1e5d7] text-[#744836] transition-colors group-hover:bg-brand-600 group-hover:text-white">
-                    {guideIcon(guide.section)}
-                  </span>
-                  <span className="block text-xs font-semibold uppercase tracking-[0.18em] text-brand-700">
-                    {guideSectionLabel(guide.section, locale)}
-                  </span>
-                  <span className="mt-2 block text-xl font-semibold leading-snug">{t(guide.title, locale)}</span>
-                  <span className="mt-2 line-clamp-2 block text-sm leading-6 text-[#6f5c4f]">
-                    {t(guide.excerpt, locale)}
-                  </span>
-                </span>
-                <span className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-brand-700">
-                  {locale === 'zh' ? '閱讀指南' : 'Read guide'}
-                  <ChevronRight className="h-4 w-4 transition-transform group-hover:translate-x-1" aria-hidden="true" />
-                </span>
-              </TrackedLink>
             ))}
           </div>
         </div>
