@@ -43,7 +43,9 @@ import {
   isIndexableListingCount,
   metroCategoryPath,
   slugifyCity,
+  splitSponsoredListings,
 } from '@/lib/metro-categories';
+import { listingPageCount, listingPageHref } from '@/lib/listing-pages';
 import { getPublisherPageCopy, type PublisherPageSlug } from '@/lib/publisher-pages';
 import { professionPath } from '@/lib/professions';
 import { buildMetadata } from '@/lib/seo';
@@ -552,13 +554,34 @@ export async function businessMetadata(
   });
 }
 
+// Page 2 and later of a category, city or profession list (#619): the page's
+// own URL (?page=N) is its canonical, the title says which page, and robots get
+// noindex, follow. Search engines follow the links to the listings (each listing
+// page is indexed and in the sitemap) while page 1 stays the page that ranks.
+function listingPageTitleSuffix(page: number, locale: Locale): string {
+  if (page <= 1) {
+    return '';
+  }
+
+  return locale === 'zh' ? `（第 ${page} 頁）` : ` (Page ${page})`;
+}
+
+function withListingPageRobots(metadata: Metadata, page: number): Metadata {
+  return page > 1 ? { ...metadata, robots: { index: false, follow: true } } : metadata;
+}
+
 export async function metroCategoryMetadata(
   locale: Locale,
   categorySlug: string,
-  site: SiteProfile = defaultSiteProfile
+  site: SiteProfile = defaultSiteProfile,
+  page = 1
 ): Promise<Metadata | null> {
   const data = await getMetroCategoryPageData(categorySlug, site);
   if (!data) {
+    return null;
+  }
+  // Sponsored spots sit on page 1; the rest is paged (MetroCategoryPageView).
+  if (page > listingPageCount(splitSponsoredListings(data.listings).organic.length)) {
     return null;
   }
 
@@ -570,16 +593,23 @@ export async function metroCategoryMetadata(
     ? ` ${formatChineseSpeakingCountLine(countChineseSpeakingListings(listings), locale)}`
     : '';
   const titleOptions = getChineseSpeakingTitleOptions(listings);
-  return buildMetadata({
-    title: `${getMetroCategoryTitle(summary.category, site, locale, titleOptions)} | ${site.brandName}`,
-    description: `${getMetroCategoryIntro(summary.category, site, locale)} ${formatListingCountLine(summary, locale)}${
-      locale === 'zh' ? '。' : '.'
-    }${chineseLine}`,
-    path: metroCategoryPath(summary.category.slug),
-    locale,
-    site,
-    noIndex: !summary.indexable,
-  });
+  // Page 2 and later add 「（第 2 頁）」 and stay out of search (#619).
+  return withListingPageRobots(
+    buildMetadata({
+      title: `${getMetroCategoryTitle(summary.category, site, locale, titleOptions)}${listingPageTitleSuffix(
+        page,
+        locale
+      )} | ${site.brandName}`,
+      description: `${getMetroCategoryIntro(summary.category, site, locale)} ${formatListingCountLine(summary, locale)}${
+        locale === 'zh' ? '。' : '.'
+      }${chineseLine}`,
+      path: listingPageHref(metroCategoryPath(summary.category.slug), page),
+      locale,
+      site,
+      noIndex: !summary.indexable,
+    }),
+    page
+  );
 }
 
 // Profession pages (#533) exist only with 3+ listings; "Chinese-speaking" only with 3+ that record it.
@@ -587,26 +617,33 @@ export async function professionMetadata(
   locale: Locale,
   categorySlug: string,
   professionSlug: string,
-  site: SiteProfile = defaultSiteProfile
+  site: SiteProfile = defaultSiteProfile,
+  page = 1
 ): Promise<Metadata | null> {
   const data = await getProfessionPageData(categorySlug, professionSlug, site);
   if (!data) {
     return null;
   }
+  if (page > listingPageCount(splitSponsoredListings(data.listings).organic.length)) {
+    return null;
+  }
 
   const chineseSpeakingCount = countChineseSpeakingListings(data.listings);
-  return buildMetadata({
-    title: `${getProfessionTitle(data.definition, site, locale, {
-      chineseSpeaking: allListingsChineseSpeaking(data.listings),
-    })} | ${site.brandName}`,
-    description: getProfessionDescription(data.definition, site, locale, {
-      total: data.listings.length,
-      chineseSpeaking: chineseSpeakingCount,
+  return withListingPageRobots(
+    buildMetadata({
+      title: `${getProfessionTitle(data.definition, site, locale, {
+        chineseSpeaking: allListingsChineseSpeaking(data.listings),
+      })}${listingPageTitleSuffix(page, locale)} | ${site.brandName}`,
+      description: getProfessionDescription(data.definition, site, locale, {
+        total: data.listings.length,
+        chineseSpeaking: chineseSpeakingCount,
+      }),
+      path: listingPageHref(professionPath(data.definition), page),
+      locale,
+      site,
     }),
-    path: professionPath(data.definition),
-    locale,
-    site,
-  });
+    page
+  );
 }
 
 // City-by-category pages stay out of search until they hold enough listings to stand on their own.
@@ -614,7 +651,8 @@ export async function cityCategoryMetadata(
   locale: Locale,
   city: string,
   categorySlug: string,
-  site: SiteProfile = defaultSiteProfile
+  site: SiteProfile = defaultSiteProfile,
+  page = 1
 ): Promise<Metadata | null> {
   const data = await getMetroCategoryPageData(categorySlug, site);
   if (!data) {
@@ -628,24 +666,33 @@ export async function cityCategoryMetadata(
   const cityListings = resolvedCity
     ? data.listings.filter((business) => slugifyCity(business.city) === resolvedCity.slug)
     : [];
+  if (page > listingPageCount(cityListings.length)) {
+    return null;
+  }
   // Same rule as the metro page, over the listings in this city (#627).
   const chineseLine = hasChineseSpeakingSection(cityListings)
     ? ` ${formatChineseSpeakingCountLine(countChineseSpeakingListings(cityListings), locale)}`
     : '';
   const titleOptions = getChineseSpeakingTitleOptions(cityListings);
 
-  return buildMetadata({
-    title: `${getCityCategoryTitle(summary.category, cityLabel, site, locale, titleOptions)} | ${site.brandName}`,
-    description: `${getCityCategoryIntro(summary.category, cityLabel, site, locale)} ${formatCityListingCountLine(
-      listingCount,
-      cityLabel,
-      locale
-    )}${locale === 'zh' ? '。' : '.'}${chineseLine}`,
-    path: `/business/${resolvedCity?.slug ?? slugifyCity(city)}/${summary.category.slug}`,
-    locale,
-    site,
-    noIndex: !isIndexableListingCount(listingCount),
-  });
+  return withListingPageRobots(
+    buildMetadata({
+      title: `${getCityCategoryTitle(summary.category, cityLabel, site, locale, titleOptions)}${listingPageTitleSuffix(
+        page,
+        locale
+      )} | ${site.brandName}`,
+      description: `${getCityCategoryIntro(summary.category, cityLabel, site, locale)} ${formatCityListingCountLine(
+        listingCount,
+        cityLabel,
+        locale
+      )}${locale === 'zh' ? '。' : '.'}${chineseLine}`,
+      path: listingPageHref(`/business/${resolvedCity?.slug ?? slugifyCity(city)}/${summary.category.slug}`, page),
+      locale,
+      site,
+      noIndex: !isIndexableListingCount(listingCount),
+    }),
+    page
+  );
 }
 
 export function guideMetadata(locale: Locale, slug: string): Metadata | null {
