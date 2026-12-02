@@ -153,6 +153,9 @@ describe('profession pages', () => {
     expect(html.slice(html.indexOf('data-listing-group="other"'))).toContain('商家 dentist-4');
     // Nothing is sponsored, so there is no sponsor fine print either.
     expect(html).not.toContain('贊助排序只會影響');
+    // Owners still get one plain line to advertise (#619).
+    expect(html).toContain('href="/zh/advertise?plan=sponsored-category#contact"');
+    expect(html).toContain('在這個分類刊登廣告');
   });
 
   it('keep the plain wording when fewer than three record a Chinese language', async () => {
@@ -177,6 +180,34 @@ describe('profession pages', () => {
     expect(html).toContain('href="/zh/business/category/medical"');
     expect(html).toContain('href="/zh/add-business"');
     expect(html).toContain('免費認領');
+  });
+
+  it('page at 24 like category pages, with later pages noindex, follow (#619)', async () => {
+    const { ProfessionPageView, professionMetadata } = await loadWithListings(await buildListings(dentists(20, 30)));
+    const render = async (page: number) => {
+      const rendered = await ProfessionPageView({ locale: 'zh', category: 'medical', profession: 'dentists', site, page });
+      return rendered ? renderToStaticMarkup(rendered) : null;
+    };
+    // Cards only: the structured data lists every listing on each page.
+    const count = (html: string) =>
+      new Set(html.replace(/<script[^>]*>[\s\S]*?<\/script>/g, '').match(/商家 dentist-\d+/g)).size;
+
+    const first = (await render(1))!;
+    expect(count(first)).toBe(24);
+    expect(first).toContain('顯示 1-24，共 30 筆');
+    expect(first).toContain('會說中文的牙醫（20）');
+    expect(first).toContain('href="/zh/business/category/medical/dentists?page=2"');
+
+    const second = (await render(2))!;
+    expect(count(second)).toBe(6);
+    expect(second).toContain('顯示 25-30，共 30 筆');
+    expect(second).not.toContain('會說中文的牙醫');
+    expect(await render(3)).toBeNull();
+
+    const meta = await professionMetadata('zh', 'medical', 'dentists', site, 2);
+    expect(meta?.alternates?.canonical).toBe('https://chinesearizona.com/zh/business/category/medical/dentists?page=2');
+    expect(meta?.robots).toEqual({ index: false, follow: true });
+    expect(await professionMetadata('zh', 'medical', 'dentists', site, 3)).toBeNull();
   });
 
   it('are not built, linked or in the sitemap with fewer than three listings', async () => {

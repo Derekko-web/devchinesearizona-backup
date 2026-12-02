@@ -19,29 +19,20 @@ permissions:
   contents: read
   issues: write
 
-concurrency:
-  group: deploy-dev
-  cancel-in-progress: true
+# No workflow-level concurrency group. A run would join it the moment it is
+# created, before it knows whether its commit is still the newest on main, so
+# a stale run could cancel the newest commit's deploy (#616). The gate job
+# decides freshness first, outside any group; only a fresh run's deploy job
+# joins the deploy-dev group.
 
 jobs:
-  deploy:
+  gate:
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
-    environment:
-      name: dev
-      url: https://dev.chinesearizona.com
-    defaults:
-      run:
-        working-directory: dev.chinesearizona.com/web
+    outputs:
+      deploy: ${{ steps.freshness.outputs.deploy }}
     env:
       DEPLOY_SHA: ${{ github.event.workflow_run.head_sha || inputs.sha || github.sha }}
-      CLOSED_LOOP_GITHUB_TOKEN: ${{ github.token }}
-      VPS_HOST: ${{ secrets.DEV_VPS_HOST }}
-      VPS_PORT: ${{ secrets.DEV_VPS_PORT || '22' }}
-      VPS_SSH_KEY: ${{ secrets.DEV_VPS_SSH_KEY }}
-      VPS_SSH_KNOWN_HOSTS: ${{ secrets.DEV_VPS_SSH_KNOWN_HOSTS }}
-      VPS_USER: ${{ secrets.DEV_VPS_USER || 'derek' }}
-      SSH_STRICT_HOST_KEY_CHECKING: yes
     steps:
       - uses: actions/checkout@v7
         with:
@@ -114,23 +105,53 @@ jobs:
 
           echo "deploy=true" >> "$GITHUB_OUTPUT"
 
+  deploy:
+    needs: gate
+    if: needs.gate.outputs.deploy == 'true'
+    # Only a run whose commit was the newest on main when its gate ran (or a
+    # manual run given an exact sha) gets here. It never cancels a deploy in
+    # progress; it waits for it. A run queued later replaces one still
+    # waiting, and a newer commit's run always queues later, so the newest
+    # commit deploys last. A skipped deploy job gets a group of its own, so
+    # it can never touch the shared one.
+    concurrency:
+      group: ${{ needs.gate.outputs.deploy == 'true' && 'deploy-dev' || format('deploy-dev-skipped-{0}', github.run_id) }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    environment:
+      name: dev
+      url: https://dev.chinesearizona.com
+    defaults:
+      run:
+        working-directory: dev.chinesearizona.com/web
+    env:
+      DEPLOY_SHA: ${{ github.event.workflow_run.head_sha || inputs.sha || github.sha }}
+      CLOSED_LOOP_GITHUB_TOKEN: ${{ github.token }}
+      VPS_HOST: ${{ secrets.DEV_VPS_HOST }}
+      VPS_PORT: ${{ secrets.DEV_VPS_PORT || '22' }}
+      VPS_SSH_KEY: ${{ secrets.DEV_VPS_SSH_KEY }}
+      VPS_SSH_KNOWN_HOSTS: ${{ secrets.DEV_VPS_SSH_KNOWN_HOSTS }}
+      VPS_USER: ${{ secrets.DEV_VPS_USER || 'derek' }}
+      SSH_STRICT_HOST_KEY_CHECKING: yes
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || inputs.sha || github.sha }}
+          fetch-depth: 0
+
       - uses: actions/setup-node@v7
-        if: steps.freshness.outputs.deploy == 'true'
         with:
           node-version: 20.20.2
           cache: npm
           cache-dependency-path: dev.chinesearizona.com/web/package-lock.json
 
       - name: Install dependencies
-        if: steps.freshness.outputs.deploy == 'true'
         run: npm ci
 
       - name: Verify before deploy
-        if: steps.freshness.outputs.deploy == 'true'
         run: npm run verify
 
       - name: Configure SSH
-        if: steps.freshness.outputs.deploy == 'true'
         run: |
           set -euo pipefail
           test -n "$VPS_HOST"
@@ -168,7 +189,6 @@ jobs:
           echo "SSH_STRICT_HOST_KEY_CHECKING=accept-new" >> "$GITHUB_ENV"
 
       - name: Deploy exact SHA to VPS
-        if: steps.freshness.outputs.deploy == 'true'
         run: |
           ssh -i ~/.ssh/dev_key \
             -p "$VPS_PORT" \
