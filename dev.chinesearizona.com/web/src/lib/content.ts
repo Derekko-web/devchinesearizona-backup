@@ -819,6 +819,17 @@ export function getProfileBySlug(slug: string): Profile | undefined {
   return profiles.find((profile) => profile.slug === slug);
 }
 
+// Made-up sample people: the seed authors of the board posts removed in #610
+// (#614) and two sample owners (#619). None has an account, claim or listing in
+// production. Their public profile pages return 404; the records stay for the
+// sample reviews and dashboards.
+const RETIRED_PROFILE_SLUGS = new Set(['phoenix-community-team', 'newcomer-derek', 'grace-lin', 'dr-jason-wu']);
+
+// A profile that may have a public page at /profile/<slug>.
+export function getPublicProfileBySlug(slug: string): Profile | undefined {
+  return RETIRED_PROFILE_SLUGS.has(slug) ? undefined : getProfileBySlug(slug);
+}
+
 export function getBusinessesByOwner(ownerProfileSlug: string): Business[] {
   return businesses.filter((business) => business.ownerProfileSlug === ownerProfileSlug);
 }

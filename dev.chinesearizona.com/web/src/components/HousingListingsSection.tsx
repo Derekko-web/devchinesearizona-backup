@@ -157,6 +157,31 @@ function mapPoint(region: HousingRegionSnapshot): { x: number; y: number } {
   };
 }
 
+// The site a city search opens, named on its button so readers know they are
+// leaving for another company's site (#624). Every city links to Redfin today.
+function browseSiteName(url: string): string {
+  try {
+    const host = new URL(url).hostname.replace(/^www\./, '');
+    return host === 'redfin.com' || host.endsWith('.redfin.com') ? 'Redfin' : host;
+  } catch {
+    return '';
+  }
+}
+
+function citySearchLabel(region: HousingRegionSnapshot, locale: Locale): string {
+  const site = browseSiteName(region.browseUrl);
+  const city = t(region.title, locale);
+  if (!site) {
+    return locale === 'zh' ? `查看 ${city} 房源` : `See ${city} homes`;
+  }
+
+  return locale === 'zh' ? `在 ${site} 查看 ${city} 房源` : `See ${city} homes on ${site}`;
+}
+
+function NewTabNote({ locale }: { locale: Locale }) {
+  return <span className="sr-only">{locale === 'zh' ? '（外部網站，另開新分頁）' : ' (external site, opens in a new tab)'}</span>;
+}
+
 function StaticHousingFallback({
   locale,
   selectedRegion,
@@ -164,27 +189,31 @@ function StaticHousingFallback({
   locale: Locale;
   selectedRegion: HousingRegionSnapshot;
 }) {
+  const site = browseSiteName(selectedRegion.browseUrl);
   return (
     <div className="border-y border-[#decbb8] py-5">
       <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-700">
-        {locale === 'zh' ? '靜態城市導覽' : 'Static city orientation'}
+        {locale === 'zh' ? '找房' : 'Find a home'}
       </p>
       <h3 className="mt-2 text-2xl font-semibold text-[#2b1f18] [font-family:var(--font-display)]">
-        {locale === 'zh' ? '先比較生活圈，再打開完整搜尋' : 'Compare the area first, then open the full search'}
+        {locale === 'zh' ? '先比較生活圈，再看房源' : 'Compare the area first, then look at homes'}
       </h3>
-      <p className="mt-3 text-sm leading-7 text-[#6a5547]">
-        {locale === 'zh'
-          ? '公開版先使用穩定的城市比較與官方房源入口，不讓第三方即時資料影響頁面載入。'
-          : 'The public page starts with stable city comparison and direct city-search links, so third-party listing feeds do not control page loading.'}
-      </p>
+      {site ? (
+        <p className="mt-3 text-sm leading-7 text-[#6a5547]">
+          {locale === 'zh'
+            ? `這裡不列出待售或出租的房子。目前的房源與價格，請到 ${site} 的城市頁面查看。`
+            : `Homes for sale or rent are not listed here. See current homes and prices on the city's ${site} page.`}
+        </p>
+      ) : null}
       <a
         href={selectedRegion.browseUrl}
         target="_blank"
         rel="noreferrer"
         className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-brand-700 hover:text-brand-800"
       >
-        {locale === 'zh' ? '打開完整城市搜尋' : 'Open full city search'}
+        {citySearchLabel(selectedRegion, locale)}
         <ExternalLink className="h-4 w-4" aria-hidden="true" />
+        <NewTabNote locale={locale} />
       </a>
     </div>
   );
@@ -621,8 +650,8 @@ export function HousingListingsSection({ locale, regions }: HousingListingsSecti
                 ? `涵蓋 ${regions.length} 個城市，每城精簡顯示 3 筆。資料源自 Redfin / ARMLS。`
                 : `${regions.length} cities covered. Three listings shown per city. Source: Redfin / ARMLS.`
               : locale === 'zh'
-                ? `涵蓋 ${regions.length} 個城市。靜態示意圖用於比較生活圈，完整房源請打開城市搜尋。`
-                : `${regions.length} cities covered. The static map is for neighborhood comparison; open each city search for current listings.`}
+                ? `涵蓋 ${regions.length} 個城市。地圖是示意圖，用來比較生活圈；目前的房源請點各城市的連結查看。`
+                : `${regions.length} cities covered. The map is a sketch for comparing areas; open each city's link for current homes.`}
           </p>
         </aside>
 
@@ -677,13 +706,16 @@ export function HousingListingsSection({ locale, regions }: HousingListingsSecti
                   rel="noreferrer"
                   className="inline-flex items-center gap-2 self-start border border-brand-200 bg-white/78 px-4 py-2 text-sm font-semibold text-brand-700 transition-colors hover:bg-brand-50"
                 >
-                  <MapPin className="h-4 w-4" />
-                  {locale === 'zh' ? '打開完整城市搜尋' : 'Browse full city search'}
+                  <MapPin className="h-4 w-4" aria-hidden="true" />
+                  {citySearchLabel(selectedRegion, locale)}
+                  <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                  <NewTabNote locale={locale} />
                 </a>
               </div>
 
-              <div className="mt-7 grid gap-4 border-y border-[#decbb8] py-5 sm:grid-cols-3">
-                {liveListingsEnabled ? (
+              {/* Live numbers only; the static guide has no stats row (#624). */}
+              {liveListingsEnabled ? (
+                <div className="mt-7 grid gap-4 border-y border-[#decbb8] py-5 sm:grid-cols-3">
                   <div>
                     <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#806c5f]">
                       {locale === 'zh' ? '顯示房源' : 'Listings shown'}
@@ -692,56 +724,28 @@ export function HousingListingsSection({ locale, regions }: HousingListingsSecti
                       {selectedRegion.listings.length}
                     </p>
                   </div>
-                ) : null}
-                {liveListingsEnabled && priceRange ? (
-                  <div>
-                    <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#806c5f]">
-                      {locale === 'zh' ? '樣本價格帶' : 'Sample range'}
-                    </p>
-                    <p className="mt-2 text-2xl font-semibold text-[#2b1f18] [font-family:var(--font-display)]">
-                      {priceRange}
-                    </p>
-                  </div>
-                ) : null}
-                {liveListingsEnabled && averageDays ? (
-                  <div>
-                    <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#806c5f]">
-                      {locale === 'zh' ? '市場節奏' : 'Market pace'}
-                    </p>
-                    <p className="mt-2 text-2xl font-semibold text-[#2b1f18] [font-family:var(--font-display)]">
-                      {averageDays}
-                    </p>
-                  </div>
-                ) : null}
-                {!liveListingsEnabled ? (
-                  <>
+                  {priceRange ? (
                     <div>
                       <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#806c5f]">
-                        {locale === 'zh' ? '選取區域' : 'Selected metro'}
+                        {locale === 'zh' ? '樣本價格帶' : 'Sample range'}
                       </p>
                       <p className="mt-2 text-2xl font-semibold text-[#2b1f18] [font-family:var(--font-display)]">
-                        {groupLabel(selectedGroup, locale)}
+                        {priceRange}
                       </p>
                     </div>
+                  ) : null}
+                  {averageDays ? (
                     <div>
                       <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#806c5f]">
-                        {locale === 'zh' ? '房源入口' : 'Listing entry'}
+                        {locale === 'zh' ? '市場節奏' : 'Market pace'}
                       </p>
                       <p className="mt-2 text-2xl font-semibold text-[#2b1f18] [font-family:var(--font-display)]">
-                        {locale === 'zh' ? '城市搜尋' : 'City search'}
+                        {averageDays}
                       </p>
                     </div>
-                    <div>
-                      <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#806c5f]">
-                        {locale === 'zh' ? '公開模式' : 'Public mode'}
-                      </p>
-                      <p className="mt-2 text-2xl font-semibold text-[#2b1f18] [font-family:var(--font-display)]">
-                        {locale === 'zh' ? '靜態導覽' : 'Static guide'}
-                      </p>
-                    </div>
-                  </>
-                ) : null}
-              </div>
+                  ) : null}
+                </div>
+              ) : null}
 
               <div className="mt-5 grid gap-4 sm:grid-cols-3">
                 {[

@@ -91,16 +91,39 @@ describe('metro category pages', () => {
     expect(html).toContain('鳳凰城');
     expect(html).toContain('吉爾伯特');
     expect(html).toContain('href="/zh/business/phoenix/real-estate"');
-    expect(html).toContain('贊助');
   });
 
-  it('labels an open sponsored spot when nobody sponsors the category', async () => {
-    const html = (await renderMetro('en', 'real-estate')) ?? '';
+  it('shows no sponsor box or sponsor fine print when nothing on the page is sponsored (#614)', async () => {
+    const en = (await renderMetro('en', 'real-estate')) ?? '';
+    const zh = (await renderMetro('zh', 'real-estate')) ?? '';
 
-    expect(html).toContain('Sponsored');
-    expect(html).toContain('贊助');
-    expect(html).toContain('Sponsor this category');
-    expect(html).toContain('href="/advertise?plan=sponsored-category#contact"');
+    expect(en).not.toContain('sponsored-category-spots');
+    expect(en).not.toContain('Sponsor this category');
+    expect(en).not.toContain('This sponsored spot is open');
+    expect(en).not.toContain('Sponsored placement only affects');
+    expect(zh).not.toContain('贊助版位開放中');
+    expect(zh).not.toContain('成為贊助商家');
+    expect(zh).not.toContain('贊助排序只會影響');
+  });
+
+  it('keeps one plain "advertise in this category" line at the bottom of category, city and profession pages (#619)', async () => {
+    const zh = (await renderMetro('zh', 'real-estate')) ?? '';
+    const en = (await renderMetro('en', 'real-estate')) ?? '';
+    const city = await CityCategoryPageView({ locale: 'zh', city: 'mesa', category: 'dining', site: siteProfiles.arizona });
+    const cityHtml = city ? renderToStaticMarkup(city) : '';
+
+    for (const [html, text, href] of [
+      [zh, '在這個分類刊登廣告', 'href="/zh/advertise?plan=sponsored-category#contact"'],
+      [en, 'Advertise in this category', 'href="/advertise?plan=sponsored-category#contact"'],
+      [cityHtml, '在這個分類刊登廣告', 'href="/zh/advertise?plan=sponsored-category#contact"'],
+    ]) {
+      expect(html.split('data-testid="advertise-in-category"').length - 1).toBe(1);
+      expect(html).toContain(text);
+      expect(html.split('plan=sponsored-category').length - 1).toBe(1);
+      expect(html).toContain(href);
+      // At the bottom: after the last listing link.
+      expect(html.indexOf('data-testid="advertise-in-category"')).toBeGreaterThan(html.lastIndexOf('/business/'));
+    }
   });
 
   it('moves sponsored listings into the labeled spot at the top without repeating them', async () => {
@@ -112,6 +135,9 @@ describe('metro category pages', () => {
     expect(html.split('Charlotte Chang</a>').length - 1).toBe(1);
     expect(html.indexOf('Charlotte Chang</a>')).toBeLessThan(html.indexOf('Hedy Li</a>'));
     expect(html).not.toContain('Sponsor this category');
+    // With a sponsored listing on the page, the label and fine print are there.
+    expect(sponsoredSection).toContain('Sponsored');
+    expect(html).toContain('Sponsored placement only affects');
   });
 
   it('caps sponsored spots and keeps the rest in the organic list', () => {
@@ -251,6 +277,21 @@ describe('city category pages', () => {
     expect(itemList.itemListElement[0].url).toMatch(/^https:\/\/chinesearizona\.com\/zh\/business\//);
   });
 
+  it('shows the sponsor fine print only when a listing on the city page is sponsored (#614)', async () => {
+    const render = async () => {
+      const rendered = await CityCategoryPageView({ locale: 'zh', city: 'mesa', category: 'dining', site: siteProfiles.arizona });
+      return rendered ? renderToStaticMarkup(rendered) : '';
+    };
+    const plain = await render();
+    expect(plain).toContain('顯示 1-24，共 76 筆符合這個城市與分類的公開商家。');
+    expect(plain).not.toContain('贊助排序只會影響');
+
+    const firstSlug = plain.match(/https:\/\/chinesearizona\.com\/zh\/business\/([a-z0-9-]+)"/)?.[1];
+    expect(firstSlug).toBeTruthy();
+    sponsorState.slugs.add(firstSlug!);
+    expect(await render()).toContain('贊助排序只會影響');
+  });
+
   it('links back to the metro page and highlights the active city filter', async () => {
     const rendered = await CityCategoryPageView({ locale: 'en', city: 'mesa', category: 'dining', site: siteProfiles.arizona });
     const html = rendered ? renderToStaticMarkup(rendered) : '';
@@ -258,7 +299,7 @@ describe('city category pages', () => {
     expect(html).toContain('Chinese Restaurants in Mesa, AZ');
     expect(html).toContain('href="/business/category/dining"');
     expect(html).toMatch(/href="\/business\/mesa\/dining" aria-current="page"/);
-    expect(html).toContain('Showing 76 public listings');
+    expect(html).toContain('Showing 1-24 of 76 public listings');
   });
 
   it('resolves multi-word city slugs on city sites', async () => {

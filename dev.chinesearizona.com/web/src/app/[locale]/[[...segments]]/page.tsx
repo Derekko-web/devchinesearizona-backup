@@ -45,6 +45,7 @@ import { hiddenArizonaSegmentToKind } from '@/lib/hidden-arizona';
 import { getDiscoveryCategory } from '@/lib/discover-arizona';
 import { requireAuthenticatedPageUser, requireStaffPageContext } from '@/lib/page-auth';
 import { appendSearch, withLocale } from '@/lib/routing';
+import { parseListingPage } from '@/lib/listing-pages';
 import { getCurrentSiteProfile } from '@/lib/site-config.server';
 import {
   AddBusinessPageView,
@@ -164,15 +165,15 @@ export async function generateMetadata({ params, searchParams }: PageProps) {
   }
 
   if (segments[0] === 'business' && segments[1] === 'category' && segments[2] && segments.length === 3) {
-    return (await metroCategoryMetadata(locale, segments[2], site)) ?? {};
+    return (await metroCategoryMetadata(locale, segments[2], site, parseListingPage(query.page))) ?? {};
   }
 
   if (segments[0] === 'business' && segments[1] === 'category' && segments[2] && segments[3] && segments.length === 4) {
-    return (await professionMetadata(locale, segments[2], segments[3], site)) ?? {};
+    return (await professionMetadata(locale, segments[2], segments[3], site, parseListingPage(query.page))) ?? {};
   }
 
   if (segments[0] === 'business' && segments[1] && segments[2]) {
-    return (await cityCategoryMetadata(locale, segments[1], segments[2], site)) ?? {};
+    return (await cityCategoryMetadata(locale, segments[1], segments[2], site, parseListingPage(query.page))) ?? {};
   }
 
   if (segments[0] === 'directory' && segments.length === 1) {
@@ -330,19 +331,22 @@ export default async function LocalizedPage({ params, searchParams }: PageProps)
   }
 
   if (segments[0] === 'business' && segments[1] === 'category' && segments[2] && segments.length === 3) {
-    const rendered = await MetroCategoryPageView({ locale, category: segments[2], site });
+    const page = parseListingPage((await searchParams).page);
+    const rendered = await MetroCategoryPageView({ locale, category: segments[2], site, page });
     if (!rendered) notFound();
     return rendered;
   }
 
   if (segments[0] === 'business' && segments[1] === 'category' && segments[2] && segments[3] && segments.length === 4) {
-    const rendered = await ProfessionPageView({ locale, category: segments[2], profession: segments[3], site });
+    const page = parseListingPage((await searchParams).page);
+    const rendered = await ProfessionPageView({ locale, category: segments[2], profession: segments[3], site, page });
     if (!rendered) notFound();
     return rendered;
   }
 
   if (segments[0] === 'business' && segments[1] && segments[2]) {
-    const rendered = await CityCategoryPageView({ locale, city: segments[1], category: segments[2], site });
+    const page = parseListingPage((await searchParams).page);
+    const rendered = await CityCategoryPageView({ locale, city: segments[1], category: segments[2], site, page });
     if (!rendered) notFound();
     return rendered;
   }
