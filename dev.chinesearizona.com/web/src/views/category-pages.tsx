@@ -5,6 +5,7 @@ import { EmptyState } from '@/components/EmptyState';
 import { TrackedLink } from '@/components/TrackedLink';
 import { advertisePath } from '@/lib/advertise';
 import {
+  allListingsChineseSpeaking,
   cityCategoryPath,
   countChineseSpeakingListings,
   findMetroCategoryCity,
@@ -115,6 +116,7 @@ function CategoryCityFilters({
   );
 }
 
+// Shown only when the page has a sponsored listing; no empty "spot open" pitch (#614).
 function SponsoredCategorySpots({
   locale,
   site,
@@ -141,35 +143,19 @@ function SponsoredCategorySpots({
           {locale === 'zh' ? 'Sponsored' : '贊助'}
         </span>
       </h2>
-      {sponsored.length > 0 ? (
-        <div className="mt-4 space-y-4">
-          {sponsored.map((business) => (
-            <DirectoryListingCard
-              key={business.id}
-              business={business}
-              category={category}
-              locale={locale}
-              pagePath={pagePath}
-              site={site}
-              stateCode={site.stateCode}
-            />
-          ))}
-        </div>
-      ) : (
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm leading-6 text-[#6d584c]">
-            {locale === 'zh'
-              ? '此分類的贊助版位開放中，可讓你的商家出現在本頁最上方。'
-              : 'This sponsored spot is open. Put your business at the top of this page.'}
-          </p>
-          <Link
-            href={`${withLocale(locale, advertisePath)}?plan=sponsored-category#contact`}
-            className="inline-flex items-center rounded-[14px] border border-brand-200 bg-white px-4 py-2 text-sm font-semibold text-brand-700 transition-colors hover:border-brand-400"
-          >
-            {locale === 'zh' ? '成為贊助商家' : 'Sponsor this category'}
-          </Link>
-        </div>
-      )}
+      <div className="mt-4 space-y-4">
+        {sponsored.map((business) => (
+          <DirectoryListingCard
+            key={business.id}
+            business={business}
+            category={category}
+            locale={locale}
+            pagePath={pagePath}
+            site={site}
+            stateCode={site.stateCode}
+          />
+        ))}
+      </div>
       <div className="mt-3">
         <DirectorySponsoredDisclosure locale={locale} />
       </div>
@@ -369,13 +355,15 @@ export async function MetroCategoryPageView({
 
       <section className="border-b border-[#dccbbb] bg-[#fcf8f1]">
         <div className="mx-auto max-w-7xl space-y-6 px-4 pb-10 sm:px-6 lg:px-8">
-          <SponsoredCategorySpots
-            locale={locale}
-            site={site}
-            category={categoryRecord}
-            sponsored={sponsored}
-            pagePath={pagePath}
-          />
+          {sponsored.length > 0 ? (
+            <SponsoredCategorySpots
+              locale={locale}
+              site={site}
+              category={categoryRecord}
+              sponsored={sponsored}
+              pagePath={pagePath}
+            />
+          ) : null}
 
           <div className="space-y-4">
             <h2 className="text-2xl font-semibold text-[#2c2722]">
@@ -494,6 +482,8 @@ export async function CityCategoryPageView({
   const metroTitle = getMetroCategoryTitle(categoryRecord, site, locale);
   const cityTitle = getCityCategoryTitle(categoryRecord, cityLabel, site, locale);
   const canonicalCityPath = `/business/${citySlug}/${categoryRecord.slug}`;
+  // The sponsor fine print shows only when something on the page is sponsored (#614).
+  const hasSponsoredListing = listings.some((business) => business.sponsored);
   const jsonLd = [
     {
       '@context': 'https://schema.org',
@@ -550,9 +540,11 @@ export async function CityCategoryPageView({
             ? `目前顯示 ${listings.length} 筆符合這個城市與分類的公開商家。`
             : `Showing ${listings.length} public listings that match this city and category.`}
         </div>
-        <div className="mt-1">
-          <DirectorySponsoredDisclosure locale={locale} />
-        </div>
+        {hasSponsoredListing ? (
+          <div className="mt-1">
+            <DirectorySponsoredDisclosure locale={locale} />
+          </div>
+        ) : null}
       </div>
 
       {listings.length === 0 ? (
@@ -594,8 +586,9 @@ export async function CityCategoryPageView({
 }
 
 // One profession across the metro, e.g. dentists (#533). Built only with 3+
-// listings; says "Chinese-speaking" only when 3+ of them record a Chinese
-// spoken language. Same cards, labels and order as the category pages.
+// listings. With 3+ that record a Chinese spoken language, those get their own
+// "Chinese-speaking" section; the H1 says it only when every listing does (#614).
+// Same cards, labels and order as the category pages.
 export async function ProfessionPageView({
   locale,
   category,
@@ -617,7 +610,10 @@ export async function ProfessionPageView({
   const path = professionPath(definition);
   const pagePath = withLocale(locale, path);
   const chineseSpeaking = hasChineseSpeakingSection(listings) && !definition.omitChineseSpeaking;
-  const title = getProfessionTitle(definition, site, locale, { chineseSpeaking });
+  // The H1 says "Chinese-speaking" only when it is true of every listing (#614).
+  const title = getProfessionTitle(definition, site, locale, {
+    chineseSpeaking: chineseSpeaking && allListingsChineseSpeaking(listings),
+  });
   const description = getProfessionDescription(definition, site, locale, {
     total: listings.length,
     chineseSpeaking: countChineseSpeakingListings(listings),
@@ -687,7 +683,7 @@ export async function ProfessionPageView({
               {title}
             </h1>
             <p className="text-base leading-7 text-[#665247]">{description}</p>
-            <DirectorySponsoredDisclosure locale={locale} />
+            {sponsored.length > 0 ? <DirectorySponsoredDisclosure locale={locale} /> : null}
           </div>
         </div>
       </section>

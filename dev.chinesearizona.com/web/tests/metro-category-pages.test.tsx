@@ -91,16 +91,20 @@ describe('metro category pages', () => {
     expect(html).toContain('鳳凰城');
     expect(html).toContain('吉爾伯特');
     expect(html).toContain('href="/zh/business/phoenix/real-estate"');
-    expect(html).toContain('贊助');
   });
 
-  it('labels an open sponsored spot when nobody sponsors the category', async () => {
-    const html = (await renderMetro('en', 'real-estate')) ?? '';
+  it('shows no sponsor box or sponsor fine print when nothing on the page is sponsored (#614)', async () => {
+    const en = (await renderMetro('en', 'real-estate')) ?? '';
+    const zh = (await renderMetro('zh', 'real-estate')) ?? '';
 
-    expect(html).toContain('Sponsored');
-    expect(html).toContain('贊助');
-    expect(html).toContain('Sponsor this category');
-    expect(html).toContain('href="/advertise?plan=sponsored-category#contact"');
+    expect(en).not.toContain('sponsored-category-spots');
+    expect(en).not.toContain('Sponsor this category');
+    expect(en).not.toContain('This sponsored spot is open');
+    expect(en).not.toContain('Sponsored placement only affects');
+    expect(en).not.toContain('plan=sponsored-category');
+    expect(zh).not.toContain('贊助版位開放中');
+    expect(zh).not.toContain('成為贊助商家');
+    expect(zh).not.toContain('贊助排序只會影響');
   });
 
   it('moves sponsored listings into the labeled spot at the top without repeating them', async () => {
@@ -112,6 +116,9 @@ describe('metro category pages', () => {
     expect(html.split('Charlotte Chang</a>').length - 1).toBe(1);
     expect(html.indexOf('Charlotte Chang</a>')).toBeLessThan(html.indexOf('Hedy Li</a>'));
     expect(html).not.toContain('Sponsor this category');
+    // With a sponsored listing on the page, the label and fine print are there.
+    expect(sponsoredSection).toContain('Sponsored');
+    expect(html).toContain('Sponsored placement only affects');
   });
 
   it('caps sponsored spots and keeps the rest in the organic list', () => {
@@ -249,6 +256,21 @@ describe('city category pages', () => {
     ]);
     expect(itemList.numberOfItems).toBe(76);
     expect(itemList.itemListElement[0].url).toMatch(/^https:\/\/chinesearizona\.com\/zh\/business\//);
+  });
+
+  it('shows the sponsor fine print only when a listing on the city page is sponsored (#614)', async () => {
+    const render = async () => {
+      const rendered = await CityCategoryPageView({ locale: 'zh', city: 'mesa', category: 'dining', site: siteProfiles.arizona });
+      return rendered ? renderToStaticMarkup(rendered) : '';
+    };
+    const plain = await render();
+    expect(plain).toContain('目前顯示 76 筆');
+    expect(plain).not.toContain('贊助排序只會影響');
+
+    const firstSlug = plain.match(/https:\/\/chinesearizona\.com\/zh\/business\/([a-z0-9-]+)"/)?.[1];
+    expect(firstSlug).toBeTruthy();
+    sponsorState.slugs.add(firstSlug!);
+    expect(await render()).toContain('贊助排序只會影響');
   });
 
   it('links back to the metro page and highlights the active city filter', async () => {

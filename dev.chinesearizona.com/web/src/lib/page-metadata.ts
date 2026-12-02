@@ -14,7 +14,7 @@ import {
   getCommunityPostBySlug,
   getEventBySlug,
   getGuideBySlug,
-  getProfileBySlug,
+  getPublicProfileBySlug,
   shouldNoIndexCommunityPost,
 } from '@/lib/content';
 import { getDiscoverArticleBySlug, getDiscoveryCategory } from '@/lib/discover-arizona';
@@ -23,6 +23,7 @@ import { getHiddenArizonaEntryBySlug, getHiddenArizonaEntryPath } from '@/lib/hi
 import { resolveLocalizedHiddenArizonaSummaryText } from '@/lib/hidden-arizona-localization';
 import { t } from '@/lib/i18n';
 import {
+  allListingsChineseSpeaking,
   countChineseSpeakingListings,
   findMetroCategoryCity,
   formatChineseSpeakingCountLine,
@@ -593,7 +594,7 @@ export async function professionMetadata(
   const chineseSpeakingCount = countChineseSpeakingListings(data.listings);
   return buildMetadata({
     title: `${getProfessionTitle(data.definition, site, locale, {
-      chineseSpeaking: hasChineseSpeakingSection(data.listings),
+      chineseSpeaking: allListingsChineseSpeaking(data.listings),
     })} | ${site.brandName}`,
     description: getProfessionDescription(data.definition, site, locale, {
       total: data.listings.length,
@@ -740,7 +741,7 @@ export function communityPostMetadata(
 }
 
 export function profileMetadata(locale: Locale, slug: string): Metadata | null {
-  const profile = getProfileBySlug(slug);
+  const profile = getPublicProfileBySlug(slug);
   if (!profile) {
     return null;
   }
