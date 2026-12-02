@@ -1,13 +1,13 @@
 import { BusinessCard } from '@/components/BusinessCard';
 import { CommunityCard } from '@/components/CommunityCard';
-import { getPostsByAuthor, getProfileBySlug } from '@/lib/content';
+import { getPostsByAuthor, getPublicProfileBySlug } from '@/lib/content';
 import { getDirectoryBusinesses } from '@/lib/directory';
 import { formatLanguageList, profileRoleLabel, t } from '@/lib/i18n';
 import type { Locale } from '@/lib/types';
 import { sectionContainer } from '@/views/site-page-shared';
 
 export async function ProfilePageView({ locale, slug }: { locale: Locale; slug: string }) {
-  const profile = getProfileBySlug(slug);
+  const profile = getPublicProfileBySlug(slug);
   if (!profile) {
     return null;
   }

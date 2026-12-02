@@ -285,12 +285,26 @@ export function splitChineseSpeakingListings(listings: Business[]): {
   return { chineseSpeaking, others };
 }
 
+// Chinese-speaking listings first, then the rest, each in their own order: the
+// order a grouped list shows in, so paging keeps them first (#619).
+export function orderChineseSpeakingFirst(listings: Business[]): Business[] {
+  const { chineseSpeaking, others } = splitChineseSpeakingListings(listings);
+  return [...chineseSpeaking, ...others];
+}
+
 export function countChineseSpeakingListings(listings: Business[]): number {
   return splitChineseSpeakingListings(listings).chineseSpeaking.length;
 }
 
 export function hasChineseSpeakingSection(listings: Business[]): boolean {
   return countChineseSpeakingListings(listings) >= MIN_CHINESE_SPEAKING_LISTINGS;
+}
+
+// True when every listing records a Chinese spoken language. Only then may a
+// profession page's H1 and title say "Chinese-speaking" about the whole list;
+// a mixed list keeps the plain name and its own Chinese-speaking section (#614).
+export function allListingsChineseSpeaking(listings: Business[]): boolean {
+  return listings.length > 0 && countChineseSpeakingListings(listings) === listings.length;
 }
 
 // "Chinese-speaking doctors & clinics (5)" / 「會說中文的醫師與診所（5）」
@@ -558,7 +572,8 @@ export async function getProfessionPageData(
 type ProfessionTitleOptions = { chineseSpeaking?: boolean };
 
 // "Chinese-Speaking Dentists in Phoenix Metro & Arizona" / 「大鳳凰城與亞利桑那會說中文的牙醫」;
-// the Chinese-speaking wording only with 3+ listings that record a Chinese spoken language.
+// callers ask for the Chinese-speaking wording only when every listing records a
+// Chinese spoken language (allListingsChineseSpeaking, #614).
 export function getProfessionTitle(
   definition: ProfessionDefinition,
   site: SiteProfile,
