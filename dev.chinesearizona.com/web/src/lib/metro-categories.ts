@@ -322,7 +322,41 @@ export function formatChineseSpeakingCountLine(count: number, locale: Locale): s
   return locale === 'zh' ? `其中 ${count} 家提供中文服務。` : `${count} of them are Chinese-speaking.`;
 }
 
-type CategoryTitleOptions = { chineseSpeaking?: boolean };
+type CategoryTitleOptions = {
+  // Every listing on the page records a Chinese spoken language.
+  chineseSpeaking?: boolean;
+  // How many do, when that is 3+ and more than half but not all.
+  chineseSpeakingCount?: number;
+};
+
+// What a category or city title may say about its listings (#627):
+// - every listing records a Chinese spoken language: "Chinese-Speaking Doctors & Clinics";
+// - 3+ and more than half do: the true count, "35 Chinese-Speaking Doctors & Clinics";
+// - otherwise the plain title.
+// Counted from the listings the page shows, so the number is never stale.
+export function getChineseSpeakingTitleOptions(listings: Business[]): CategoryTitleOptions {
+  const count = countChineseSpeakingListings(listings);
+  if (count < MIN_CHINESE_SPEAKING_LISTINGS) {
+    return {};
+  }
+  if (count === listings.length) {
+    return { chineseSpeaking: true };
+  }
+  return count * 2 > listings.length ? { chineseSpeakingCount: count } : {};
+}
+
+// "35 Chinese-Speaking Doctors & Clinics in Mesa, AZ" / 「梅薩醫師與診所・35 家中文服務」
+function formatCountedChineseSpeakingTitle(
+  category: BusinessCategory,
+  count: number,
+  enPlace: string,
+  zhPlace: string,
+  locale: Locale
+): string {
+  return locale === 'zh'
+    ? `${zhPlace}${getMetroCategoryHeading(category, locale)}・${count} 家中文服務`
+    : `${count} Chinese-Speaking ${getChineseSpeakingNoun(category, locale)} in ${enPlace}`;
+}
 
 export function getMetroCategoryTitle(
   category: BusinessCategory,
@@ -334,6 +368,9 @@ export function getMetroCategoryTitle(
   if (options.chineseSpeaking) {
     const noun = getChineseSpeakingNoun(category, locale);
     return locale === 'zh' ? `${metro}${noun}・中文服務` : `Chinese-Speaking ${noun} in ${metro}`;
+  }
+  if (options.chineseSpeakingCount) {
+    return formatCountedChineseSpeakingTitle(category, options.chineseSpeakingCount, metro, metro, locale);
   }
 
   const heading = getMetroCategoryHeading(category, locale);
@@ -351,6 +388,9 @@ export function getCityCategoryTitle(
   if (options.chineseSpeaking) {
     const noun = getChineseSpeakingNoun(category, locale);
     return locale === 'zh' ? `${cityLabel}${noun}・中文服務` : `Chinese-Speaking ${noun} in ${place}`;
+  }
+  if (options.chineseSpeakingCount) {
+    return formatCountedChineseSpeakingTitle(category, options.chineseSpeakingCount, place, cityLabel, locale);
   }
 
   const heading = getMetroCategoryHeading(category, locale);

@@ -29,6 +29,7 @@ import {
   formatChineseSpeakingCountLine,
   formatCityListingCountLine,
   formatListingCountLine,
+  getChineseSpeakingTitleOptions,
   getCityCategoryIntro,
   getCityCategoryTitle,
   getLocalizedCityName,
@@ -585,14 +586,17 @@ export async function metroCategoryMetadata(
   }
 
   const { summary, listings } = data;
-  // "Chinese-speaking" only when 3+ listings on this page record a Chinese spoken language.
-  const chineseSpeaking = hasChineseSpeakingSection(listings);
-  const chineseLine = chineseSpeaking
+  // The description counts the Chinese-speaking listings once 3+ record a
+  // Chinese spoken language; the title says so for all of them, gives the
+  // count when they are more than half, or stays plain (#614, #627).
+  const chineseLine = hasChineseSpeakingSection(listings)
     ? ` ${formatChineseSpeakingCountLine(countChineseSpeakingListings(listings), locale)}`
     : '';
+  const titleOptions = getChineseSpeakingTitleOptions(listings);
+  // Page 2 and later add 「（第 2 頁）」 and stay out of search (#619).
   return withListingPageRobots(
     buildMetadata({
-      title: `${getMetroCategoryTitle(summary.category, site, locale, { chineseSpeaking })}${listingPageTitleSuffix(
+      title: `${getMetroCategoryTitle(summary.category, site, locale, titleOptions)}${listingPageTitleSuffix(
         page,
         locale
       )} | ${site.brandName}`,
@@ -665,14 +669,15 @@ export async function cityCategoryMetadata(
   if (page > listingPageCount(cityListings.length)) {
     return null;
   }
-  const chineseSpeaking = hasChineseSpeakingSection(cityListings);
-  const chineseLine = chineseSpeaking
+  // Same rule as the metro page, over the listings in this city (#627).
+  const chineseLine = hasChineseSpeakingSection(cityListings)
     ? ` ${formatChineseSpeakingCountLine(countChineseSpeakingListings(cityListings), locale)}`
     : '';
+  const titleOptions = getChineseSpeakingTitleOptions(cityListings);
 
   return withListingPageRobots(
     buildMetadata({
-      title: `${getCityCategoryTitle(summary.category, cityLabel, site, locale, { chineseSpeaking })}${listingPageTitleSuffix(
+      title: `${getCityCategoryTitle(summary.category, cityLabel, site, locale, titleOptions)}${listingPageTitleSuffix(
         page,
         locale
       )} | ${site.brandName}`,
