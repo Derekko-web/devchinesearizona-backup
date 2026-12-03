@@ -119,16 +119,17 @@ export async function AddBusinessPageView({
           : 'Once approved, update details, add photos, and see customer clicks and inquiries in your dashboard.',
     },
   ];
-  const operatingPrinciples = [
+  // What an owner needs to know about money here (#637), in the words the
+  // advertise page already uses: what is free, how paid spots are labeled, and
+  // that the Featured badge is not for sale. No prices, no new promises.
+  const freeAndPaid = [
     locale === 'zh'
-      ? '重視可搜尋、可維護、可驗證，而不是一次性聊天推薦。'
-      : 'Built for searchable, maintainable, verifiable discovery instead of one-off chat recommendations.',
+      ? '認領商家頁和基本雙語商家頁都免費。'
+      : 'Claiming your page and the basic bilingual listing are free.',
+    locale === 'zh' ? '所有付費版位都會標示「贊助」。' : 'Every paid placement is labeled "Sponsored".',
     locale === 'zh'
-      ? '主推雙語可信商家，特別照顧新居民。'
-      : 'Prioritizes bilingual, trustworthy providers with strong newcomer fit.',
-    locale === 'zh'
-      ? '自助贊助只提升目錄列表排序，不會改變商家的驗證或編輯狀態。'
-      : 'Self-serve sponsorship only affects directory browse ranking and does not change verification or editorial status.',
+      ? '「精選」標章由編輯挑選，絕不販售。'
+      : 'The "Featured" badge is chosen by our editors and is never sold.',
   ];
   const isDefaultSite = site.key === defaultSiteProfile.key;
   const directoryLabel = isDefaultSite
@@ -206,16 +207,16 @@ export async function AddBusinessPageView({
                   </ol>
                 </div>
 
-                <div className="mt-5 border-l-4 border-[#bd2730] bg-[#f7f1e8]">
+                <div className="mt-5 border-l-4 border-[#bd2730] bg-[#f7f1e8]" data-testid="add-business-free-and-paid">
                   <div className="p-5">
                     <h2 className="text-xl font-semibold leading-tight text-[#2c2722] [font-family:var(--font-display)]">
-                      {locale === 'zh' ? '平台營運原則' : 'Platform operating principles'}
+                      {locale === 'zh' ? '免費與付費' : 'Free and paid'}
                     </h2>
                     <ul className="mt-4 space-y-3 text-sm leading-6 text-[#6d6258]">
-                      {operatingPrinciples.map((principle) => (
-                        <li key={principle} className="flex gap-3">
+                      {freeAndPaid.map((line) => (
+                        <li key={line} className="flex gap-3">
                           <CheckCircle2 className="mt-0.5 h-4 w-4 flex-shrink-0 text-[#bd2730]" aria-hidden="true" />
-                          <span>{principle}</span>
+                          <span>{line}</span>
                         </li>
                       ))}
                     </ul>
