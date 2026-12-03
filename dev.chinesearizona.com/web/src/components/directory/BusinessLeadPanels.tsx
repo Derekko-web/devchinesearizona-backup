@@ -49,66 +49,36 @@ function countLabels(locale: Locale) {
 
 const emptyCounts = { callClicks: 0, websiteClicks: 0, directionsClicks: 0, inquiries: 0 };
 
-export function OwnerLeadSummary({
-  businesses,
-  counts,
-  inquiries,
-  locale,
-}: {
-  businesses: Array<{ id: string; slug: string; name: LocalizedText }>;
-  counts: BusinessLeadCounts[];
-  inquiries: BusinessInquirySummary[];
-  locale: Locale;
-}) {
+export function hasLeads(counts?: BusinessLeadCounts): boolean {
+  return Boolean(
+    counts && counts.callClicks + counts.websiteClicks + counts.directionsClicks + counts.inquiries > 0
+  );
+}
+
+// One listing's counts this month, on the owner dashboard (#631). Nothing is
+// drawn until there is something to count; the dashboard says so once.
+export function ListingLeadCounts({ counts, locale }: { counts?: BusinessLeadCounts; locale: Locale }) {
+  if (!counts || !hasLeads(counts)) {
+    return null;
+  }
+
   const labels = countLabels(locale);
-  const countsById = new Map(counts.map((row) => [row.businessId, row]));
-
   return (
-    <section
-      id="your-leads"
-      className="space-y-5 rounded-[1.6rem] border border-slate-200/80 bg-white/75 p-5 shadow-[0_22px_55px_rgba(74,49,27,0.07)] sm:p-6"
-    >
-      <div>
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
-          {locale === 'zh' ? '本月客源' : 'Leads this month'}
-        </p>
-        <h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-950">
-          {locale === 'zh' ? '顧客怎麼聯絡你' : 'How customers reached you'}
-        </h2>
-        <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-600">
-          {locale === 'zh'
-            ? '每位訪客每天每個按鈕只算一次。這些客源都是免費的。'
-            : 'Each visitor counts once per button per day. These leads are free.'}
-        </p>
+    <div className="rounded-2xl border border-slate-200 bg-white p-4" data-testid="listing-lead-counts">
+      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
+        {locale === 'zh' ? '本月客源（免費）' : 'Leads this month (free)'}
+      </p>
+      <p className="mt-1 text-sm font-semibold text-brand-800">{callHeadline(counts.callClicks, locale)}</p>
+      <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <CountChip icon={<Phone className="h-4 w-4" />} label={labels.call} value={counts.callClicks} />
+        <CountChip icon={<Globe2 className="h-4 w-4" />} label={labels.website} value={counts.websiteClicks} />
+        <CountChip icon={<Route className="h-4 w-4" />} label={labels.directions} value={counts.directionsClicks} />
+        <CountChip icon={<MessageCircle className="h-4 w-4" />} label={labels.inquiries} value={counts.inquiries} />
       </div>
-
-      <div className="space-y-3">
-        {businesses.map((business) => {
-          const row = countsById.get(business.id) ?? emptyCounts;
-          return (
-            <div key={business.id} className="rounded-2xl border border-slate-200 bg-white p-4">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <p className="font-semibold text-slate-950">{pick(business.name, locale)}</p>
-                <p className="text-sm font-semibold text-brand-800">{callHeadline(row.callClicks, locale)}</p>
-              </div>
-              <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                <CountChip icon={<Phone className="h-4 w-4" />} label={labels.call} value={row.callClicks} />
-                <CountChip icon={<Globe2 className="h-4 w-4" />} label={labels.website} value={row.websiteClicks} />
-                <CountChip icon={<Route className="h-4 w-4" />} label={labels.directions} value={row.directionsClicks} />
-                <CountChip icon={<MessageCircle className="h-4 w-4" />} label={labels.inquiries} value={row.inquiries} />
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      {inquiries.length > 0 ? (
-        <div>
-          <h3 className="text-sm font-semibold text-slate-800">{locale === 'zh' ? '最近的詢價' : 'Recent inquiries'}</h3>
-          <InquiryList inquiries={inquiries} locale={locale} showBusiness={businesses.length > 1} />
-        </div>
-      ) : null}
-    </section>
+      <p className="mt-2 text-xs leading-5 text-slate-500">
+        {locale === 'zh' ? '每位訪客每天每個按鈕只算一次。' : 'Each visitor counts once per button per day.'}
+      </p>
+    </div>
   );
 }
 

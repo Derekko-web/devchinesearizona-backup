@@ -109,25 +109,17 @@ describe('lead panels', () => {
     },
   ];
 
-  it('tells owners how many people tapped to call this month, with zeros for quiet listings', async () => {
-    const { OwnerLeadSummary } = await import('@/components/directory/BusinessLeadPanels');
+  it('shows a listing its counts this month, and nothing while there is nothing to count (#631)', async () => {
+    const { ListingLeadCounts, hasLeads } = await import('@/components/directory/BusinessLeadPanels');
 
-    const html = renderToStaticMarkup(
-      <OwnerLeadSummary
-        businesses={[
-          { id: 'b-1', slug: 'elite-az-realty-team', name: { en: 'Elite AZ Realty Team' } },
-          { id: 'b-2', slug: 'quiet-listing', name: { en: 'Quiet Listing' } },
-        ]}
-        counts={counts}
-        inquiries={inquiries}
-        locale="en"
-      />
-    );
-
+    const html = renderToStaticMarkup(<ListingLeadCounts counts={counts[0]} locale="en" />);
     expect(html).toContain('12 people tapped to call you this month');
-    expect(html).toContain('No one has tapped Call yet this month');
-    expect(html).toContain('Looking for a home in Chandler.');
-    expect(html).not.toContain('Not emailed');
+    expect(html).toContain('>3<');
+
+    const quiet = { ...counts[0], businessId: 'b-2', callClicks: 0, websiteClicks: 0, directionsClicks: 0, inquiries: 0 };
+    expect(hasLeads(quiet)).toBe(false);
+    expect(renderToStaticMarkup(<ListingLeadCounts counts={quiet} locale="zh" />)).toBe('');
+    expect(renderToStaticMarkup(<ListingLeadCounts counts={undefined} locale="zh" />)).toBe('');
   });
 
   it('words the call count naturally in both languages', async () => {
