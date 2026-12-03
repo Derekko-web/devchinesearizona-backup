@@ -379,7 +379,8 @@ function getArizonaDateParts(date: Date) {
 
   return {
     weekdayIndex: weekday ? weekdayIndexByLabel[normalize(weekday)] : undefined,
-    minutesSinceMidnight: hour >= 0 && minute >= 0 ? hour * 60 + minute : undefined,
+    // Some engines print midnight as "24" with hour12: false; it is minute 0.
+    minutesSinceMidnight: hour >= 0 && minute >= 0 ? (hour % 24) * 60 + minute : undefined,
   };
 }
 
@@ -446,7 +447,28 @@ function parseTimeRange(value: string): { start: number; end: number } | undefin
   return { start, end };
 }
 
-function isMinutesWithinRange(
+// One row can hold several windows for the same days, e.g.
+// "11:30 - 15:00, 17:00 - 21:30, 22:00 - 00:30". A row with any part we cannot
+// read is skipped as a whole, as before.
+function parseTimeRanges(value: string): Array<{ start: number; end: number }> | undefined {
+  const ranges = value
+    .split(/\s*[,;]\s*/)
+    .filter(Boolean)
+    .map(parseTimeRange);
+
+  if (ranges.length === 0 || ranges.some((range) => !range)) {
+    return undefined;
+  }
+
+  return ranges as Array<{ start: number; end: number }>;
+}
+
+// An overnight range ("11:00 - 02:00", start later than end) belongs to the day
+// it starts on (#641). On that day it counts from the start time to midnight;
+// the early-morning part is read from the row of the day before, below. An end
+// of 00:00 is midnight at the end of the day. The same start and end
+// ("00:00 - 00:00") means open all day.
+function isOpenOnStartDay(
   minutesSinceMidnight: number,
   range: {
     start: number;
@@ -461,7 +483,18 @@ function isMinutesWithinRange(
     return minutesSinceMidnight >= range.start && minutesSinceMidnight < range.end;
   }
 
-  return minutesSinceMidnight >= range.start || minutesSinceMidnight < range.end;
+  return minutesSinceMidnight >= range.start;
+}
+
+// The part of yesterday's overnight range that runs into this morning.
+function isOpenAfterMidnight(
+  minutesSinceMidnight: number,
+  range: {
+    start: number;
+    end: number;
+  }
+): boolean {
+  return range.start > range.end && minutesSinceMidnight < range.end;
 }
 
 export function getBusinessHoursState(business: Business, date: Date = new Date()): BusinessHoursState {
@@ -474,27 +507,36 @@ export function getBusinessHoursState(business: Business, date: Date = new Date(
     return 'unknown';
   }
 
+  const yesterdayIndex = (weekdayIndex + 6) % 7;
   let hasStructuredHoursForToday = false;
 
   for (const row of business.hours) {
     const weekdayIndexes = weekdayIndexesForLabel(row.label);
-    if (!weekdayIndexes.includes(weekdayIndex)) {
+    const isToday = weekdayIndexes.includes(weekdayIndex);
+    const isYesterday = weekdayIndexes.includes(yesterdayIndex);
+    if (!isToday && !isYesterday) {
       continue;
     }
 
     const normalizedValue = normalize(row.value);
     if (normalizedValue === 'closed') {
+      hasStructuredHoursForToday ||= isToday;
+      continue;
+    }
+
+    const ranges = parseTimeRanges(row.value);
+    if (!ranges) {
+      continue;
+    }
+
+    if (isToday) {
       hasStructuredHoursForToday = true;
-      continue;
+      if (ranges.some((range) => isOpenOnStartDay(minutesSinceMidnight, range))) {
+        return 'open';
+      }
     }
 
-    const range = parseTimeRange(row.value);
-    if (!range) {
-      continue;
-    }
-
-    hasStructuredHoursForToday = true;
-    if (isMinutesWithinRange(minutesSinceMidnight, range)) {
+    if (isYesterday && ranges.some((range) => isOpenAfterMidnight(minutesSinceMidnight, range))) {
       return 'open';
     }
   }
