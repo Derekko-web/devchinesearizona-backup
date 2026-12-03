@@ -348,6 +348,105 @@ describe('directory trust gates', () => {
     ).toBe('unknown');
   });
 
+  describe('hours that run past midnight (#641)', () => {
+    // Arizona is UTC-7 all year. Sunday, December 6, 2026, 1:00 AM in Arizona is 08:00 UTC.
+    const arizona = (day: number, time: string) => {
+      const [hour, minute] = time.split(':').map(Number);
+      return new Date(Date.UTC(2026, 11, day, hour + 7, minute));
+    };
+    const stateAt = (hours: Business['hours'], day: number, time: string) =>
+      getBusinessHoursState(businessFixture({ hours }), arizona(day, time));
+    const everyDay = 'Monday, Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday';
+
+    it('reads the time zone helper as intended', () => {
+      expect(arizona(6, '01:00').toISOString()).toBe('2026-12-06T08:00:00.000Z');
+      expect(arizona(6, '01:00').getUTCDay()).toBe(0);
+    });
+
+    it('Dragon Flame: Saturday runs to 2 AM Sunday, Sunday closes at 11 PM', () => {
+      const dragonFlame = [
+        { label: 'Monday, Tuesday, Wednesday, Thursday, Friday, Saturday', value: '11:00 - 02:00' },
+        { label: 'Sunday', value: '11:00 - 23:00' },
+      ];
+
+      expect(stateAt(dragonFlame, 6, '01:00')).toBe('open'); // Sunday 1 AM, from Saturday
+      expect(stateAt(dragonFlame, 7, '01:00')).toBe('closed'); // Monday 1 AM, Sunday closed at 11 PM
+      expect(stateAt(dragonFlame, 6, '02:30')).toBe('closed');
+      expect(stateAt(dragonFlame, 6, '22:30')).toBe('open');
+      expect(stateAt(dragonFlame, 6, '23:30')).toBe('closed');
+      expect(stateAt(dragonFlame, 7, '23:30')).toBe('open'); // Monday night, until 2 AM
+      expect(stateAt(dragonFlame, 8, '01:59')).toBe('open'); // Tuesday 1:59 AM, from Monday
+      expect(stateAt(dragonFlame, 8, '02:00')).toBe('closed');
+      expect(stateAt(dragonFlame, 7, '10:59')).toBe('closed');
+    });
+
+    it('Original Cuisine: 11:30 - 00:30 is open just after midnight and closed after 00:30', () => {
+      const originalCuisine = [{ label: everyDay, value: '11:30 - 00:30' }];
+
+      expect(stateAt(originalCuisine, 8, '00:15')).toBe('open');
+      expect(stateAt(originalCuisine, 8, '00:45')).toBe('closed');
+      expect(stateAt(originalCuisine, 8, '11:00')).toBe('closed');
+      expect(stateAt(originalCuisine, 8, '11:30')).toBe('open');
+      expect(stateAt(originalCuisine, 8, '23:59')).toBe('open');
+    });
+
+    it('Autumn Court: an end of 00:00 is midnight at the end of the day', () => {
+      const autumnCourt = [{ label: everyDay, value: '09:00 - 00:00' }];
+
+      expect(stateAt(autumnCourt, 8, '23:30')).toBe('open');
+      expect(stateAt(autumnCourt, 9, '00:10')).toBe('closed');
+      expect(stateAt(autumnCourt, 9, '08:59')).toBe('closed');
+      expect(stateAt(autumnCourt, 9, '09:00')).toBe('open');
+    });
+
+    it('a listing closed on Monday is still open early Monday from Sunday night, then closed', () => {
+      const mondayClosed = [
+        { label: 'Monday', value: 'Closed' },
+        { label: 'Tuesday - Sunday', value: '17:00 - 02:00' },
+      ];
+
+      expect(stateAt(mondayClosed, 7, '01:00')).toBe('open'); // Monday 1 AM, Sunday's hours
+      expect(stateAt(mondayClosed, 7, '03:00')).toBe('closed');
+      expect(stateAt(mondayClosed, 7, '18:00')).toBe('closed');
+      expect(stateAt(mondayClosed, 8, '01:00')).toBe('closed'); // Tuesday 1 AM, Monday was closed
+      expect(stateAt(mondayClosed, 8, '18:00')).toBe('open');
+    });
+
+    it('split windows on one day work, written in one row or in several', () => {
+      const oneRow = [{ label: everyDay, value: '11:30 - 15:00, 17:00 - 21:30, 22:00 - 00:30' }];
+      const severalRows = [
+        { label: everyDay, value: '11:30 - 15:00' },
+        { label: everyDay, value: '17:00 - 21:30' },
+        { label: everyDay, value: '22:00 - 00:30' },
+      ];
+
+      for (const hours of [oneRow, severalRows]) {
+        expect(stateAt(hours, 9, '12:00')).toBe('open');
+        expect(stateAt(hours, 9, '16:00')).toBe('closed');
+        expect(stateAt(hours, 9, '18:00')).toBe('open');
+        expect(stateAt(hours, 9, '21:45')).toBe('closed');
+        expect(stateAt(hours, 9, '23:00')).toBe('open');
+        expect(stateAt(hours, 10, '00:15')).toBe('open');
+        expect(stateAt(hours, 10, '00:45')).toBe('closed');
+      }
+    });
+
+    it('keeps open all day, Closed rows and days with no row as before', () => {
+      expect(stateAt([{ label: everyDay, value: '00:00 - 00:00' }], 6, '03:00')).toBe('open');
+      expect(stateAt([{ label: 'Sunday', value: 'Closed' }], 6, '12:00')).toBe('closed');
+
+      // Only Friday (December 4) has hours: early Saturday comes from Friday
+      // night; the rest of Saturday has no row and stays unknown.
+      const fridayOnly = [{ label: 'Friday', value: '18:00 - 02:00' }];
+      expect(stateAt(fridayOnly, 4, '01:00')).toBe('closed'); // Friday 1 AM: Thursday has no row
+      expect(stateAt(fridayOnly, 4, '17:00')).toBe('closed');
+      expect(stateAt(fridayOnly, 4, '19:00')).toBe('open');
+      expect(stateAt(fridayOnly, 4, '23:59')).toBe('open');
+      expect(stateAt(fridayOnly, 5, '01:00')).toBe('open'); // Saturday 1 AM, from Friday
+      expect(stateAt(fridayOnly, 5, '03:00')).toBe('unknown');
+    });
+  });
+
   it('pushes directory filters into the Supabase query before limiting results, but not the search words (#545)', () => {
     const query = new FakeDirectoryQuery();
 
