@@ -144,4 +144,37 @@ describe('claim page opened from a listing', () => {
     }
     expect((await render('zh')).split('>快速核准<')).toHaveLength(2);
   });
+
+  it('opened directly: no picture, a heading and one line, then sign-in, then the three boxes (#634)', async () => {
+    for (const [locale, signInTitle, firstBox] of [
+      ['zh', '登入以認領或新增商家', '快速核准'],
+      ['en', 'Log in to claim or add a business', 'Quick approval'],
+    ] as const) {
+      const html = await render(locale);
+      const intro = html.indexOf('data-testid="add-business-intro"');
+      const signIn = html.indexOf(signInTitle);
+
+      expect(html).not.toContain('<img');
+      expect(html).not.toContain('directory-ai-replacements');
+      expect(html).not.toContain(locale === 'zh' ? '審核佇列' : 'REVIEW QUEUE');
+      expect(intro).toBeGreaterThan(-1);
+      expect(signIn).toBeGreaterThan(intro);
+      expect(html.indexOf(`>${firstBox}<`)).toBeGreaterThan(signIn);
+      // The intro is the h1 and one line; the next section opens with the sign-in card.
+      const introSection = html.slice(intro, html.indexOf('</section>', intro));
+      expect(introSection.match(/<h1[\s>]/g)).toHaveLength(1);
+      expect(introSection.match(/<p[\s>]/g)).toHaveLength(1);
+      const introEnd = html.indexOf('</section>', intro) + '</section>'.length;
+      expect(html.slice(introEnd, signIn)).not.toContain('</section>');
+    }
+    expect(await render('zh')).toContain('認領你的商家頁面，完全免費。');
+  });
+
+  it('from a listing: none of the general intro or boxes (#634 leaves #630 as it was)', async () => {
+    const html = await render('zh', claimParams);
+
+    expect(html).not.toContain('data-testid="add-business-intro"');
+    expect(html).not.toContain('data-testid="add-business-facts"');
+    expect(html).toContain('登入以認領「Tak Sun, Comparion Insurance Agency」');
+  });
 });
