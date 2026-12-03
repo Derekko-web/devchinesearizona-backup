@@ -431,6 +431,23 @@ describe('directory trust gates', () => {
       }
     });
 
+    it('Old Town Taste: its late window runs into Sunday morning, but not into Monday (rows as stored in batch E)', () => {
+      const monToSat = 'Monday, Tuesday, Wednesday, Thursday, Friday, Saturday';
+      const oldTownTaste = [
+        { label: monToSat, value: '11:30 - 15:00' },
+        { label: monToSat, value: '17:00 - 21:30' },
+        { label: monToSat, value: '22:00 - 00:30' },
+        { label: 'Sunday', value: '11:30 - 15:00' },
+        { label: 'Sunday', value: '17:00 - 21:00' },
+      ];
+
+      expect(stateAt(oldTownTaste, 6, '00:15')).toBe('open'); // Sunday, from Saturday night
+      expect(stateAt(oldTownTaste, 6, '21:30')).toBe('closed');
+      expect(stateAt(oldTownTaste, 6, '23:00')).toBe('closed');
+      expect(stateAt(oldTownTaste, 7, '00:15')).toBe('closed'); // Monday, Sunday has no late window
+      expect(stateAt(oldTownTaste, 7, '23:00')).toBe('open');
+    });
+
     it('keeps open all day, Closed rows and days with no row as before', () => {
       expect(stateAt([{ label: everyDay, value: '00:00 - 00:00' }], 6, '03:00')).toBe('open');
       expect(stateAt([{ label: 'Sunday', value: 'Closed' }], 6, '12:00')).toBe('closed');
