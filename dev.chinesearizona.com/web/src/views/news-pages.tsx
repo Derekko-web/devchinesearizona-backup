@@ -3,6 +3,7 @@ import Link from 'next/link';
 
 import { BusinessCard } from '@/components/BusinessCard';
 import { AdSidebarRail } from '@/components/AdSidebarRail';
+import { DirectoryOnRamp } from '@/components/DirectoryOnRamp';
 import { DiscoverArticleImage } from '@/components/DiscoverArticleImage';
 import { EmptyState } from '@/components/EmptyState';
 import { resolveArticleText, resolveLocalizedTextList } from '@/lib/article-localization';
@@ -16,6 +17,7 @@ import {
 import { getRadarHeroImageFallback } from '@/lib/radar';
 import { shouldRenderAdSensePlacement } from '@/lib/adsense';
 import { getDirectoryCategories } from '@/lib/directory';
+import { loadDirectoryOnRamp } from '@/lib/directory-onramp';
 import {
   articleSeriesLabel,
   descriptiveImageAlt,
@@ -525,6 +527,9 @@ export async function ArticleDetailPageView({
       : localizedArticle;
   const author = article.authorProfileSlug ? getProfileBySlug(article.authorProfileSlug) : undefined;
   const relatedBusinesses = getRelatedBusinesses(article.ctaBusinessSlugs, site);
+  // Articles carry no city, so the way into the directory is its sections (#645).
+  // A story that names its own businesses already leads there, so it gets no second block.
+  const directoryOnRamp = relatedBusinesses.length === 0 ? await loadDirectoryOnRamp(site) : null;
   const relatedCategories = article.relatedCategorySlugs
     .map((categorySlug) => categories.find((category) => category.slug === categorySlug))
     .filter((category): category is BusinessCategory => Boolean(category));
@@ -735,6 +740,12 @@ export async function ArticleDetailPageView({
           </aside>
         </div>
       </article>
+
+      {directoryOnRamp ? (
+        <div className="mx-auto mt-12 max-w-6xl">
+          <DirectoryOnRamp data={directoryOnRamp} locale={locale} site={site} />
+        </div>
+      ) : null}
 
       {relatedBusinesses.length > 0 ? (
         <div className="mt-12 space-y-4">
