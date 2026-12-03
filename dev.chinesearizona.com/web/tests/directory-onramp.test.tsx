@@ -117,6 +117,55 @@ describe('picking listings for a real city', () => {
     expect(pickOnRampListings(listings, 'Phoenix', { metroAreas: false })).not.toBeNull();
   });
 
+  it('spreads picks across pages with a stable seed from the page slug (#647)', async () => {
+    const { pickOnRampListings } = await import('@/lib/directory-onramp');
+    const phoenix = Array.from({ length: 12 }, () => biz({ city: 'Phoenix' }));
+    const picked = (seed: string, list = phoenix) =>
+      pickOnRampListings(list, 'Phoenix', { preferCategory: 'dining', seed })!.listings.map((business) => business.id);
+
+    const castle = picked('mystery-castle');
+    expect(castle).toHaveLength(4);
+    // The same page always shows the same four, whatever order the listings arrive in.
+    expect(picked('mystery-castle')).toEqual(castle);
+    expect(picked('mystery-castle', [...phoenix].reverse())).toEqual(castle);
+    // Another page in the same city shows a different set.
+    const kusama = picked('yayoi-kusama-firefly-infinity-mirror-room');
+    expect([...kusama].sort()).not.toEqual([...castle].sort());
+    // Across many pages the links reach well beyond four businesses.
+    const reached = new Set(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].flatMap((slug) => picked(`place-${slug}`)));
+    expect(reached.size).toBeGreaterThan(6);
+  });
+
+  it('still picks fuller listings first, the same city before the metro, and ignores paid status', async () => {
+    const { pickOnRampListings, isFullerListing } = await import('@/lib/directory-onramp');
+    const thin = (overrides: Partial<Business> = {}) =>
+      biz({ city: 'Phoenix', phone: undefined, website: undefined, shortDescription: { en: '', zh: '' }, ...overrides });
+    const fullPhoenix = Array.from({ length: 4 }, () => biz({ city: 'Phoenix' }));
+    const thinPhoenix = [thin(), thin(), thin()];
+    const fullMesa = [biz({ city: 'Mesa' }), biz({ city: 'Mesa' })];
+    expect(thinPhoenix.some(isFullerListing)).toBe(false);
+
+    for (const seed of ['mystery-castle', 'heard-museum', 'place-x', 'place-y']) {
+      const ids = pickOnRampListings([...thinPhoenix, ...fullMesa, ...fullPhoenix], 'Phoenix', { seed })!.listings.map(
+        (business) => business.id
+      );
+      expect([...ids].sort()).toEqual(fullPhoenix.map((business) => business.id).sort());
+    }
+
+    // With fewer full listings in the city, its thin ones still come before the metro (city first).
+    const twoFull = fullPhoenix.slice(0, 2);
+    const mixed = pickOnRampListings([...fullMesa, ...thinPhoenix, ...twoFull], 'Phoenix', { seed: 'heard-museum' })!;
+    expect(mixed.listings.slice(0, 2).every(isFullerListing)).toBe(true);
+    expect(mixed.listings.every((business) => business.city === 'Phoenix')).toBe(true);
+
+    // Marking one listing Sponsored changes nothing about the pick.
+    const plain = Array.from({ length: 8 }, () => biz({ city: 'Phoenix' }));
+    const paid = plain.map((business, index) => (index === 7 ? { ...business, sponsored: true } : business));
+    const order = (list: Business[]) =>
+      pickOnRampListings(list, 'Phoenix', { seed: 'mystery-castle' })!.listings.map((business) => business.id);
+    expect(order(paid)).toEqual(order(plain));
+  });
+
   it('links only sections with enough public listings', async () => {
     const { pickOnRampSections } = await import('@/lib/directory-onramp');
     const listings = [
