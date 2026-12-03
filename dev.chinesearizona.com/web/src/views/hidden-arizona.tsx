@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight, Compass, ExternalLink, MapPin, Route, Search
 import Image from 'next/image';
 import Link from 'next/link';
 
+import { DirectoryOnRamp } from '@/components/DirectoryOnRamp';
 import { HiddenArizonaCard } from '@/components/HiddenArizonaCard';
 import { HiddenArizonaMap } from '@/components/HiddenArizonaMap';
 import { EmptyState } from '@/components/EmptyState';
@@ -21,8 +22,10 @@ import {
   resolveLocalizedHiddenArizonaTagLabelList,
   resolveLocalizedHiddenArizonaTitleMap,
 } from '@/lib/hidden-arizona-localization';
+import { loadDirectoryOnRamp } from '@/lib/directory-onramp';
 import { withLocale } from '@/lib/routing';
 import { absoluteUrl } from '@/lib/seo';
+import { defaultSiteProfile } from '@/lib/site-config';
 import { JsonLd } from '@/lib/schema';
 import type { HiddenArizonaFilters, HiddenArizonaKind, HiddenArizonaPlace, Locale } from '@/lib/types';
 
@@ -181,6 +184,8 @@ export async function HiddenArizonaHubPageView({
   const currentPageRequest = parsePageNumber(searchParams.page);
   const entries = getHiddenArizonaEntries(filters);
   const places = entries.filter(isPlaceEntry);
+  // The hub has no single city, so it links to the directory sections (#645).
+  const directoryOnRamp = await loadDirectoryOnRamp(defaultSiteProfile);
   const totalEntries = entries.length;
   const totalPages = Math.max(1, Math.ceil(totalEntries / HIDDEN_ARIZONA_ENTRIES_PER_PAGE));
   const currentPage = Math.min(currentPageRequest, totalPages);
@@ -612,6 +617,8 @@ export async function HiddenArizonaHubPageView({
           ) : null}
         </div>
       )}
+
+      <DirectoryOnRamp data={directoryOnRamp} locale={locale} site={defaultSiteProfile} />
     </div>
   );
 }
@@ -631,9 +638,13 @@ export async function HiddenArizonaDetailPageView({
   }
 
   const relatedEntries = getHiddenArizonaRelatedEntries(entry, 3);
-  const [localizedEntry, localizedRelatedEntries] = await Promise.all([
+  const [localizedEntry, localizedRelatedEntries, directoryOnRamp] = await Promise.all([
     resolveLocalizedHiddenArizonaDetailText(entry, locale),
     resolveLocalizedHiddenArizonaCardTextList(relatedEntries, locale),
+    // Place pages only (#645): listings from the place's own city, restaurants first.
+    entry.kind === 'place'
+      ? loadDirectoryOnRamp(defaultSiteProfile, { city: entry.city, preferCategory: 'dining' })
+      : Promise.resolve(null),
   ]);
   const localizedRelatedCardTextBySlug = new Map(
     localizedRelatedEntries.map(({ entry: relatedEntry, localizedText }) => [relatedEntry.slug, localizedText])
@@ -877,6 +888,8 @@ export async function HiddenArizonaDetailPageView({
           </div>
         </div>
       </article>
+
+      <DirectoryOnRamp data={directoryOnRamp} locale={locale} site={defaultSiteProfile} />
 
       {relatedEntries.length > 0 ? (
         <section className="space-y-4">
