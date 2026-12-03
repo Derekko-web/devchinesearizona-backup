@@ -124,10 +124,51 @@ function byCompleteness(a: Business, b: Business): number {
   return completeness(b) - completeness(a) || a.name.en.localeCompare(b.name.en);
 }
 
+// Fuller listings (#647): a way to reach the business (phone or website) and a
+// short description, the two things the compact card shows. They are picked
+// before thin ones, so a listing with neither never goes ahead of a complete one.
+export function isFullerListing(business: Business): boolean {
+  const reachable = Boolean(business.phone?.trim() || business.website?.trim());
+  const described = Boolean(business.shortDescription?.en?.trim() || business.shortDescription?.zh?.trim());
+  return reachable && described;
+}
+
+// FNV-1a: a small, stable string hash, so the same page always ranks the same way.
+function stableHash(value: string): number {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash;
+}
+
+// Among listings of equal standing, each page gets its own stable order from
+// its slug (#647), so a hundred place pages do not all link the same four.
+// Only the slugs feed the order: paid status never moves a listing up.
+function orderForPage(list: Business[], seed?: string): Business[] {
+  if (!seed) {
+    return [...list].sort(byCompleteness);
+  }
+
+  const rank = new Map(list.map((business) => [business.id, stableHash(`${seed}\u0000${business.slug}`)]));
+  const bySeed = (a: Business, b: Business) => rank.get(a.id)! - rank.get(b.id)! || a.slug.localeCompare(b.slug);
+  return [...list.filter(isFullerListing).sort(bySeed), ...list.filter((business) => !isFullerListing(business)).sort(bySeed)];
+}
+
 export function pickOnRampListings(
   businesses: Business[],
   city: string | undefined,
-  { preferCategory, metroAreas = true }: { preferCategory?: string; metroAreas?: boolean } = {}
+  {
+    preferCategory,
+    metroAreas = true,
+    seed,
+  }: {
+    preferCategory?: string;
+    metroAreas?: boolean;
+    // The page's own slug: a stable spread across pages (#647).
+    seed?: string;
+  } = {}
 ): Extract<DirectoryOnRampData, { kind: 'listings' }> | null {
   if (!city?.trim()) {
     return null;
@@ -143,12 +184,13 @@ export function pickOnRampListings(
     : [];
   const preferred = (list: Business[]) => list.filter((business) => business.categorySlug === preferCategory);
   const others = (list: Business[]) => list.filter((business) => business.categorySlug !== preferCategory);
-  // Restaurants first on place pages; within each, the same city before the rest of the metro.
+  // Restaurants first on place pages; within each, the same city before the rest
+  // of the metro; within each of those, fuller listings first in the page's order.
   const ordered = [
-    ...preferred(inCity).sort(byCompleteness),
-    ...preferred(inMetro).sort(byCompleteness),
-    ...others(inCity).sort(byCompleteness),
-    ...others(inMetro).sort(byCompleteness),
+    ...orderForPage(preferred(inCity), seed),
+    ...orderForPage(preferred(inMetro), seed),
+    ...orderForPage(others(inCity), seed),
+    ...orderForPage(others(inMetro), seed),
   ].slice(0, ONRAMP_LISTING_LIMIT);
 
   if (ordered.length === 0) {
@@ -174,14 +216,14 @@ export function pickOnRampSections(businesses: Business[]): string[] {
 // One server read (the shared cached directory load); no client fetch.
 export async function loadDirectoryOnRamp(
   site: SiteProfile,
-  { city, preferCategory }: { city?: string; preferCategory?: string } = {}
+  { city, preferCategory, seed }: { city?: string; preferCategory?: string; seed?: string } = {}
 ): Promise<DirectoryOnRampData | null> {
   if (!hasLiveDirectoryData(site) || site.directory.listingSource.state !== 'live') {
     return null;
   }
 
   const businesses = await getDirectoryBusinesses({}, { limit: ONRAMP_FETCH_LIMIT, site });
-  const listings = pickOnRampListings(businesses, city, { preferCategory, metroAreas: site.key === 'arizona' });
+  const listings = pickOnRampListings(businesses, city, { preferCategory, seed, metroAreas: site.key === 'arizona' });
   if (listings) {
     return listings;
   }

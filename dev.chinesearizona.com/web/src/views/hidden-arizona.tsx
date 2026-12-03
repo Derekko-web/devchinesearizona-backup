@@ -643,7 +643,7 @@ export async function HiddenArizonaDetailPageView({
     resolveLocalizedHiddenArizonaCardTextList(relatedEntries, locale),
     // Place pages only (#645): listings from the place's own city, restaurants first.
     entry.kind === 'place'
-      ? loadDirectoryOnRamp(defaultSiteProfile, { city: entry.city, preferCategory: 'dining' })
+      ? loadDirectoryOnRamp(defaultSiteProfile, { city: entry.city, preferCategory: 'dining', seed: entry.slug })
       : Promise.resolve(null),
   ]);
   const localizedRelatedCardTextBySlug = new Map(
