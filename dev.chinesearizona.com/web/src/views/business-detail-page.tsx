@@ -42,9 +42,8 @@ import {
 } from '@/lib/directory';
 import { isIllustrationImageUrl } from '@/lib/directory-ai-replacements';
 import { businessLeadsEnabled, isInquiryCategory } from '@/lib/business-leads';
-import { selectRealBusinessPhotos } from '@/lib/business-photos';
+import { listingPagePhotoLimit, selectRealBusinessPhotos } from '@/lib/business-photos';
 import { getBusinessSchemaType } from '@/lib/business-seo';
-import { MAX_BUSINESS_GALLERY_IMAGES } from '@/lib/business-media';
 import {
   acceptedPaymentNames,
   chineseMaterialsLabel,
@@ -277,10 +276,7 @@ export async function BusinessDetailPageView({
     (value): value is string => Boolean(value)
   );
   // An Enhanced listing (paid plan, #408) shows every photo instead of the first 4.
-  const realPhotos = selectRealBusinessPhotos(
-    businessImageCandidates,
-    business.paidPlans?.includes('enhanced-listing') ? MAX_BUSINESS_GALLERY_IMAGES : 4
-  );
+  const realPhotos = selectRealBusinessPhotos(businessImageCandidates, listingPagePhotoLimit(business.paidPlans));
   // Only real photos: no AI illustration stands in for the business (#473).
   const heroPhoto = realPhotos[0];
   // Not the hero photo a second time, and no gallery of only that photo (#598).
