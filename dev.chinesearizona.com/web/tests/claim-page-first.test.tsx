@@ -68,7 +68,7 @@ describe('claim page opened from a listing', () => {
     expect(html).toContain('Claiming is free. Sign in with Google or your email');
     expect(html).toContain('your Google email matches the listing');
     // The general intro, its three boxes and the platform principles only repeat or do not apply.
-    for (const gone of ['Claim or add a business', 'Quick approval', 'Platform operating principles', 'Submit a new business']) {
+    for (const gone of ['Claim or add a business', 'Quick approval', 'Platform operating principles', 'Free and paid', 'Submit a new business']) {
       expect(html).not.toContain(gone);
     }
     expect(html).toContain('See plans and prices');
@@ -175,6 +175,50 @@ describe('claim page opened from a listing', () => {
 
     expect(html).not.toContain('data-testid="add-business-intro"');
     expect(html).not.toContain('data-testid="add-business-facts"');
+    expect(html).not.toContain('data-testid="add-business-free-and-paid"');
     expect(html).toContain('登入以認領「Tak Sun, Comparion Insurance Agency」');
+  });
+
+  it('opened directly: the side box tells an owner what is free and how paid spots are labeled, in plain words (#637)', async () => {
+    const boxes = [
+      {
+        locale: 'zh',
+        title: '免費與付費',
+        lines: ['認領商家頁和基本雙語商家頁都免費。', '所有付費版位都會標示「贊助」。', '「精選」標章由編輯挑選，絕不販售。'],
+        gone: ['平台營運原則', '自助贊助', '一次性聊天推薦', '編輯狀態', '主推雙語可信商家'],
+      },
+      {
+        locale: 'en',
+        title: 'Free and paid',
+        lines: [
+          'Claiming your page and the basic bilingual listing are free.',
+          'Every paid placement is labeled &quot;Sponsored&quot;.',
+          'The &quot;Featured&quot; badge is chosen by our editors and is never sold.',
+        ],
+        gone: ['Platform operating principles', 'Self-serve sponsorship', 'one-off chat', 'editorial status', 'newcomer fit'],
+      },
+    ] as const;
+
+    for (const { locale, title, lines, gone } of boxes) {
+      const html = await render(locale);
+      const start = html.indexOf('data-testid="add-business-free-and-paid"');
+      expect(start).toBeGreaterThan(-1);
+      const box = html.slice(start, html.indexOf('</ul>', start));
+
+      expect(box).toContain(`>${title}</h2>`);
+      // The three lines, in this order, and nothing else.
+      expect(box.match(/<li[\s>]/g)).toHaveLength(3);
+      let at = 0;
+      for (const line of lines) {
+        const next = box.indexOf(`<span>${line}</span>`);
+        expect(next).toBeGreaterThan(at);
+        at = next;
+      }
+      // No prices in the box.
+      expect(box).not.toMatch(/\$\d/);
+      for (const word of gone) {
+        expect(html).not.toContain(word);
+      }
+    }
   });
 });
