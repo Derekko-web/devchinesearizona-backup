@@ -1,3 +1,4 @@
+import type { BusinessHoursToday } from '@/lib/directory';
 import { businessHoursLabel, businessHoursValue, t } from '@/lib/i18n';
 import type { Business, Locale, LocalizedText } from '@/lib/types';
 
@@ -179,6 +180,37 @@ export function getBusinessHoursPreview(hours: Business['hours'], locale: Locale
     items,
     remainingCount: Math.max(0, hours.length - items.length),
   };
+}
+
+export type BusinessHoursTodayLabel = {
+  state: 'open' | 'closed';
+  status: string;
+  detail?: string;
+};
+
+// The line that tells a reader whether a listing is open right now (#649):
+// "Open now" / "Closed now" with today's hours, or "Closed today" on its own.
+export function getBusinessHoursTodayLabel(
+  today: BusinessHoursToday | undefined,
+  locale: Locale
+): BusinessHoursTodayLabel | undefined {
+  if (!today) {
+    return undefined;
+  }
+
+  const closedAllDay = today.todayValue?.trim().toLowerCase() === 'closed';
+  if (today.state === 'closed' && closedAllDay) {
+    return { state: 'closed', status: t({ en: 'Closed today', zh: '今天休息' }, locale) };
+  }
+
+  const status =
+    today.state === 'open' ? t({ en: 'Open now', zh: '營業中' }, locale) : t({ en: 'Closed now', zh: '休息中' }, locale);
+  const detail =
+    today.todayValue && !closedAllDay
+      ? `${t({ en: 'Today', zh: '今天' }, locale)} ${businessHoursValue(today.todayValue, locale)}`
+      : undefined;
+
+  return { state: today.state, status, detail };
 }
 
 export function getBusinessDirectionsUrl(
