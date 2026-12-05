@@ -198,16 +198,19 @@ export function getBusinessHoursTodayLabel(
     return undefined;
   }
 
-  const closedAllDay = today.todayValue?.trim().toLowerCase() === 'closed';
-  if (today.state === 'closed' && closedAllDay) {
+  // Today's rows with hours in them; a "Closed" row has none.
+  const openRows = today.todayValues.filter((value) => value.trim().toLowerCase() !== 'closed');
+  if (today.state === 'closed' && openRows.length === 0) {
     return { state: 'closed', status: t({ en: 'Closed today', zh: '今天休息' }, locale) };
   }
 
   const status =
     today.state === 'open' ? t({ en: 'Open now', zh: '營業中' }, locale) : t({ en: 'Closed now', zh: '休息中' }, locale);
   const detail =
-    today.todayValue && !closedAllDay
-      ? `${t({ en: 'Today', zh: '今天' }, locale)} ${businessHoursValue(today.todayValue, locale)}`
+    openRows.length > 0
+      ? `${t({ en: 'Today', zh: '今天' }, locale)} ${openRows
+          .map((value) => businessHoursValue(value, locale))
+          .join(locale === 'zh' ? '、' : ', ')}`
       : undefined;
 
   return { state: today.state, status, detail };
