@@ -479,15 +479,15 @@ describe('directory trust gates', () => {
     ];
 
     it("says open, with today's row, during opening hours", () => {
-      expect(todayAt(closedMondays, 8, '12:00')).toEqual({ state: 'open', todayValue: '11:00 - 21:00' });
+      expect(todayAt(closedMondays, 8, '12:00')).toEqual({ state: 'open', todayValues: ['11:00 - 21:00'] });
     });
 
     it("says closed, with today's row, outside opening hours", () => {
-      expect(todayAt(closedMondays, 8, '22:00')).toEqual({ state: 'closed', todayValue: '11:00 - 21:00' });
+      expect(todayAt(closedMondays, 8, '22:00')).toEqual({ state: 'closed', todayValues: ['11:00 - 21:00'] });
     });
 
     it('says closed on a closed day', () => {
-      expect(todayAt(closedMondays, 7, '12:00')).toEqual({ state: 'closed', todayValue: 'Closed' });
+      expect(todayAt(closedMondays, 7, '12:00')).toEqual({ state: 'closed', todayValues: ['Closed'] });
     });
 
     it("gives today's own row when the place is still open from last night", () => {
@@ -497,7 +497,7 @@ describe('directory trust gates', () => {
       ];
 
       // Sunday 1 AM: open because Saturday runs to 2 AM; Sunday's own row is 11:00 - 21:00.
-      expect(todayAt(lateWeekends, 6, '01:00')).toEqual({ state: 'open', todayValue: '11:00 - 21:00' });
+      expect(todayAt(lateWeekends, 6, '01:00')).toEqual({ state: 'open', todayValues: ['11:00 - 21:00'] });
     });
 
     it('is open without a row for today when only last night reaches into today', () => {
@@ -505,7 +505,28 @@ describe('directory trust gates', () => {
       const today = todayAt([{ label: 'Friday', value: '18:00 - 02:00' }], 5, '01:00');
 
       expect(today?.state).toBe('open');
-      expect(today?.todayValue).toBeUndefined();
+      expect(today?.todayValues).toEqual([]);
+    });
+
+    it('gives every row for today when lunch and dinner are separate rows (#651)', () => {
+      // Old Town Taste as stored (batch E). December 4, 2026 is a Friday.
+      const weekdays = 'Monday, Tuesday, Wednesday, Thursday, Friday, Saturday';
+      const oldTownTaste = [
+        { label: weekdays, value: '11:30 - 15:00' },
+        { label: weekdays, value: '17:00 - 21:30' },
+        { label: weekdays, value: '22:00 - 00:30' },
+        { label: 'Sunday', value: '11:30 - 15:00' },
+        { label: 'Sunday', value: '17:00 - 21:00' },
+      ];
+      const friday = ['11:30 - 15:00', '17:00 - 21:30', '22:00 - 00:30'];
+
+      expect(todayAt(oldTownTaste, 4, '19:00')).toEqual({ state: 'open', todayValues: friday });
+      expect(todayAt(oldTownTaste, 4, '16:00')).toEqual({ state: 'closed', todayValues: friday });
+      // Sunday 12:15 AM: open from Saturday's late window; Sunday's own rows follow.
+      expect(todayAt(oldTownTaste, 6, '00:15')).toEqual({
+        state: 'open',
+        todayValues: ['11:30 - 15:00', '17:00 - 21:00'],
+      });
     });
 
     it('gives nothing when today cannot be read', () => {

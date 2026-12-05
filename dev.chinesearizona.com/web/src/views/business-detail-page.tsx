@@ -575,10 +575,10 @@ export async function BusinessDetailPageView({
                     </div>
                   )}
                   {hoursToday || firstHoursLabel ? (
-                    <div className="flex min-h-14 items-center gap-3 rounded-lg border border-[#e2d8cb] bg-[#f7f1e8] px-4">
+                    <div className="flex min-h-14 items-center gap-3 rounded-lg border border-[#e2d8cb] bg-[#f7f1e8] px-4 py-2">
                       <Clock3 className="h-5 w-5 shrink-0 text-[#4d744b]" aria-hidden="true" />
                       {hoursToday ? (
-                        <span className="line-clamp-2" data-testid="hours-today" data-hours-state={hoursToday.state}>
+                        <span data-testid="hours-today" data-hours-state={hoursToday.state}>
                           <span
                             className={`font-semibold ${hoursToday.state === 'open' ? 'text-[#3f6b3d]' : 'text-[#a3272f]'}`}
                           >

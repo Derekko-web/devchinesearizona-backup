@@ -135,7 +135,7 @@ describe('business display helpers', () => {
 
 describe('wording for whether a listing is open right now (#649)', () => {
   it("says open now, followed by today's hours", () => {
-    const today = { state: 'open', todayValue: '11:00 - 21:00' } as const;
+    const today = { state: 'open' as const, todayValues: ['11:00 - 21:00'] };
 
     expect(getBusinessHoursTodayLabel(today, 'en')).toEqual({
       state: 'open',
@@ -150,7 +150,7 @@ describe('wording for whether a listing is open right now (#649)', () => {
   });
 
   it("says closed now, followed by today's hours, outside those hours", () => {
-    const today = { state: 'closed', todayValue: '11:00 - 21:00' } as const;
+    const today = { state: 'closed' as const, todayValues: ['11:00 - 21:00'] };
 
     expect(getBusinessHoursTodayLabel(today, 'en')).toEqual({
       state: 'closed',
@@ -164,22 +164,31 @@ describe('wording for whether a listing is open right now (#649)', () => {
     });
   });
 
+  it('lists lunch and dinner when today has separate rows (#651)', () => {
+    const today = { state: 'open' as const, todayValues: ['11:30 - 15:00', '17:00 - 21:30', '22:00 - 00:30'] };
+
+    expect(getBusinessHoursTodayLabel(today, 'en')?.detail).toBe(
+      'Today 11:30 AM - 3:00 PM, 5:00 PM - 9:30 PM, 10:00 PM - 12:30 AM'
+    );
+    expect(getBusinessHoursTodayLabel(today, 'zh')?.detail).toBe('今天 11:30 - 15:00、17:00 - 21:30、22:00 - 00:30');
+  });
+
   it('says closed today once on a closed day', () => {
-    const today = { state: 'closed', todayValue: 'Closed' } as const;
+    const today = { state: 'closed' as const, todayValues: ['Closed'] };
 
     expect(getBusinessHoursTodayLabel(today, 'en')).toEqual({ state: 'closed', status: 'Closed today' });
     expect(getBusinessHoursTodayLabel(today, 'zh')).toEqual({ state: 'closed', status: '今天休息' });
   });
 
   it("leaves out today's row when the place is still open from last night on its closed day", () => {
-    const label = getBusinessHoursTodayLabel({ state: 'open', todayValue: 'Closed' }, 'en');
+    const label = getBusinessHoursTodayLabel({ state: 'open', todayValues: ['Closed'] }, 'en');
 
     expect(label?.status).toBe('Open now');
     expect(label?.detail).toBeUndefined();
   });
 
   it('says only open now when today has no row', () => {
-    const label = getBusinessHoursTodayLabel({ state: 'open' }, 'zh');
+    const label = getBusinessHoursTodayLabel({ state: 'open', todayValues: [] }, 'zh');
 
     expect(label?.status).toBe('營業中');
     expect(label?.detail).toBeUndefined();
