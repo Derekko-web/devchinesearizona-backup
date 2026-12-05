@@ -497,18 +497,24 @@ function isOpenAfterMidnight(
   return range.start > range.end && minutesSinceMidnight < range.end;
 }
 
-export function getBusinessHoursState(business: Business, date: Date = new Date()): BusinessHoursState {
+// The state right now in Arizona time, plus the stored value of today's own row
+// ("11:00 - 21:00", "Closed") when today has one we can read.
+function readBusinessHours(
+  business: Pick<Business, 'hours'>,
+  date: Date
+): { state: BusinessHoursState; todayValue?: string } {
   if (business.hours.length === 0) {
-    return 'unknown';
+    return { state: 'unknown' };
   }
 
   const { weekdayIndex, minutesSinceMidnight } = getArizonaDateParts(date);
   if (weekdayIndex === undefined || minutesSinceMidnight === undefined) {
-    return 'unknown';
+    return { state: 'unknown' };
   }
 
   const yesterdayIndex = (weekdayIndex + 6) % 7;
-  let hasStructuredHoursForToday = false;
+  let todayValue: string | undefined;
+  let isOpen = false;
 
   for (const row of business.hours) {
     const weekdayIndexes = weekdayIndexesForLabel(row.label);
@@ -520,7 +526,9 @@ export function getBusinessHoursState(business: Business, date: Date = new Date(
 
     const normalizedValue = normalize(row.value);
     if (normalizedValue === 'closed') {
-      hasStructuredHoursForToday ||= isToday;
+      if (isToday) {
+        todayValue ??= row.value;
+      }
       continue;
     }
 
@@ -530,18 +538,39 @@ export function getBusinessHoursState(business: Business, date: Date = new Date(
     }
 
     if (isToday) {
-      hasStructuredHoursForToday = true;
-      if (ranges.some((range) => isOpenOnStartDay(minutesSinceMidnight, range))) {
-        return 'open';
-      }
+      todayValue ??= row.value;
+      isOpen ||= ranges.some((range) => isOpenOnStartDay(minutesSinceMidnight, range));
     }
 
-    if (isYesterday && ranges.some((range) => isOpenAfterMidnight(minutesSinceMidnight, range))) {
-      return 'open';
+    if (isYesterday) {
+      isOpen ||= ranges.some((range) => isOpenAfterMidnight(minutesSinceMidnight, range));
     }
   }
 
-  return hasStructuredHoursForToday ? 'closed' : 'unknown';
+  if (isOpen) {
+    return { state: 'open', todayValue };
+  }
+
+  return todayValue === undefined ? { state: 'unknown' } : { state: 'closed', todayValue };
+}
+
+export function getBusinessHoursState(business: Business, date: Date = new Date()): BusinessHoursState {
+  return readBusinessHours(business, date).state;
+}
+
+export type BusinessHoursToday = {
+  state: 'open' | 'closed';
+  todayValue?: string;
+};
+
+// For the listing page (#649): whether the business is open right now, and
+// today's own row. Nothing when today's hours cannot be read.
+export function getBusinessHoursToday(
+  business: Pick<Business, 'hours'>,
+  date: Date = new Date()
+): BusinessHoursToday | undefined {
+  const { state, todayValue } = readBusinessHours(business, date);
+  return state === 'unknown' ? undefined : { state, todayValue };
 }
 
 function getDistanceMiles(from: Coordinates, to: Coordinates): number {

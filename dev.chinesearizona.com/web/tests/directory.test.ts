@@ -16,6 +16,7 @@ import {
   getDirectoryFilterOptions,
   getDirectoryPage,
   getBusinessHoursState,
+  getBusinessHoursToday,
   hasPlaceholderDomain,
   hasPlaceholderPhone,
   isPublicDirectoryBusiness,
@@ -461,6 +462,57 @@ describe('directory trust gates', () => {
       expect(stateAt(fridayOnly, 4, '23:59')).toBe('open');
       expect(stateAt(fridayOnly, 5, '01:00')).toBe('open'); // Saturday 1 AM, from Friday
       expect(stateAt(fridayOnly, 5, '03:00')).toBe('unknown');
+    });
+  });
+
+  describe("today's hours for the listing page (#649)", () => {
+    // Arizona is UTC-7 all year. December 6, 2026 is a Sunday.
+    const arizona = (day: number, time: string) => {
+      const [hour, minute] = time.split(':').map(Number);
+      return new Date(Date.UTC(2026, 11, day, hour + 7, minute));
+    };
+    const todayAt = (hours: Business['hours'], day: number, time: string) =>
+      getBusinessHoursToday({ hours }, arizona(day, time));
+    const closedMondays = [
+      { label: 'Monday', value: 'Closed' },
+      { label: 'Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday', value: '11:00 - 21:00' },
+    ];
+
+    it("says open, with today's row, during opening hours", () => {
+      expect(todayAt(closedMondays, 8, '12:00')).toEqual({ state: 'open', todayValue: '11:00 - 21:00' });
+    });
+
+    it("says closed, with today's row, outside opening hours", () => {
+      expect(todayAt(closedMondays, 8, '22:00')).toEqual({ state: 'closed', todayValue: '11:00 - 21:00' });
+    });
+
+    it('says closed on a closed day', () => {
+      expect(todayAt(closedMondays, 7, '12:00')).toEqual({ state: 'closed', todayValue: 'Closed' });
+    });
+
+    it("gives today's own row when the place is still open from last night", () => {
+      const lateWeekends = [
+        { label: 'Friday, Saturday', value: '17:00 - 02:00' },
+        { label: 'Sunday', value: '11:00 - 21:00' },
+      ];
+
+      // Sunday 1 AM: open because Saturday runs to 2 AM; Sunday's own row is 11:00 - 21:00.
+      expect(todayAt(lateWeekends, 6, '01:00')).toEqual({ state: 'open', todayValue: '11:00 - 21:00' });
+    });
+
+    it('is open without a row for today when only last night reaches into today', () => {
+      // Saturday 1 AM, and only Friday has hours.
+      const today = todayAt([{ label: 'Friday', value: '18:00 - 02:00' }], 5, '01:00');
+
+      expect(today?.state).toBe('open');
+      expect(today?.todayValue).toBeUndefined();
+    });
+
+    it('gives nothing when today cannot be read', () => {
+      expect(todayAt([], 8, '12:00')).toBeUndefined();
+      expect(todayAt([{ label: 'Tuesday', value: 'By appointment' }], 8, '12:00')).toBeUndefined();
+      // Saturday 3 AM: Friday night is over and Saturday has no row.
+      expect(todayAt([{ label: 'Friday', value: '18:00 - 02:00' }], 5, '03:00')).toBeUndefined();
     });
   });
 

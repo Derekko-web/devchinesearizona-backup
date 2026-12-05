@@ -27,6 +27,7 @@ import { ReportIssueForm } from '@/components/forms/ReportIssueForm';
 import {
   getBusinessDirectionsUrl,
   getBusinessHoursPreview,
+  getBusinessHoursTodayLabel,
   getBusinessMenuUrl,
   getBusinessServiceHighlights,
 } from '@/lib/business-display';
@@ -34,6 +35,7 @@ import { resolveCitySiteBusinessImages } from '@/lib/city-site-business-images';
 import { advertisePath } from '@/lib/advertise';
 import { getBusinessReviews, getProfileBySlug } from '@/lib/content';
 import {
+  getBusinessHoursToday,
   getDirectoryBusinesses,
   getDirectoryBusinessBySlug,
   getDirectoryCategories,
@@ -165,6 +167,8 @@ export async function BusinessDetailPageView({
   const directionsHref = getBusinessDirectionsUrl(business, site.stateCode || site.stateRegion);
   const serviceHighlights = getBusinessServiceHighlights(business, locale);
   const hoursPreview = getBusinessHoursPreview(business.hours, locale);
+  // Open or closed right now in Arizona time; the page is built on each visit (#649).
+  const hoursToday = getBusinessHoursTodayLabel(getBusinessHoursToday(business), locale);
   // Structured data points at the canonical URL: unprefixed English, /zh for Chinese.
   const canonicalPath = (path: string) => (locale === 'zh' ? withLocale(locale, path) : path);
   const businessDetailUrl = absoluteUrl(canonicalPath(`/business/${business.slug}`), site);
@@ -298,7 +302,7 @@ export async function BusinessDetailPageView({
     ...(showPhotoGallery ? [{ id: '#photos', en: 'Photos', zh: '照片' }] : []),
   ];
   const hasFacts =
-    !leadWithLocation || Boolean(firstHoursLabel) || speaksChinese || Boolean(languageSummary) || Boolean(business.priceRange);
+    !leadWithLocation || Boolean(hoursToday) || Boolean(firstHoursLabel) || speaksChinese || Boolean(languageSummary) || Boolean(business.priceRange);
   const hasActionRow = !leadWithLocation || showInquiryForm;
   const hasTopStrip = hasActionRow || showClaimPrompt || hasFacts;
   const renderLocationCard = () => (
@@ -570,10 +574,21 @@ export async function BusinessDetailPageView({
                       <span className="line-clamp-2">{addressLabel}</span>
                     </div>
                   )}
-                  {firstHoursLabel ? (
+                  {hoursToday || firstHoursLabel ? (
                     <div className="flex min-h-14 items-center gap-3 rounded-lg border border-[#e2d8cb] bg-[#f7f1e8] px-4">
-                      <Clock3 className="h-5 w-5 text-[#4d744b]" aria-hidden="true" />
-                      <span className="line-clamp-2">{firstHoursLabel}</span>
+                      <Clock3 className="h-5 w-5 shrink-0 text-[#4d744b]" aria-hidden="true" />
+                      {hoursToday ? (
+                        <span className="line-clamp-2" data-testid="hours-today" data-hours-state={hoursToday.state}>
+                          <span
+                            className={`font-semibold ${hoursToday.state === 'open' ? 'text-[#3f6b3d]' : 'text-[#a3272f]'}`}
+                          >
+                            {hoursToday.status}
+                          </span>
+                          {hoursToday.detail ? ` · ${hoursToday.detail}` : null}
+                        </span>
+                      ) : (
+                        <span className="line-clamp-2">{firstHoursLabel}</span>
+                      )}
                     </div>
                   ) : null}
                   {speaksChinese || languageSummary ? (
@@ -796,7 +811,19 @@ export async function BusinessDetailPageView({
 
             {business.hours.length > 0 ? (
               <section className="rounded-lg border border-[#dfd4c8] bg-[#fbf7f0] p-5 shadow-[0_18px_45px_rgba(84,58,32,0.08)]">
-                <h2 className="mb-4 text-lg font-semibold text-[#2c2722]">{locale === 'zh' ? '營業時間' : 'Business hours'}</h2>
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-lg font-semibold text-[#2c2722]">{locale === 'zh' ? '營業時間' : 'Business hours'}</h2>
+                  {hoursToday ? (
+                    <span
+                      data-testid="hours-today-heading"
+                      className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                        hoursToday.state === 'open' ? 'bg-[#e4efe2] text-[#3f6b3d]' : 'bg-[#f6e3e1] text-[#a3272f]'
+                      }`}
+                    >
+                      {hoursToday.status}
+                    </span>
+                  ) : null}
+                </div>
                 <div className="space-y-2">
                   {business.hours.map((row) => (
                     <div key={row.label} className="flex items-center justify-between gap-4 rounded-md bg-[#f7f1e8] px-3 py-2 text-sm">
