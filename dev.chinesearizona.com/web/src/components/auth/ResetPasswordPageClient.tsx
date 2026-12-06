@@ -420,14 +420,12 @@ export function ResetPasswordPageClient({
                     autoComplete="new-password"
                     disabled={isBusy}
                     onInput={(event) => {
-                      setFieldErrors((current) =>
-                        updateFieldErrorState(current, 'newPassword', validateNewPassword(event.currentTarget.value, locale))
-                      );
+                      const newPasswordError = validateNewPassword(event.currentTarget.value, locale);
+                      setFieldErrors((current) => updateFieldErrorState(current, 'newPassword', newPasswordError));
                     }}
                     onBlur={(event) => {
-                      setFieldErrors((current) =>
-                        updateFieldErrorState(current, 'newPassword', validateNewPassword(event.currentTarget.value, locale))
-                      );
+                      const newPasswordError = validateNewPassword(event.currentTarget.value, locale);
+                      setFieldErrors((current) => updateFieldErrorState(current, 'newPassword', newPasswordError));
                     }}
                     placeholder={locale === 'zh' ? '至少 6 個字元' : 'At least 6 characters'}
                     className={`w-full rounded-xl border bg-white px-4 py-3.5 text-base text-[#4b3a2a] outline-none transition disabled:cursor-not-allowed disabled:bg-slate-50 ${
@@ -453,16 +451,14 @@ export function ResetPasswordPageClient({
                     onInput={(event) => {
                       const newPasswordInput = event.currentTarget.form?.elements.namedItem('newPassword');
                       const newPasswordValue = newPasswordInput instanceof HTMLInputElement ? newPasswordInput.value : '';
-                      setFieldErrors((current) =>
-                        updateFieldErrorState(current, 'confirmPassword', validateConfirmPassword(event.currentTarget.value, newPasswordValue, locale))
-                      );
+                      const confirmPasswordError = validateConfirmPassword(event.currentTarget.value, newPasswordValue, locale);
+                      setFieldErrors((current) => updateFieldErrorState(current, 'confirmPassword', confirmPasswordError));
                     }}
                     onBlur={(event) => {
                       const newPasswordInput = event.currentTarget.form?.elements.namedItem('newPassword');
                       const newPasswordValue = newPasswordInput instanceof HTMLInputElement ? newPasswordInput.value : '';
-                      setFieldErrors((current) =>
-                        updateFieldErrorState(current, 'confirmPassword', validateConfirmPassword(event.currentTarget.value, newPasswordValue, locale))
-                      );
+                      const confirmPasswordError = validateConfirmPassword(event.currentTarget.value, newPasswordValue, locale);
+                      setFieldErrors((current) => updateFieldErrorState(current, 'confirmPassword', confirmPasswordError));
                     }}
                     placeholder={locale === 'zh' ? '再次輸入密碼' : 'Enter it again'}
                     className={`w-full rounded-xl border bg-white px-4 py-3.5 text-base text-[#4b3a2a] outline-none transition disabled:cursor-not-allowed disabled:bg-slate-50 ${
@@ -508,10 +504,12 @@ export function ResetPasswordPageClient({
                     aria-invalid={Boolean(fieldErrors.email)}
                     aria-describedby={fieldErrors.email ? 'reset-email-error' : undefined}
                     onInput={(event) => {
-                      setFieldErrors((current) => updateFieldErrorState(current, 'email', validateEmailField(event.currentTarget, locale)));
+                      const emailError = validateEmailField(event.currentTarget, locale);
+                      setFieldErrors((current) => updateFieldErrorState(current, 'email', emailError));
                     }}
                     onBlur={(event) => {
-                      setFieldErrors((current) => updateFieldErrorState(current, 'email', validateEmailField(event.currentTarget, locale)));
+                      const emailError = validateEmailField(event.currentTarget, locale);
+                      setFieldErrors((current) => updateFieldErrorState(current, 'email', emailError));
                     }}
                     placeholder="you@example.com"
                     className={`w-full rounded-xl border bg-white px-4 py-3.5 text-base text-[#4b3a2a] outline-none transition disabled:cursor-not-allowed disabled:bg-slate-50 ${

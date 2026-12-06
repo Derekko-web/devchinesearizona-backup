@@ -263,6 +263,23 @@ test.describe('signed-out auth and form validation', () => {
     await expect(page.getByRole('button', { name: 'Hide password' })).toBeVisible();
     await expect(page.locator('#password')).toHaveAttribute('type', 'text');
   });
+
+  test('typing in the reset-password email field keeps the page up (#653)', async ({ page }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+
+    await page.goto('/auth/reset-password');
+    await expect(page.getByRole('heading', { name: 'Reset your password' })).toBeVisible();
+
+    // Key by key, like a person types: each keystroke fires an input event.
+    const email = page.getByLabel('Email address');
+    await email.pressSequentially('not-an-email');
+    await email.blur();
+
+    await expect(page.getByText('Enter a valid email.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Reset my password!' })).toBeVisible();
+    expect(pageErrors).toEqual([]);
+  });
 });
 
 test.describe('business cards on a phone', () => {
