@@ -13,6 +13,8 @@ import { startBusinessArizonaGuide } from './start-business-arizona';
 import { taxesNewImmigrantsGuide } from './taxes-new-immigrants';
 import { willsEstateArizonaGuide } from './wills-estate-arizona';
 
+export { coreGuides } from './core-guides';
+
 // Evergreen newcomer guides, one file per guide. Each fact links to an official
 // source in the guide's officialResources.
 export const newcomerGuides: Guide[] = [
