@@ -1,4 +1,4 @@
-import { Building2, CalendarDays, Clock3, FileWarning, Newspaper, ShieldAlert } from 'lucide-react';
+import { CalendarDays, FileWarning, ShieldAlert } from 'lucide-react';
 
 import { EmptyState } from '@/components/EmptyState';
 import { BusinessClaimApprovalCard } from '@/components/admin/BusinessClaimApprovalCard';
@@ -22,20 +22,7 @@ import {
   getAutoApprovedClaims,
   getPendingBusinessClaimsSnapshot,
 } from '@/lib/directory-moderation';
-import {
-  articleSeriesLabel,
-  destinationSurfaceLabel,
-  directoryFollowUpActionLabel,
-  directoryFollowUpStatusLabel,
-  freshnessTierLabel,
-  personaTargetLabel,
-  reportReasonLabel,
-  signalDeskReviewStatusLabel,
-  sourcePolicyLabel,
-  sourceTypeLabel,
-  t,
-} from '@/lib/i18n';
-import { getMonitoredSources, getSignalDeskQueue, getSignalDeskSummary } from '@/lib/signal-desk';
+import { reportReasonLabel, t } from '@/lib/i18n';
 import type { Locale } from '@/lib/types';
 import { bilingualDetailsOf, sectionContainer } from '@/views/site-page-shared';
 
@@ -45,9 +32,6 @@ export async function AdminPageView({ locale }: { locale: Locale }) {
     pendingClaims,
     directoryCategories,
     moderationReports,
-    monitoredSources,
-    signalDeskQueue,
-    signalDeskSummary,
     discoverAdminQueue,
     radarAdminSnapshot,
     adminLeadCounts,
@@ -61,9 +45,6 @@ export async function AdminPageView({ locale }: { locale: Locale }) {
     getPendingBusinessClaimsSnapshot(),
     getDirectoryCategories(),
     getModerationReportsSnapshot(),
-    Promise.resolve(getMonitoredSources()),
-    Promise.resolve(getSignalDeskQueue()),
-    Promise.resolve(getSignalDeskSummary()),
     getDiscoverAdminQueue(),
     getRadarAdminSnapshotAsync(),
     getBusinessLeadCounts({ limit: 100 }),
@@ -76,7 +57,6 @@ export async function AdminPageView({ locale }: { locale: Locale }) {
   const discoverWriteEnabled = isSupabaseServiceConfigured();
   const moderationQueueCount = moderationReports.length + snapshot.flaggedPosts.length;
   const totalTrustItems = pendingClaims.length + moderationQueueCount;
-  const editorialQueueCount = signalDeskQueue.length;
   const radarControlCount =
     radarAdminSnapshot.candidates.length + radarAdminSnapshot.articles.length + radarAdminSnapshot.sources.length;
 
@@ -94,8 +74,8 @@ export async function AdminPageView({ locale }: { locale: Locale }) {
               </h1>
               <p className="max-w-3xl text-base leading-7 text-slate-600">
                 {locale === 'zh'
-                  ? '把商家審核、內容風控、編輯流程與自動化工作台分成清楚區塊，讓日常營運先看重點，再深入處理。'
-                  : 'The admin home now separates claims, moderation, editorial workflow, and automation desks so daily operations start with priorities instead of a long mixed queue.'}
+                  ? '把商家審核、內容風控與自動化工作台分成清楚區塊，讓日常營運先看重點，再深入處理。'
+                  : 'The admin home now separates claims, moderation, and automation desks so daily operations start with priorities instead of a long mixed queue.'}
               </p>
             </div>
           </div>
@@ -113,20 +93,6 @@ export async function AdminPageView({ locale }: { locale: Locale }) {
                 {locale === 'zh'
                   ? '認領、檢舉與待處理內容'
                   : 'Claims, reports, and flagged content'}
-              </p>
-            </a>
-            <a
-              href="#admin-editorial"
-              className="rounded-2xl border border-slate-200 bg-slate-50 p-4 transition-colors hover:border-brand-300 hover:bg-white"
-            >
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
-                {locale === 'zh' ? '編輯流程' : 'Editorial workflow'}
-              </p>
-              <p className="mt-2 text-3xl font-bold text-slate-900">{editorialQueueCount}</p>
-              <p className="mt-1 text-sm leading-6 text-slate-600">
-                {locale === 'zh'
-                  ? 'Signal Desk 與監看來源'
-                  : 'Signal Desk queue and monitored sources'}
               </p>
             </a>
             <a
@@ -163,87 +129,45 @@ export async function AdminPageView({ locale }: { locale: Locale }) {
         </div>
       </div>
 
-      <div className="grid gap-6 xl:grid-cols-2">
-        <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-          <div className="flex items-center gap-2 text-slate-500">
-            <ShieldAlert className="h-4 w-4" />
-            <span className="text-sm font-semibold uppercase tracking-[0.18em]">
-              {locale === 'zh' ? '信任與審核' : 'Trust and moderation'}
-            </span>
+      <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+        <div className="flex items-center gap-2 text-slate-500">
+          <ShieldAlert className="h-4 w-4" />
+          <span className="text-sm font-semibold uppercase tracking-[0.18em]">
+            {locale === 'zh' ? '信任與審核' : 'Trust and moderation'}
+          </span>
+        </div>
+        <h2 className="mt-3 text-2xl font-bold text-slate-900">
+          {locale === 'zh' ? '先處理需要人工判斷的項目' : 'Start with human-review items'}
+        </h2>
+        <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
+          {locale === 'zh'
+            ? '把商家認領、檢舉與被標記內容放在同一個工作區塊，先做最影響平台信任的決策。'
+            : 'Keep claims, reports, and flagged content together so the highest-trust decisions are handled first.'}
+        </p>
+        <div className="mt-6 grid gap-4 sm:grid-cols-3">
+          <div className="rounded-2xl bg-slate-50 p-4">
+            <div className="flex items-center gap-2 text-slate-500">
+              <FileWarning className="h-4 w-4" />
+              <span className="text-sm font-semibold">{locale === 'zh' ? '檢舉案件' : 'Reports'}</span>
+            </div>
+            <p className="mt-3 text-4xl font-bold text-slate-900">{moderationReports.length}</p>
           </div>
-          <h2 className="mt-3 text-2xl font-bold text-slate-900">
-            {locale === 'zh' ? '先處理需要人工判斷的項目' : 'Start with human-review items'}
-          </h2>
-          <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
-            {locale === 'zh'
-              ? '把商家認領、檢舉與被標記內容放在同一個工作區塊，先做最影響平台信任的決策。'
-              : 'Keep claims, reports, and flagged content together so the highest-trust decisions are handled first.'}
-          </p>
-          <div className="mt-6 grid gap-4 sm:grid-cols-3">
-            <div className="rounded-2xl bg-slate-50 p-4">
-              <div className="flex items-center gap-2 text-slate-500">
-                <FileWarning className="h-4 w-4" />
-                <span className="text-sm font-semibold">{locale === 'zh' ? '檢舉案件' : 'Reports'}</span>
-              </div>
-              <p className="mt-3 text-4xl font-bold text-slate-900">{moderationReports.length}</p>
+          <div className="rounded-2xl bg-slate-50 p-4">
+            <div className="flex items-center gap-2 text-slate-500">
+              <ShieldAlert className="h-4 w-4" />
+              <span className="text-sm font-semibold">{locale === 'zh' ? '待處理認領' : 'Pending claims'}</span>
             </div>
-            <div className="rounded-2xl bg-slate-50 p-4">
-              <div className="flex items-center gap-2 text-slate-500">
-                <ShieldAlert className="h-4 w-4" />
-                <span className="text-sm font-semibold">{locale === 'zh' ? '待處理認領' : 'Pending claims'}</span>
-              </div>
-              <p className="mt-3 text-4xl font-bold text-slate-900">{pendingClaims.length}</p>
-            </div>
-            <div className="rounded-2xl bg-slate-50 p-4">
-              <div className="flex items-center gap-2 text-slate-500">
-                <CalendarDays className="h-4 w-4" />
-                <span className="text-sm font-semibold">{locale === 'zh' ? '待處理貼文' : 'Flagged posts'}</span>
-              </div>
-              <p className="mt-3 text-4xl font-bold text-slate-900">{snapshot.flaggedPosts.length}</p>
-            </div>
+            <p className="mt-3 text-4xl font-bold text-slate-900">{pendingClaims.length}</p>
           </div>
-        </section>
-
-        <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-          <div className="flex items-center gap-2 text-slate-500">
-            <Newspaper className="h-4 w-4" />
-            <span className="text-sm font-semibold uppercase tracking-[0.18em]">
-              {locale === 'zh' ? '編輯與發佈流程' : 'Editorial and publishing'}
-            </span>
+          <div className="rounded-2xl bg-slate-50 p-4">
+            <div className="flex items-center gap-2 text-slate-500">
+              <CalendarDays className="h-4 w-4" />
+              <span className="text-sm font-semibold">{locale === 'zh' ? '待處理貼文' : 'Flagged posts'}</span>
+            </div>
+            <p className="mt-3 text-4xl font-bold text-slate-900">{snapshot.flaggedPosts.length}</p>
           </div>
-          <h2 className="mt-3 text-2xl font-bold text-slate-900">
-            {locale === 'zh' ? '把內容流程和來源監看分開看' : 'Separate queue work from source watching'}
-          </h2>
-          <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
-            {locale === 'zh'
-              ? '用摘要卡先看內容隊列、來源規模與目錄跟進，真正需要深入時再進到下方工作區。'
-              : 'Use the overview to spot queue pressure, source coverage, and directory follow-ups before diving into the detailed desks below.'}
-          </p>
-          <div className="mt-6 grid gap-4 sm:grid-cols-3">
-            <div className="rounded-2xl bg-slate-50 p-4">
-              <div className="flex items-center gap-2 text-slate-500">
-                <Clock3 className="h-4 w-4" />
-                <span className="text-sm font-semibold">{locale === 'zh' ? '監看來源' : 'Monitored sources'}</span>
-              </div>
-              <p className="mt-3 text-4xl font-bold text-slate-900">{signalDeskSummary.monitoredSourceCount}</p>
-            </div>
-            <div className="rounded-2xl bg-slate-50 p-4">
-              <div className="flex items-center gap-2 text-slate-500">
-                <Newspaper className="h-4 w-4" />
-                <span className="text-sm font-semibold">{locale === 'zh' ? '待編輯訊號' : 'Review-ready signals'}</span>
-              </div>
-              <p className="mt-3 text-4xl font-bold text-slate-900">{signalDeskSummary.reviewReadyCount}</p>
-            </div>
-            <div className="rounded-2xl bg-slate-50 p-4">
-              <div className="flex items-center gap-2 text-slate-500">
-                <Building2 className="h-4 w-4" />
-                <span className="text-sm font-semibold">{locale === 'zh' ? '目錄跟進' : 'Directory follow-ups'}</span>
-              </div>
-              <p className="mt-3 text-4xl font-bold text-slate-900">{signalDeskSummary.openDirectoryFollowUpCount}</p>
-            </div>
-          </div>
-        </section>
-      </div>
+        </div>
+      </section>
 
       <section id="admin-trust" className="space-y-4">
         <div className="space-y-2">
@@ -371,132 +295,6 @@ export async function AdminPageView({ locale }: { locale: Locale }) {
             details: bilingualDetailsOf(business),
           }))}
       />
-
-      <section id="admin-editorial" className="space-y-4">
-        <div className="space-y-2">
-          <h2 className="text-2xl font-bold text-slate-900">
-            {locale === 'zh' ? '編輯流程工作區' : 'Editorial workflow workspace'}
-          </h2>
-          <p className="max-w-3xl text-sm leading-6 text-slate-600">
-            {locale === 'zh'
-              ? '把 Signal Desk 的待辦內容和來源名單分欄顯示，方便一邊處理文章，一邊檢查來源策略。'
-              : 'Signal Desk tasks and source manifests live side by side so article handling and source strategy stay visually separate.'}
-          </p>
-        </div>
-
-        <div className="grid gap-8 xl:grid-cols-[1.05fr,0.95fr]">
-          <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-            <div className="flex items-center justify-between gap-3">
-              <h3 className="text-xl font-bold text-slate-900">
-                {locale === 'zh' ? 'Signal Desk 佇列' : 'Signal Desk queue'}
-              </h3>
-              <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
-                {signalDeskQueue.length}
-              </span>
-            </div>
-            <div className="mt-5">
-              {signalDeskQueue.length === 0 ? (
-                <EmptyState
-                  title={locale === 'zh' ? '目前沒有內容訊號' : 'No signal desk items yet'}
-                  description={
-                    locale === 'zh'
-                      ? '一旦內容雷達開始輸出，這裡會顯示待審、已核准與已發布的內容訊號。'
-                      : 'Once the content radar starts producing output, this area will show queued, approved, and published signal-desk items.'
-                  }
-                />
-              ) : (
-                <div className="max-h-[48rem] space-y-4 overflow-y-auto pr-1">
-                  {signalDeskQueue.map((item) => (
-                    <div key={item.id} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                      <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div>
-                          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-brand-600">
-                            <span>{articleSeriesLabel(item.series, locale)}</span>
-                            <span className="text-slate-300">/</span>
-                            <span>{freshnessTierLabel(item.freshnessTier, locale)}</span>
-                            <span className="text-slate-300">/</span>
-                            <span className="tracking-normal text-slate-500">
-                              {destinationSurfaceLabel(item.destinationSurface, locale)}
-                            </span>
-                          </div>
-                          <p className="mt-2 font-semibold text-slate-900">{t(item.title, locale)}</p>
-                        </div>
-                        <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600">
-                          {signalDeskReviewStatusLabel(item.reviewStatus, locale)}
-                        </span>
-                      </div>
-                      <div className="mt-3 flex flex-wrap gap-2 text-xs text-slate-500">
-                        <span>{item.sourceName}</span>
-                        <span className="text-slate-300">/</span>
-                        <span>{locale === 'zh' ? `優先分數 ${item.priorityScore}` : `Priority ${item.priorityScore}`}</span>
-                      </div>
-                      <div className="mt-4 flex flex-wrap gap-2">
-                        {item.personaTargets.map((target) => (
-                          <span
-                            key={`${item.id}-${target}`}
-                            className="inline-flex rounded-full bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-700"
-                          >
-                            {personaTargetLabel(target, locale)}
-                          </span>
-                        ))}
-                      </div>
-                      {item.directoryFollowUp ? (
-                        <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4">
-                          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-amber-700">
-                            <span>{directoryFollowUpActionLabel(item.directoryFollowUp.action, locale)}</span>
-                            <span className="text-amber-300">/</span>
-                            <span>{directoryFollowUpStatusLabel(item.directoryFollowUp.status, locale)}</span>
-                          </div>
-                          <p className="mt-2 text-sm leading-6 text-amber-900">
-                            {t(item.directoryFollowUp.notes, locale)}
-                          </p>
-                        </div>
-                      ) : null}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-            <div className="flex items-center justify-between gap-3">
-              <h3 className="text-xl font-bold text-slate-900">
-                {locale === 'zh' ? '監看來源清單' : 'Monitored source manifest'}
-              </h3>
-              <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
-                {monitoredSources.length}
-              </span>
-            </div>
-            <div className="mt-5 max-h-[48rem] space-y-3 overflow-y-auto pr-1">
-              {monitoredSources.map((source) => (
-                <div key={source.slug} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <p className="font-semibold text-slate-900">{source.name}</p>
-                      <p className="mt-1 text-sm text-slate-500">{source.url}</p>
-                    </div>
-                    <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600">
-                      {sourceTypeLabel(source.sourceType, locale)}
-                    </span>
-                  </div>
-                  <div className="mt-4 flex flex-wrap gap-2">
-                    <span className="inline-flex rounded-full bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-700">
-                      {sourcePolicyLabel(source.allowedUse, locale)}
-                    </span>
-                    <span className="inline-flex rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
-                      {destinationSurfaceLabel(source.destinationSurface, locale)}
-                    </span>
-                    <span className="inline-flex rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
-                      {locale === 'zh' ? `${source.cadence} 監看` : `${source.cadence} cadence`}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </section>
 
       <section id="admin-automation" className="space-y-4">
         <div className="space-y-2">

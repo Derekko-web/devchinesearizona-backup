@@ -4,9 +4,6 @@ import type {
   DiscoverArticle,
   DiscoveryCategory,
   DiscoveryQueueStatus,
-  DestinationSurface,
-  DirectoryFollowUpAction,
-  DirectoryFollowUpStatus,
   DirectoryStatus,
   FreshnessTier,
   Guide,
@@ -14,12 +11,11 @@ import type {
   LanguageOption,
   Locale,
   LocalizedText,
-  MonitoredSource,
   PersonaTarget,
   ProfileRole,
   RadarLane,
-  SignalDeskReviewStatus,
   SourcePolicy,
+  SourceType,
   VerificationState,
 } from '@/lib/types';
 import { locales } from '@/lib/types';
@@ -211,8 +207,8 @@ export function personaTargetLabel(target: PersonaTarget, locale: Locale): strin
   return t(labels[target], locale);
 }
 
-export function sourceTypeLabel(sourceType: MonitoredSource['sourceType'], locale: Locale): string {
-  const labels: Record<MonitoredSource['sourceType'], LocalizedText> = {
+export function sourceTypeLabel(sourceType: SourceType, locale: Locale): string {
+  const labels: Record<SourceType, LocalizedText> = {
     housing_portal: { en: 'Housing portal', zh: '房市平台' },
     corporate_newsroom: { en: 'Corporate newsroom', zh: '企業新聞室' },
     official_data: { en: 'Official data', zh: '官方資料' },
@@ -222,49 +218,6 @@ export function sourceTypeLabel(sourceType: MonitoredSource['sourceType'], local
   };
 
   return t(labels[sourceType], locale);
-}
-
-export function destinationSurfaceLabel(surface: DestinationSurface, locale: Locale): string {
-  const labels: Record<DestinationSurface, LocalizedText> = {
-    community_news: { en: 'Community news', zh: '社群新聞' },
-    relocation_guide: { en: 'Relocation guide', zh: '搬遷指南' },
-    directory_followup: { en: 'Directory follow-up', zh: '目錄跟進' },
-    discover_arizona: { en: 'Discover Arizona', zh: '探索亞利桑那' },
-    mixed: { en: 'Mixed surfaces', zh: '混合入口' },
-  };
-
-  return t(labels[surface], locale);
-}
-
-export function signalDeskReviewStatusLabel(status: SignalDeskReviewStatus, locale: Locale): string {
-  const labels: Record<SignalDeskReviewStatus, LocalizedText> = {
-    queued: { en: 'Queued', zh: '排隊中' },
-    review_ready: { en: 'Review ready', zh: '待編輯審核' },
-    approved: { en: 'Approved', zh: '已核准' },
-    published: { en: 'Published', zh: '已發佈' },
-  };
-
-  return t(labels[status], locale);
-}
-
-export function directoryFollowUpActionLabel(action: DirectoryFollowUpAction, locale: Locale): string {
-  const labels: Record<DirectoryFollowUpAction, LocalizedText> = {
-    verify_listing: { en: 'Verify listing', zh: '核對既有商家' },
-    create_listing: { en: 'Create listing', zh: '建立新商家' },
-    expand_category: { en: 'Expand category', zh: '擴充分類' },
-  };
-
-  return t(labels[action], locale);
-}
-
-export function directoryFollowUpStatusLabel(status: DirectoryFollowUpStatus, locale: Locale): string {
-  const labels: Record<DirectoryFollowUpStatus, LocalizedText> = {
-    queued: { en: 'Queued', zh: '排隊中' },
-    in_progress: { en: 'In progress', zh: '進行中' },
-    done: { en: 'Done', zh: '已完成' },
-  };
-
-  return t(labels[status], locale);
 }
 
 export function profileRoleLabel(role: ProfileRole, locale: Locale): string {
