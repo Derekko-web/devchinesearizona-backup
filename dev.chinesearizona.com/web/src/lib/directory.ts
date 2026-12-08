@@ -7,7 +7,6 @@ import { attachActiveListingPlans } from '@/lib/listing-plans';
 import { normalizeWeChatId, type PaymentFilter } from '@/lib/business-bilingual';
 import { applyBusinessDirectoryOverride } from '@/lib/business-directory-overrides';
 import {
-  compareMostPopularDirectoryBusinesses,
   MOST_POPULAR_DIRECTORY_BUSINESS_SLUGS,
 } from '@/lib/directory-highlights';
 import { getStaticDirectoryBusinessesForSite } from '@/lib/site-directory-data';
@@ -20,7 +19,7 @@ import type {
   SortOption,
   VerificationState,
 } from '@/lib/types';
-import { CHINESE_SPOKEN_LANGUAGE_VALUES, hasOwnerClaim, matchesLanguageFilter } from '@/lib/listing-trust';
+import { CHINESE_SPOKEN_LANGUAGE_VALUES, matchesLanguageFilter } from '@/lib/listing-trust';
 import { isProfession } from '@/lib/professions';
 import { formatPhoneNumber } from '@/lib/phone';
 import { getDirectoryAiReplacementImage, resolveDirectoryHeroImage } from '@/lib/directory-ai-replacements';
@@ -33,6 +32,32 @@ import { defaultSiteProfile, hasLiveDirectoryData, type SiteProfile } from '@/li
 import { cachedDirectoryRead } from '@/lib/directory-cache';
 import { matchesDirectorySearch, parseDirectorySearch, type DirectorySearchContext } from '@/lib/directory-search';
 import { getSupabaseClient, getSupabaseServiceClient, isSupabaseConfigured } from '@/lib/supabase';
+import { getBusinessHoursState, normalize } from '@/lib/directory-hours';
+import { compareFeaturedSignals, compareListingsByOwnerAndDetail } from '@/lib/directory-ranking';
+import {
+  isPublicDirectoryBusiness,
+  qualifiesForHomepageFeature,
+  shouldNoIndexDirectoryBusiness,
+} from '@/lib/directory-visibility';
+
+// Opening hours, ranking and visibility rules live in their own files (#660).
+// Re-exported here so files that import from '@/lib/directory' stay the same.
+export { getBusinessHoursState, getBusinessHoursToday, type BusinessHoursToday } from '@/lib/directory-hours';
+export {
+  compareFeaturedSignals,
+  compareListingsByOwnerAndDetail,
+  listingDetailScore,
+} from '@/lib/directory-ranking';
+export {
+  hasGeneratedDirectoryCopy,
+  hasPlaceholderDomain,
+  hasPlaceholderPhone,
+  hasPublicContactMethod,
+  hasPublicLocation,
+  isPublicDirectoryBusiness,
+  qualifiesForHomepageFeature,
+  shouldNoIndexDirectoryBusiness,
+} from '@/lib/directory-visibility';
 
 export type DirectoryFilters = {
   q?: string;
@@ -146,7 +171,6 @@ const DIRECTORY_PAGE_FETCH_LIMIT = 1000;
 const SEARCH_DOMINANT_TOTAL_THRESHOLD = 100;
 const SEARCH_DOMINANT_CATEGORY_THRESHOLD = 5;
 type Coordinates = NonNullable<Business['coordinates']>;
-type BusinessHoursState = 'open' | 'closed' | 'unknown';
 
 const searchDominantCategories = [
   'real-estate',
@@ -221,38 +245,9 @@ const PROFESSION_DIRECTORY_SELECT_FIELDS = `
 
 const SELECT_FIELD_TIERS = [PROFESSION_DIRECTORY_SELECT_FIELDS, DIRECTORY_SELECT_FIELDS, BASE_DIRECTORY_SELECT_FIELDS];
 
-function normalize(value?: string | null): string {
-  return value?.trim().toLowerCase() ?? '';
-}
-
 function getDirectoryDbClient() {
   return getSupabaseServiceClient() ?? getSupabaseClient();
 }
-
-const arizonaTimeFormatter = new Intl.DateTimeFormat('en-US', {
-  timeZone: 'America/Phoenix',
-  weekday: 'long',
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: false,
-});
-
-const weekdayIndexByLabel: Record<string, number> = {
-  sunday: 0,
-  sun: 0,
-  monday: 1,
-  mon: 1,
-  tuesday: 2,
-  tue: 2,
-  wednesday: 3,
-  wed: 3,
-  thursday: 4,
-  thu: 4,
-  friday: 5,
-  fri: 5,
-  saturday: 6,
-  sat: 6,
-};
 
 export function matchesPaymentFilter(business: Business, payment?: PaymentFilter): boolean {
   if (payment === 'wechat-pay') {
@@ -299,18 +294,6 @@ export function countActiveDirectoryFilters(filters: DirectoryFilters): number {
   }
 
   return count;
-}
-
-function hostnameFor(url?: string | null): string | undefined {
-  if (!url) {
-    return undefined;
-  }
-
-  try {
-    return new URL(url).hostname.toLowerCase();
-  } catch {
-    return undefined;
-  }
 }
 
 function parseNumber(value?: string | number | null): number | undefined {
@@ -371,209 +354,6 @@ function parseHoursRows(rows?: DirectoryBusinessRow['hours_json']): Business['ho
   }, []);
 }
 
-function getArizonaDateParts(date: Date) {
-  const parts = arizonaTimeFormatter.formatToParts(date);
-  const weekday = parts.find((part) => part.type === 'weekday')?.value;
-  const hour = Number(parts.find((part) => part.type === 'hour')?.value ?? '-1');
-  const minute = Number(parts.find((part) => part.type === 'minute')?.value ?? '-1');
-
-  return {
-    weekdayIndex: weekday ? weekdayIndexByLabel[normalize(weekday)] : undefined,
-    // Some engines print midnight as "24" with hour12: false; it is minute 0.
-    minutesSinceMidnight: hour >= 0 && minute >= 0 ? (hour % 24) * 60 + minute : undefined,
-  };
-}
-
-function weekdayIndexesForLabel(label: string): number[] {
-  const normalized = normalize(label);
-  if (!normalized) {
-    return [];
-  }
-
-  const rangeMatch = normalized.match(/^([a-z]+)\s*-\s*([a-z]+)$/);
-  if (rangeMatch) {
-    const start = weekdayIndexByLabel[rangeMatch[1]];
-    const end = weekdayIndexByLabel[rangeMatch[2]];
-
-    if (start === undefined || end === undefined) {
-      return [];
-    }
-
-    if (start <= end) {
-      return Array.from({ length: end - start + 1 }, (_, index) => start + index);
-    }
-
-    return [
-      ...Array.from({ length: 7 - start }, (_, index) => start + index),
-      ...Array.from({ length: end + 1 }, (_, index) => index),
-    ];
-  }
-
-  return normalized
-    .split(',')
-    .map((part) => weekdayIndexByLabel[part.trim()])
-    .filter((value): value is number => value !== undefined);
-}
-
-function parseClockMinutes(value: string): number | undefined {
-  const twelveHourMatch = value.trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
-  if (twelveHourMatch) {
-    const hour = Number(twelveHourMatch[1]) % 12;
-    const minute = Number(twelveHourMatch[2]);
-    const isPm = twelveHourMatch[3].toUpperCase() === 'PM';
-    return (isPm ? hour + 12 : hour) * 60 + minute;
-  }
-
-  const twentyFourHourMatch = value.trim().match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
-  if (twentyFourHourMatch) {
-    return Number(twentyFourHourMatch[1]) * 60 + Number(twentyFourHourMatch[2]);
-  }
-
-  return undefined;
-}
-
-function parseTimeRange(value: string): { start: number; end: number } | undefined {
-  const [startLabel, endLabel] = value.split(/\s*-\s*/);
-  if (!startLabel || !endLabel) {
-    return undefined;
-  }
-
-  const start = parseClockMinutes(startLabel);
-  const end = parseClockMinutes(endLabel);
-  if (start === undefined || end === undefined) {
-    return undefined;
-  }
-
-  return { start, end };
-}
-
-// One row can hold several windows for the same days, e.g.
-// "11:30 - 15:00, 17:00 - 21:30, 22:00 - 00:30". A row with any part we cannot
-// read is skipped as a whole, as before.
-function parseTimeRanges(value: string): Array<{ start: number; end: number }> | undefined {
-  const ranges = value
-    .split(/\s*[,;]\s*/)
-    .filter(Boolean)
-    .map(parseTimeRange);
-
-  if (ranges.length === 0 || ranges.some((range) => !range)) {
-    return undefined;
-  }
-
-  return ranges as Array<{ start: number; end: number }>;
-}
-
-// An overnight range ("11:00 - 02:00", start later than end) belongs to the day
-// it starts on (#641). On that day it counts from the start time to midnight;
-// the early-morning part is read from the row of the day before, below. An end
-// of 00:00 is midnight at the end of the day. The same start and end
-// ("00:00 - 00:00") means open all day.
-function isOpenOnStartDay(
-  minutesSinceMidnight: number,
-  range: {
-    start: number;
-    end: number;
-  }
-): boolean {
-  if (range.start === range.end) {
-    return true;
-  }
-
-  if (range.start < range.end) {
-    return minutesSinceMidnight >= range.start && minutesSinceMidnight < range.end;
-  }
-
-  return minutesSinceMidnight >= range.start;
-}
-
-// The part of yesterday's overnight range that runs into this morning.
-function isOpenAfterMidnight(
-  minutesSinceMidnight: number,
-  range: {
-    start: number;
-    end: number;
-  }
-): boolean {
-  return range.start > range.end && minutesSinceMidnight < range.end;
-}
-
-// The state right now in Arizona time, plus the stored values of today's own
-// rows that we can read ("11:00 - 21:00", "Closed"), in order. Lunch and dinner
-// are often separate rows for the same day (#651).
-function readBusinessHours(
-  business: Pick<Business, 'hours'>,
-  date: Date
-): { state: BusinessHoursState; todayValues: string[] } {
-  if (business.hours.length === 0) {
-    return { state: 'unknown', todayValues: [] };
-  }
-
-  const { weekdayIndex, minutesSinceMidnight } = getArizonaDateParts(date);
-  if (weekdayIndex === undefined || minutesSinceMidnight === undefined) {
-    return { state: 'unknown', todayValues: [] };
-  }
-
-  const yesterdayIndex = (weekdayIndex + 6) % 7;
-  const todayValues: string[] = [];
-  let isOpen = false;
-
-  for (const row of business.hours) {
-    const weekdayIndexes = weekdayIndexesForLabel(row.label);
-    const isToday = weekdayIndexes.includes(weekdayIndex);
-    const isYesterday = weekdayIndexes.includes(yesterdayIndex);
-    if (!isToday && !isYesterday) {
-      continue;
-    }
-
-    const normalizedValue = normalize(row.value);
-    if (normalizedValue === 'closed') {
-      if (isToday) {
-        todayValues.push(row.value);
-      }
-      continue;
-    }
-
-    const ranges = parseTimeRanges(row.value);
-    if (!ranges) {
-      continue;
-    }
-
-    if (isToday) {
-      todayValues.push(row.value);
-      isOpen ||= ranges.some((range) => isOpenOnStartDay(minutesSinceMidnight, range));
-    }
-
-    if (isYesterday) {
-      isOpen ||= ranges.some((range) => isOpenAfterMidnight(minutesSinceMidnight, range));
-    }
-  }
-
-  if (isOpen) {
-    return { state: 'open', todayValues };
-  }
-
-  return { state: todayValues.length > 0 ? 'closed' : 'unknown', todayValues };
-}
-
-export function getBusinessHoursState(business: Business, date: Date = new Date()): BusinessHoursState {
-  return readBusinessHours(business, date).state;
-}
-
-export type BusinessHoursToday = {
-  state: 'open' | 'closed';
-  todayValues: string[];
-};
-
-// For the listing page (#649): whether the business is open right now, and
-// today's own rows. Nothing when today's hours cannot be read.
-export function getBusinessHoursToday(
-  business: Pick<Business, 'hours'>,
-  date: Date = new Date()
-): BusinessHoursToday | undefined {
-  const { state, todayValues } = readBusinessHours(business, date);
-  return state === 'unknown' ? undefined : { state, todayValues };
-}
-
 function getDistanceMiles(from: Coordinates, to: Coordinates): number {
   const earthRadiusMiles = 3958.8;
   const latDelta = ((to.lat - from.lat) * Math.PI) / 180;
@@ -616,103 +396,6 @@ function getDistanceReferencePoint(
     lat: totals.lat / cityBusinesses.length,
     lng: totals.lng / cityBusinesses.length,
   };
-}
-
-export function compareFeaturedSignals(left: Business, right: Business, usePaidPromotion = false): number {
-  const mostPopularDelta = compareMostPopularDirectoryBusinesses(left, right);
-  if (mostPopularDelta !== 0) {
-    return mostPopularDelta;
-  }
-
-  if (usePaidPromotion) {
-    const leftPaidCampaign = left.activeDirectoryAdCampaign;
-    const rightPaidCampaign = right.activeDirectoryAdCampaign;
-    const paidCampaignDelta = Number(Boolean(rightPaidCampaign)) - Number(Boolean(leftPaidCampaign));
-    if (paidCampaignDelta !== 0) {
-      return paidCampaignDelta;
-    }
-
-    if (leftPaidCampaign && rightPaidCampaign) {
-      const remainingBudgetDelta =
-        rightPaidCampaign.remainingBudgetCents - leftPaidCampaign.remainingBudgetCents;
-      if (remainingBudgetDelta !== 0) {
-        return remainingBudgetDelta;
-      }
-
-      const activationDelta =
-        new Date(rightPaidCampaign.startsAt).getTime() - new Date(leftPaidCampaign.startsAt).getTime();
-      if (activationDelta !== 0) {
-        return activationDelta;
-      }
-    }
-  }
-
-  const featuredDelta = Number(right.featured) - Number(left.featured);
-  if (featuredDelta !== 0) {
-    return featuredDelta;
-  }
-
-  const trustedDelta =
-    Number(right.verificationState !== 'unverified') - Number(left.verificationState !== 'unverified');
-  if (trustedDelta !== 0) {
-    return trustedDelta;
-  }
-
-  const sponsoredDelta =
-    Number(Boolean(right.legacySponsored ?? right.sponsored)) -
-    Number(Boolean(left.legacySponsored ?? left.sponsored));
-  if (sponsoredDelta !== 0) {
-    return sponsoredDelta;
-  }
-
-  return 0;
-}
-
-function hasCjkText(value?: string | null): boolean {
-  return Boolean(value && /[\u3400-\u9fff]/.test(value));
-}
-
-// How complete a listing is, for ordering: a phone, a website, opening hours
-// and a real description in the page's language (one point each).
-const listingDetailScoreCache: Record<Locale, WeakMap<Business, number>> = {
-  en: new WeakMap(),
-  zh: new WeakMap(),
-};
-const listingNameCollator = new Intl.Collator('en', { sensitivity: 'base' });
-
-export function listingDetailScore(business: Business, locale: Locale = 'en'): number {
-  const cached = listingDetailScoreCache[locale].get(business);
-  if (cached !== undefined) {
-    return cached;
-  }
-
-  const hasPhone = Boolean(business.phone && !hasPlaceholderPhone(business.phone));
-  const hasWebsite = Boolean(business.website && !hasPlaceholderDomain(business.website));
-  const hasHours = business.hours.length > 0;
-  const hasDescription =
-    !hasGeneratedDirectoryCopy(business) &&
-    (locale === 'zh' ? hasCjkText(business.description.zh) : hasSubstantialDirectoryCopy(business));
-
-  const score = Number(hasPhone) + Number(hasWebsite) + Number(hasHours) + Number(hasDescription);
-  listingDetailScoreCache[locale].set(business, score);
-  return score;
-}
-
-// The order after hand-picked, paid and Sponsored signals (issue #478): listings
-// an owner has claimed, then more complete listings, then name. Ratings never
-// order listings: the stored numbers were copied from Google, not collected here.
-export function compareListingsByOwnerAndDetail(left: Business, right: Business, locale: Locale = 'en'): number {
-  const ownerDelta = Number(hasOwnerClaim(right)) - Number(hasOwnerClaim(left));
-  if (ownerDelta !== 0) {
-    return ownerDelta;
-  }
-
-  const detailDelta = listingDetailScore(right, locale) - listingDetailScore(left, locale);
-  if (detailDelta !== 0) {
-    return detailDelta;
-  }
-
-  return listingNameCollator.compare(left.name.en, right.name.en);
 }
 
 function toCategoryRecord(row: DirectoryCategoryRow): BusinessCategory {
@@ -854,91 +537,6 @@ export function rowToBusiness(row: DirectoryBusinessRow): Business {
   });
 }
 
-export function hasPlaceholderDomain(url?: string | null): boolean {
-  const hostname = hostnameFor(url);
-  if (!hostname) {
-    return false;
-  }
-
-  return (
-    hostname === 'example.com' ||
-    hostname.endsWith('.example') ||
-    hostname.endsWith('.invalid') ||
-    hostname.includes('placeholder')
-  );
-}
-
-export function hasPlaceholderPhone(phone?: string | null): boolean {
-  if (!phone) {
-    return false;
-  }
-
-  const digits = phone.replace(/\D/g, '');
-  return digits.includes('555');
-}
-
-export function hasPublicContactMethod(business: Business): boolean {
-  return Boolean(
-    (business.phone && !hasPlaceholderPhone(business.phone)) ||
-      (business.website && !hasPlaceholderDomain(business.website)) ||
-      business.email?.trim()
-  );
-}
-
-export function hasPublicLocation(business: Business): boolean {
-  return Boolean(
-    business.address ||
-      business.serviceAreaText ||
-      (business.verificationState === 'claimed' && business.city.trim())
-  );
-}
-
-export function isPublicDirectoryBusiness(business: Business): boolean {
-  if (!['live', 'stale'].includes(business.status ?? 'pending_review')) {
-    return false;
-  }
-
-  if (hasPlaceholderPhone(business.phone) || hasPlaceholderDomain(business.website)) {
-    return false;
-  }
-
-  if (!hasPublicLocation(business)) {
-    return false;
-  }
-
-  if (hasPublicContactMethod(business)) {
-    return true;
-  }
-
-  return business.verificationState === 'editor_verified';
-}
-
-export function hasGeneratedDirectoryCopy(business: Business): boolean {
-  const copy = `${business.shortDescription.en} ${business.description.en}`;
-  return /generated from plaza directory sources|direct business contact details may still be incomplete/i.test(copy);
-}
-
-function hasSubstantialDirectoryCopy(business: Business): boolean {
-  const normalizedDescription = business.description.en.replace(/\s+/g, ' ').trim();
-  return normalizedDescription.length >= 180;
-}
-
-export function shouldNoIndexDirectoryBusiness(business: Business): boolean {
-  if (!isPublicDirectoryBusiness(business)) {
-    return true;
-  }
-
-  if (hasGeneratedDirectoryCopy(business)) {
-    return true;
-  }
-
-  if (!hasPublicContactMethod(business)) {
-    return true;
-  }
-
-  return !hasSubstantialDirectoryCopy(business);
-}
-
 // "Similar businesses" on a business page (issue #473): same category, same
 // city first, and only listings with real details (ones we let search engines
 // index), so a thin import never points at another thin one.
@@ -952,18 +550,6 @@ export function selectSimilarBusinesses(business: Business, candidates: Business
   const sameCity = sensible.filter((candidate) => candidate.city === business.city);
   const otherCities = sensible.filter((candidate) => candidate.city !== business.city);
   return [...sameCity, ...otherCities].slice(0, limit);
-}
-
-export function qualifiesForHomepageFeature(business: Business): boolean {
-  return (
-    (business.status ?? 'pending_review') === 'live' &&
-    Boolean(
-      (business.phone && !hasPlaceholderPhone(business.phone)) ||
-        (business.website && !hasPlaceholderDomain(business.website))
-    ) &&
-    Boolean(business.address || business.serviceAreaText) &&
-    (business.verificationState === 'claimed' || business.verificationState === 'editor_verified')
-  );
 }
 
 function sortBusinesses(

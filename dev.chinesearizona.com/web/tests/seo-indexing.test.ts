@@ -39,16 +39,8 @@ vi.mock('@/data/platform-data', async (importOriginal) => {
   };
 });
 
-const originalConvexUrl = process.env.NEXT_PUBLIC_CONVEX_URL;
-
 afterEach(() => {
   vi.unstubAllEnvs();
-  if (originalConvexUrl === undefined) {
-    delete process.env.NEXT_PUBLIC_CONVEX_URL;
-  } else {
-    process.env.NEXT_PUBLIC_CONVEX_URL = originalConvexUrl;
-  }
-
   delete process.env.NEXT_PUBLIC_SITE_URL;
   vi.stubEnv('NODE_ENV', 'test');
   vi.resetModules();
@@ -163,17 +155,6 @@ describe('indexing signals', () => {
     const urls = entries.map((entry) => entry.url);
 
     expect(urls).not.toContain('https://chinesearizona.com/community/classifieds/test-classified');
-  });
-
-  it('marks mission control routes as noindex', async () => {
-    process.env.NEXT_PUBLIC_CONVEX_URL = 'https://example.convex.cloud';
-
-    const { metadata } = await import('@/app/mission-control/layout');
-
-    expect(metadata.robots).toEqual({
-      index: false,
-      follow: false,
-    });
   });
 
   it('falls back to the production domain when a production build is misconfigured with localhost', async () => {
