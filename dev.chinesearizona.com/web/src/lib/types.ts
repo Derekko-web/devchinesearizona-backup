@@ -326,53 +326,6 @@ export type SourceType =
   | 'local_media'
   | 'social_signal';
 
-export type DestinationSurface =
-  | 'community_news'
-  | 'relocation_guide'
-  | 'directory_followup'
-  | 'discover_arizona'
-  | 'mixed';
-
-export type SignalDeskReviewStatus = 'queued' | 'review_ready' | 'approved' | 'published';
-
-export type DirectoryFollowUpAction = 'verify_listing' | 'create_listing' | 'expand_category';
-
-export type DirectoryFollowUpStatus = 'queued' | 'in_progress' | 'done';
-
-export type DirectoryFollowUp = {
-  action: DirectoryFollowUpAction;
-  status: DirectoryFollowUpStatus;
-  notes: LocalizedText;
-};
-
-export type MonitoredSource = {
-  slug: string;
-  name: string;
-  url: string;
-  sourceType: SourceType;
-  personaTargets: PersonaTarget[];
-  allowedUse: SourcePolicy;
-  cadence: 'daily' | 'weekly' | 'monthly';
-  destinationSurface: DestinationSurface;
-};
-
-export type SignalDeskQueueItem = {
-  id: string;
-  slug: string;
-  title: LocalizedText;
-  series: ArticleSeries;
-  reviewStatus: SignalDeskReviewStatus;
-  priorityScore: number;
-  sourceName: string;
-  sourceUrl: string;
-  freshnessTier: FreshnessTier;
-  destinationSurface: DestinationSurface;
-  personaTargets: PersonaTarget[];
-  ctaBusinessSlugs: string[];
-  publishedAt?: string;
-  directoryFollowUp?: DirectoryFollowUp;
-};
-
 export type GuideDetailSection = {
   title: LocalizedText;
   intro?: LocalizedText;

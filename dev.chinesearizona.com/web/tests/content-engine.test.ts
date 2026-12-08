@@ -7,7 +7,6 @@ import {
   getCurrentArticles,
   getLegacyArticles,
 } from '@/lib/content';
-import { getMonitoredSources, getSignalDeskQueue, getSignalDeskSummary } from '@/lib/signal-desk';
 
 const configuredTrendingArticleSlugs = [
   'tsmc-corridor-watch-supplier-growth-and-neighborhood-pressure',
@@ -69,18 +68,5 @@ describe('content engine', () => {
     expect(new Set(articleSlugs).size).toBe(articleSlugs.length);
     expect(articleSlugs.every((slug) => currentArticleSlugs.has(slug))).toBe(true);
     expect(articleSlugs.slice(0, availableConfiguredSlugs.length)).toEqual(availableConfiguredSlugs);
-  });
-
-  it('loads monitored sources and signal desk queue summary', () => {
-    const monitoredSources = getMonitoredSources();
-    const queue = getSignalDeskQueue();
-    const summary = getSignalDeskSummary();
-    const queueSlugs = new Set(queue.map((item) => item.slug));
-
-    expect(monitoredSources.length).toBeGreaterThan(5);
-    expect(summary.monitoredSourceCount).toBe(monitoredSources.length);
-    expect(summary.reviewReadyCount).toBeGreaterThan(0);
-    expect(summary.openDirectoryFollowUpCount).toBeGreaterThan(0);
-    expect(queueSlugs.size).toBe(queue.length);
   });
 });

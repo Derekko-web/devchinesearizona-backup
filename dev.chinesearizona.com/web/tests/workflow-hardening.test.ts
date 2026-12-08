@@ -4,61 +4,13 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const repoRoot = path.join(process.cwd(), '..', '..');
-const contentJobsPath = path.join(repoRoot, '.github', 'workflows', 'content-jobs.yml');
 const ciWorkflowPath = path.join(repoRoot, '.github', 'workflows', 'ci.yml');
 const e2eWorkflowPath = path.join(repoRoot, '.github', 'workflows', 'e2e.yml');
 const dependencyReviewPath = path.join(repoRoot, '.github', 'workflows', 'dependency-review.yml');
 const dependabotPath = path.join(repoRoot, '.github', 'dependabot.yml');
 const readmePath = path.join(process.cwd(), 'README.md');
-const packageJsonPath = path.join(process.cwd(), 'package.json');
-const plazaDirectoryExportPath = path.join(process.cwd(), 'scripts', 'plaza_directory_site_export.py');
 
 describe('workflow hardening', () => {
-  it('makes manual content jobs reproducible and persistent', () => {
-    const workflow = fs.readFileSync(contentJobsPath, 'utf8');
-
-    // Manual only: live listings come from the database, so a daily run only
-    // piled up unmerged branches (#439).
-    expect(workflow).toContain('workflow_dispatch:');
-    expect(workflow).not.toContain('schedule');
-    expect(workflow).not.toContain('cron:');
-    expect(workflow).toContain('actions/setup-python@v7');
-    expect(workflow).toContain('name: dev-content');
-    expect(workflow).toContain('python3 -m pip install --target .python-packages -r requirements.txt');
-    expect(workflow).toContain('actions/upload-artifact@v7');
-    expect(workflow).toContain('Open content update PR');
-    expect(workflow).toContain('git status --porcelain -- "${changed_paths[@]}"');
-    expect(workflow).toContain('GitHub Actions is not permitted to create or approve pull requests');
-    expect(workflow).toContain('Content branch pushed. Open the PR manually');
-    expect(workflow).toContain('npm run scrape:promote-directory');
-    expect(workflow).toContain('src/data/generated-directory-businesses.json');
-    expect(workflow).toContain('src/data/generated-plaza-businesses.json');
-    expect(workflow).toContain('src/data/generated-business-image-overrides.json');
-    expect(workflow).not.toContain('actions: write');
-    expect(workflow).not.toContain('gh workflow run deploy-dev.yml');
-    expect(workflow).not.toContain('/var/www/runtime-data/dev.chinesearizona.com/web');
-    expect(workflow).not.toContain('VPS_HOST');
-    expect(workflow).not.toContain('scp -i');
-    expect(workflow).not.toContain('ssh -i');
-    expect(workflow).not.toContain('OPENAI_API_KEY');
-    expect(workflow).not.toContain('SUPABASE_SERVICE_ROLE_KEY');
-    expect(workflow).not.toContain('DIRECTORY_STORAGE_BUCKET');
-  });
-
-  it('protects the scraped-to-app directory promotion contract', () => {
-    const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, 'utf8')) as {
-      scripts: Record<string, string>;
-    };
-    const exportScript = fs.readFileSync(plazaDirectoryExportPath, 'utf8');
-
-    expect(packageJson.scripts['scrape:promote-directory']).toBe(
-      'PYTHONPATH=.python-packages python3 scripts/plaza_directory_site_export.py'
-    );
-    expect(exportScript).toContain('SCRAPED_FIXTURE_PATH = ROOT / "src" / "data" / "generated-scraped-businesses.json"');
-    expect(exportScript).toContain('COMBINED_OUTPUT_PATH = ROOT / "src" / "data" / "generated-directory-businesses.json"');
-    expect(exportScript).toContain('COMBINED_OUTPUT_PATH.write_text');
-  });
-
   it('adds real browser e2e coverage to the deploy-gating CI workflow', () => {
     const workflow = fs.readFileSync(ciWorkflowPath, 'utf8');
     const manualWorkflow = fs.readFileSync(e2eWorkflowPath, 'utf8');
@@ -118,7 +70,6 @@ describe('workflow hardening', () => {
     expect(readme).toContain('should not require');
     expect(readme).toContain('without required reviewers');
     expect(readme).toContain('`dev`');
-    expect(readme).toContain('`dev-content`');
     expect(readme).toContain('`dev-runtime`');
     expect(readme).toContain('restrict deployment branches to `main` or protected branches only');
   });

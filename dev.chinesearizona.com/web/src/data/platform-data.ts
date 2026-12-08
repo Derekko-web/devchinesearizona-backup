@@ -5,10 +5,8 @@ import type {
   CommunityPost,
   Event,
   Guide,
-  MonitoredSource,
   Profile,
   Review,
-  SignalDeskQueueItem,
 } from '@/lib/types';
 import { businessReviewOverrides } from '@/data/business-review-overrides';
 import { newcomerGuides, seasonalGuides } from '@/data/guides';
@@ -19,9 +17,7 @@ import generatedLocalArticles from '@/data/generated-local-articles.json';
 import generatedSfBayDirectoryBusinesses from '@/data/generated-sf-bay-directory-businesses.json';
 import generatedSfBayLocalArticles from '@/data/generated-sf-bay-local-articles.json';
 import losAngelesDirectoryBusinessesData from '@/data/los-angeles-directory-businesses.json';
-import generatedSignalDeskQueue from '@/data/generated-signal-desk-queue.json';
 import { applyBusinessDirectoryOverride } from '@/lib/business-directory-overrides';
-import monitoredSourcesData from '@/data/monitored-sources.json';
 import { formatPhoneNumber } from '@/lib/phone';
 
 type JsonArrayImport<T> = T[] | { default: T[] };
@@ -2330,10 +2326,6 @@ export const sfBayLocalArticles: Article[] = unwrapJsonArray(
 ).map((article) =>
   normalizeImportedArticle(article)
 );
-
-export const monitoredSources = monitoredSourcesData as MonitoredSource[];
-
-export const signalDeskQueue = generatedSignalDeskQueue as SignalDeskQueueItem[];
 
 export const articles: Article[] = localArticles;
 
