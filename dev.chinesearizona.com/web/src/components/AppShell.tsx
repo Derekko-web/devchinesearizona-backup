@@ -21,19 +21,10 @@ export function AppShell({ children, site, newsIsFresh = false, linkedCategorySl
   const pathname = usePathname();
   const locale = localeFromPath(pathname);
   const lang = localeLangAttribute(locale);
-  const isMissionControl = pathname === '/mission-control' || pathname.startsWith('/mission-control/');
 
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
-
-  if (isMissionControl) {
-    return (
-      <main lang={lang} className="flex flex-1 flex-col">
-        {children}
-      </main>
-    );
-  }
 
   return (
     <>

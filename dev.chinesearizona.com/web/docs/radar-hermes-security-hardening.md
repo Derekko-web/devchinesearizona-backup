@@ -91,6 +91,9 @@ because `npm audit --force` offers it; that would be a semver-major downgrade
 relative to the current app line. Follow-up #61 tracks replacing the override
 with a forward Convex upgrade when upstream publishes a patched dependency path.
 
+Update 2026-12-07 (#656): Convex was removed together with Mission Control, so
+the Convex `ws` override no longer exists.
+
 After the mitigation, `npm audit --omit=dev` reports zero production
 vulnerabilities. The remaining full-audit findings are dev-only and outside the
 production advisory scope of #58.
