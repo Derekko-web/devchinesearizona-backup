@@ -14,7 +14,6 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     ".python-packages/**",
     "coverage/**",
-    "convex/_generated/**",
     "scripts/**",
   ]),
 ]);
