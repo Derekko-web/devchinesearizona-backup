@@ -16,13 +16,14 @@ type AuthContextValue = {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-export function AuthProvider({ children }: { children: React.ReactNode }) {
+export function AuthProvider({ children, disabled = false }: { disabled?: boolean; children: React.ReactNode }) {
   const [client, setClient] = useState<ReturnType<typeof getSupabaseBrowserClient>>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [cookieUser, setCookieUser] = useState<User | null>(null);
-  const [isLoading, setIsLoading] = useState(isSupabaseConfigured());
+  const [isLoading, setIsLoading] = useState(!disabled && isSupabaseConfigured());
 
   useEffect(() => {
+    if (disabled) return;
     let isActive = true;
     let unsubscribe: (() => void) | undefined;
     let loadingFallback: number | undefined;
@@ -124,12 +125,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       unsubscribe?.();
     };
-  }, []);
+  }, [disabled]);
 
   return (
     <AuthContext.Provider
       value={{
-        isConfigured: isSupabaseConfigured(),
+        isConfigured: !disabled && isSupabaseConfigured(),
         isLoading,
         session,
         user: session?.user ?? cookieUser ?? null,

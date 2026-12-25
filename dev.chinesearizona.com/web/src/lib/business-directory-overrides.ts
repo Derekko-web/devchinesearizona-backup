@@ -44,10 +44,20 @@ export function getBusinessDirectoryOverride(slug: string): BusinessDirectoryOve
   return businessDirectoryOverrides[slug];
 }
 
+// Time-independent holds survive an outdated import or backup. Remove a hold
+// only after a reviewer confirms reopening, the contact or the owner claim.
+const editorialHolds = new Set([
+  'china-magic-noodle-house-chandler', // closed
+  'china-village-phoenix', // closed
+  '81-hong-kong-cafe-tucson', // disputed status and vendor support number
+  'bido-cafe', // pending ownership review (#565)
+]);
+
 export function applyBusinessDirectoryOverride(business: Business): Business {
   const override = getBusinessDirectoryOverride(business.slug);
+  const held = editorialHolds.has(business.slug);
   if (!override) {
-    return business;
+    return held ? { ...business, status: 'suppressed' } : business;
   }
 
   const nextShortDescription = override.shortDescription
@@ -62,6 +72,6 @@ export function applyBusinessDirectoryOverride(business: Business): Business {
     website: override.website === null ? undefined : (override.website ?? business.website),
     shortDescription: nextShortDescription,
     description: nextDescription,
-    status: override.status ?? business.status,
+    status: held ? 'suppressed' : business.status === 'live' ? (override.status ?? business.status) : business.status,
   };
 }

@@ -11,6 +11,7 @@ import {
 } from '@/lib/content';
 import { getPublishedDiscoverArticles, discoveryCategories } from '@/lib/discover-arizona';
 import { getDirectoryBusinesses, shouldNoIndexDirectoryBusiness } from '@/lib/directory';
+import { isReadOnlyDirectory } from '@/lib/directory-mode';
 import { getHiddenArizonaEntries, getHiddenArizonaEntryPath } from '@/lib/hidden-arizona';
 import { advertisePath } from '@/lib/advertise';
 import {
@@ -74,8 +75,7 @@ export async function buildSitemap(site: SiteProfile = defaultSiteProfile): Prom
     site.news.routePath,
     site.news.archivePath,
     '/community',
-    '/add-business',
-    advertisePath,
+    ...(site.key === 'arizona' && isReadOnlyDirectory() ? [] : ['/add-business', advertisePath]),
     ...publisherPageSlugs.map((slug) => `/${slug}`),
   ];
   const [directoryBusinesses, articles, discoverArticles] = await Promise.all([

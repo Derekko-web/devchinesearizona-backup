@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 
+import { getSnapshotInfo } from '@/lib/directory-availability';
+import { isReadOnlyDirectory } from '@/lib/directory-mode';
 import { getAdminNotificationEmail, isEmailConfigured } from '@/lib/email';
 import { isStripeConfigured, getStripeWebhookSecret } from '@/lib/stripe';
 import { isSupabaseConfigured, isSupabaseServiceConfigured, probeSupabase } from '@/lib/supabase';
@@ -26,13 +28,21 @@ function envValue(name: string) {
 }
 
 export async function GET() {
-  const supabaseProbe = await probeSupabase();
+  const readOnly = isReadOnlyDirectory();
+  const snapshot = readOnly ? getSnapshotInfo() : null;
+  const supabaseProbe = readOnly
+    ? { ok: false, message: 'Hosted directory reads and account changes are paused.' }
+    : await probeSupabase('businesses');
 
   const checks = {
     app: check('Next.js route handler responded.', true),
     siteUrl: check('NEXT_PUBLIC_SITE_URL is configured.', Boolean(envValue('NEXT_PUBLIC_SITE_URL'))),
-    supabasePublic: check('Supabase public client is configured.', isSupabaseConfigured()),
-    supabaseReachable: check(supabaseProbe.message, supabaseProbe.ok),
+    ...(readOnly ? {
+      publicSnapshot: check(snapshot ? 'Public directory export is current.' : 'Public directory export missing, invalid or expired.', Boolean(snapshot)),
+      writes: check('Account and listing changes are paused.', false, false),
+    } : {}),
+    supabasePublic: check('Supabase public client is configured.', isSupabaseConfigured(), !readOnly),
+    supabaseReachable: check(supabaseProbe.message, supabaseProbe.ok, !readOnly),
     supabaseService: check('Supabase service role is configured.', isSupabaseServiceConfigured(), false),
     stripeSecret: check('Stripe secret key is configured.', isStripeConfigured(), false),
     stripeWebhook: check('Stripe webhook secret is configured.', Boolean(getStripeWebhookSecret()), false),
@@ -59,6 +69,9 @@ export async function GET() {
   return NextResponse.json(
     {
       ok,
+      mode: readOnly ? 'snapshot' : 'database',
+      readOnly,
+      ...(snapshot ? { snapshot } : {}),
       gitSha:
         envValue('GIT_SHA') ??
         envValue('NEXT_PUBLIC_GIT_SHA') ??
