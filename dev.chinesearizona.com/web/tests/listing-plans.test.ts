@@ -660,11 +660,23 @@ describe('createListingPlanCheckoutForProfile', () => {
   });
 
   it('refuses a sponsored spot when the category already has 3 sponsors', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(now);
     const holders = ['x-1', 'x-2', 'x-3'].map((id, index) => planRow({ id: `h-${index}`, business_id: id }));
     const { plans, createSession } = await loadPlans(planResolver({ unexpiredRows: holders }));
 
     await expect(plans.createListingPlanCheckoutForProfile(input)).rejects.toMatchObject({ status: 409 });
     expect(createSession).not.toHaveBeenCalled();
+  });
+
+  it('releases category capacity at the exact end of a reservation', async () => {
+    const holders = ['x-1', 'x-2', 'x-3'].map((id, index) => planRow({ id: `h-${index}`, business_id: id }));
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(holders[0].ends_at));
+    const { plans, createSession } = await loadPlans(planResolver({ unexpiredRows: holders }));
+
+    await expect(plans.createListingPlanCheckoutForProfile(input)).resolves.toMatchObject({ mode: 'redirect' });
+    expect(createSession).toHaveBeenCalledTimes(1);
   });
 
   it('rejects unknown plans, other owners, unclaimed listings and unconfigured sites', async () => {
