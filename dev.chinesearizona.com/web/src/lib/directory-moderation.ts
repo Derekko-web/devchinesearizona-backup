@@ -1,5 +1,7 @@
+import { getBusinessDirectoryOverride } from '@/lib/business-directory-overrides';
 import { parseBusinessPhotoSet } from '@/lib/business-media';
 import { getDirectoryCategories } from '@/lib/directory';
+import { commitClaimReview } from '@/lib/directory-review-store';
 import { isReadOnlyDirectory } from '@/lib/directory-mode';
 import { getSupabaseServiceClient } from '@/lib/supabase';
 import type { BusinessClaim, BusinessCategory, ModerationReport, ProfileRole } from '@/lib/types';
@@ -61,12 +63,15 @@ type ClaimApprovalInput = {
   claimId: string;
   // 'auto' is the instant-approval rule (#537). Only server code can pass it:
   // the admin route passes the signed-in profile's role, which is never 'auto'.
-  actorRole: ProfileRole | 'auto';
+  reviewNote: string;
   categorySlug?: string;
   city?: string;
   heroImage?: string;
   gallery?: string[];
-};
+} & (
+  | { actorRole: ProfileRole; actorProfileId: string }
+  | { actorRole: 'auto'; authUserId: string; verifiedEmail: string }
+);
 
 type ClaimApprovalResult = {
   businessSlug: string;
@@ -92,18 +97,6 @@ function slugify(value: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
-}
-
-function nextProfileRole(role: ProfileRole): ProfileRole {
-  return role === 'member' ? 'business_owner' : role;
-}
-
-function resolveApprovedBusinessStatus(status?: string | null): 'live' | 'stale' | 'suppressed' {
-  if (status === 'stale' || status === 'suppressed') {
-    return status;
-  }
-
-  return 'live';
 }
 
 function buildClaimedListingDescription(
@@ -218,7 +211,7 @@ async function getClaimBusiness(
   if (error || !data || (businessSlug && data.slug !== businessSlug)) {
     throw new Error('Could not confirm the listing linked to this claim.');
   }
-  if (!['live', 'pending_review'].includes(data.status)) {
+  if (getBusinessDirectoryOverride(data.slug)?.status === 'suppressed' || !['live', 'pending_review'].includes(data.status)) {
     throw new Error('Resolve the listing status before approving this claim.');
   }
   return data;
@@ -261,7 +254,8 @@ export async function submitBusinessClaim(input: ClaimInput): Promise<BusinessCl
         .eq('slug', businessSlug)
         .maybeSingle();
 
-      if (error || !data?.id || data.status !== 'live' || data.owner_profile_id) {
+      if (error || !data?.id || data.status !== 'live' || data.owner_profile_id ||
+        getBusinessDirectoryOverride(businessSlug)?.status === 'suppressed') {
         throw new Error('Listing unavailable for claims.');
       }
       businessId = data.id;
@@ -341,9 +335,8 @@ async function approveBusinessClaimWrite(input: ClaimApprovalInput): Promise<Cla
   }
 
   const existingBusiness = await getClaimBusiness(client, claim as BusinessClaimRow);
-  const categories = await getDirectoryCategories();
-  const resolvedCategorySlug = resolveCategorySlug(
-    categories,
+  const resolvedCategorySlug = existingBusiness ? undefined : resolveCategorySlug(
+    await getDirectoryCategories(),
     textOrUndefined(input.categorySlug),
     claim.category_slug
   );
@@ -358,136 +351,52 @@ async function approveBusinessClaimWrite(input: ClaimApprovalInput): Promise<Cla
     },
     'en'
   );
-  const now = new Date().toISOString();
-
-  let businessId = existingBusiness?.id ?? textOrUndefined(claim.business_id);
-  let businessSlug = existingBusiness?.slug ?? textOrUndefined(claim.business_slug);
-  let createdListing = false;
-
-  if (existingBusiness) {
-    if (
-      existingBusiness.owner_profile_id &&
-      existingBusiness.owner_profile_id !== claimantProfile.id
-    ) {
-      throw new Error('This listing is already assigned to another owner profile.');
-    }
-
-    const nextVerificationState =
-      existingBusiness.verification_state === 'editor_verified'
-        ? 'editor_verified'
-        : 'claimed';
-
-    const { error: updateBusinessError } = await client
-      .from('businesses')
-      .update({
-        owner_profile_id: claimantProfile.id,
-        verified: true,
-        status: resolveApprovedBusinessStatus(existingBusiness.status),
-        verification_state: nextVerificationState,
-        hero_image: hasPendingPhotos
-          ? (resolvedPhotos.heroImage ?? existingBusiness.hero_image ?? null)
-          : (existingBusiness.hero_image ?? null),
-        gallery: hasPendingPhotos ? resolvedPhotos.gallery : (existingBusiness.gallery ?? []),
-        last_updated: now,
-      })
-      .eq('id', existingBusiness.id);
-
-    if (updateBusinessError) {
-      throw new Error('Unable to connect the existing listing to the claimant profile.');
-    }
-  } else {
-    if (!resolvedCategorySlug) {
-      throw new Error('Choose a directory category before approving this new listing.');
-    }
-
-    if (!resolvedCity) {
-      throw new Error('Add a city before approving this new listing.');
-    }
-
-    const categoryId = await resolveCategoryId(client, resolvedCategorySlug);
-    const nextSlug = await buildUniqueBusinessSlug(
-      client,
-      textOrUndefined(claim.business_slug),
-      claim.business_name
-    );
-    // Verification notes can contain private contact details and are never public copy.
-    const description = buildClaimedListingDescription(claim.business_name, resolvedCity, resolvedCategorySlug);
-    const shortDescription =
-      description.length > 220 ? `${description.slice(0, 217)}...` : description;
-    const { data: createdBusiness, error: createBusinessError } = await client
-      .from('businesses')
-      .insert({
-        slug: nextSlug,
-        category_id: categoryId,
-        owner_profile_id: claimantProfile.id,
-        name_en: claim.business_name,
-        short_description_en: shortDescription,
-        description_en: description,
-        city: resolvedCity,
-        region: resolvedCity,
-        // The claim's contact email is private: owners use it to verify, not to publish.
-        // Owners can add a public business email later from their dashboard.
-        email: null,
-        hero_image: resolvedPhotos.heroImage ?? null,
-        gallery: resolvedPhotos.gallery,
-        verified: true,
-        status: 'live',
-        verification_state: 'claimed',
-        last_updated: now,
-      })
-      .select('id, slug')
-      .maybeSingle();
-
-    if (createBusinessError || !createdBusiness) {
-      throw new Error('Unable to create a directory listing for this claim.');
-    }
-
-    businessId = createdBusiness.id;
-    businessSlug = createdBusiness.slug;
-    createdListing = true;
-  }
-
-  const upgradedRole = nextProfileRole(claimantProfile.role);
-  if (upgradedRole !== claimantProfile.role) {
-    await client
-      .from('profiles')
-      .update({ role: upgradedRole })
-      .eq('id', claimantProfile.id);
-
-    if (claimantProfile.auth_user_id) {
-      await client
-        .from('auth_profiles')
-        .update({ role: upgradedRole })
-        .eq('id', claimantProfile.auth_user_id);
-    }
-  }
-
-  const { error: updateClaimError } = await client
-    .from('business_claims')
-    .update({
-      status: 'approved',
-      profile_id: claimantProfile.id,
-      business_id: businessId ?? null,
-      business_slug: businessSlug ?? null,
-      category_slug: resolvedCategorySlug ?? textOrUndefined(claim.category_slug) ?? null,
-      city: resolvedCity ?? null,
-      hero_image: resolvedPhotos.heroImage ?? null,
-      gallery: resolvedPhotos.gallery,
-    })
-    .eq('id', claim.id);
-
-  if (updateClaimError) {
-    throw new Error('Unable to mark the business claim as approved.');
-  }
-
-  if (!businessSlug) {
-    throw new Error('The claim was approved, but no listing slug was resolved.');
-  }
-
-  return {
-    businessSlug,
-    createdListing,
+  const businessSlug = existingBusiness?.slug ?? await buildUniqueBusinessSlug(client, undefined, claim.business_name);
+  const listing: Record<string, unknown> = {
+    id: existingBusiness?.id ?? null,
+    slug: businessSlug,
+    owner_profile_id: claimantProfile.id,
   };
+  if (getBusinessDirectoryOverride(businessSlug)?.status === 'suppressed') {
+    throw new Error('Resolve the listing hold before approving this claim.');
+  }
+  if (hasPendingPhotos) {
+    listing.hero_image = resolvedPhotos.heroImage ?? null;
+    listing.gallery = resolvedPhotos.gallery;
+  }
+  if (!existingBusiness) {
+    if (input.actorRole === 'auto') throw new Error('New businesses require manual review.');
+    if (!resolvedCategorySlug) throw new Error('Choose a directory category before approving this new listing.');
+    if (!resolvedCity) throw new Error('Add a city before approving this new listing.');
+    // Verification contacts and notes are never copied to public fields.
+    const description = buildClaimedListingDescription(claim.business_name, resolvedCity, resolvedCategorySlug);
+    Object.assign(listing, {
+      category_id: await resolveCategoryId(client, resolvedCategorySlug),
+      category_slug: resolvedCategorySlug,
+      name_en: claim.business_name,
+      short_description_en: description.length > 220 ? description.slice(0, 217) + '...' : description,
+      description_en: description,
+      city: resolvedCity,
+    });
+  }
+  await commitClaimReview({
+    claimId: claim.id,
+    reviewer: input.actorRole === 'auto'
+      ? { authUserId: input.authUserId, verifiedEmail: input.verifiedEmail }
+      : { profileId: input.actorProfileId },
+    note: input.reviewNote,
+    listing,
+  });
+  return { businessSlug, createdListing: !existingBusiness };
+}
+
+export async function rejectBusinessClaim(input: { claimId: string; reviewerId: string; reviewNote: string }) {
+  await commitClaimReview({
+    claimId: input.claimId,
+    reviewer: { profileId: input.reviewerId },
+    note: input.reviewNote,
+    listing: null,
+  });
 }
 
 export async function submitModerationReport(input: ReportInput): Promise<ModerationReport> {
@@ -606,24 +515,6 @@ export async function getModerationReportsSnapshot(): Promise<ModerationReport[]
   }
 
   throw new Error('Moderation queue unavailable.');
-}
-
-// Notes why a claim was decided, e.g. the instant-approval rule (#537). Best
-// effort: the claim is already approved, so a missing column (migration not
-// applied yet) only loses the note.
-export async function recordClaimReviewNote(claimId: string, note: string): Promise<void> {
-  const client = getSupabaseServiceClient();
-  if (!client) {
-    return;
-  }
-
-  const { error } = await client
-    .from('business_claims')
-    .update({ review_note: note.slice(0, 300), reviewed_at: new Date().toISOString() })
-    .eq('id', claimId);
-  if (error) {
-    console.error('[claims] Unable to save the review note:', error.message);
-  }
 }
 
 export type AutoApprovedClaim = {

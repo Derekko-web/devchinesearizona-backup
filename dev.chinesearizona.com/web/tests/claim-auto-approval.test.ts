@@ -50,13 +50,12 @@ function fakeClient(options: { listing?: Listing; matches?: unknown[] | null; ap
 }
 
 const approveBusinessClaim = vi.fn();
-const recordClaimReviewNote = vi.fn();
 
 async function load(client = fakeClient()) {
   // A fresh module per load, so one test can try several setups.
   vi.resetModules();
   vi.doMock('@/lib/supabase', () => ({ getSupabaseServiceClient: () => client.client }));
-  vi.doMock('@/lib/directory-moderation', () => ({ approveBusinessClaim, recordClaimReviewNote }));
+  vi.doMock('@/lib/directory-moderation', () => ({ approveBusinessClaim }));
   return import('@/lib/claim-auto-approval');
 }
 
@@ -66,8 +65,6 @@ beforeEach(() => {
   vi.resetModules();
   approveBusinessClaim.mockReset();
   approveBusinessClaim.mockResolvedValue({ businessSlug: 'apex-dental-care-chandler', createdListing: false });
-  recordClaimReviewNote.mockReset();
-  recordClaimReviewNote.mockResolvedValue(undefined);
 });
 
 afterEach(() => {
@@ -82,8 +79,10 @@ describe('instant claim approval: yes', () => {
     await expect(autoApproveClaimIfEligible({ user: googleUser, accessToken: googleToken, claim })).resolves.toBe(
       'apex-dental-care-chandler'
     );
-    expect(approveBusinessClaim).toHaveBeenCalledWith({ claimId: 'c-1', actorRole: 'auto' });
-    expect(recordClaimReviewNote).toHaveBeenCalledWith('c-1', AUTO_APPROVAL_REVIEW_NOTE);
+    expect(approveBusinessClaim).toHaveBeenCalledWith({
+      claimId: 'c-1', actorRole: 'auto', authUserId: 'u-1',
+      verifiedEmail: 'apexdentalcare@gmail.com', reviewNote: AUTO_APPROVAL_REVIEW_NOTE,
+    });
     expect(AUTO_APPROVAL_REVIEW_NOTE).toBe('auto: Google-verified email matches the listing email');
   });
 });
@@ -201,6 +200,6 @@ describe('instant claim approval: no, stays in manual review', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const again = await load();
     await expect(again.autoApproveClaimIfEligible({ user: googleUser, accessToken: googleToken, claim })).resolves.toBeNull();
-    expect(recordClaimReviewNote).not.toHaveBeenCalled();
+    expect(approveBusinessClaim).toHaveBeenCalledTimes(1);
   });
 });

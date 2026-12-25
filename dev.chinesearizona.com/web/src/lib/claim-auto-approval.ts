@@ -2,7 +2,7 @@ import 'server-only';
 
 import type { User } from '@supabase/supabase-js';
 
-import { approveBusinessClaim, recordClaimReviewNote } from '@/lib/directory-moderation';
+import { approveBusinessClaim } from '@/lib/directory-moderation';
 import { normalizePhoneDigits } from '@/lib/phone';
 import { getSupabaseServiceClient } from '@/lib/supabase';
 
@@ -168,7 +168,7 @@ export async function decideClaimAutoApproval(input: {
   return { approve: true, reviewNote: AUTO_APPROVAL_REVIEW_NOTE };
 }
 
-// Approves through the same path an admin approval uses, then records why.
+// The claim decision and review note are committed together.
 // Returns the listing slug, or null when the claim stays in manual review
 // (including any error: a failed auto-approval is just a normal pending claim).
 export async function autoApproveClaimIfEligible(input: {
@@ -182,8 +182,15 @@ export async function autoApproveClaimIfEligible(input: {
       return null;
     }
 
-    const result = await approveBusinessClaim({ claimId: input.claim.id, actorRole: 'auto' });
-    await recordClaimReviewNote(input.claim.id, decision.reviewNote);
+    const verifiedEmail = googleVerifiedSessionEmail(input.user, input.accessToken);
+    if (!verifiedEmail) return null;
+    const result = await approveBusinessClaim({
+      claimId: input.claim.id,
+      actorRole: 'auto',
+      authUserId: input.user.id,
+      verifiedEmail,
+      reviewNote: decision.reviewNote,
+    });
     return result.businessSlug;
   } catch {
     console.error('[claims] Could not confirm automatic approval. Review the saved claim.');

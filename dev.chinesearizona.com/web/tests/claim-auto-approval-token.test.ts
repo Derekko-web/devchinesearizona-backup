@@ -26,7 +26,7 @@ vi.mock('@/lib/supabase', async (importOriginal) => ({
   getSupabaseServiceClient: () => supabaseFake.db,
 }));
 vi.mock('@/lib/profile-auth', () => ({ ensureProfileForAuthUser: vi.fn(async () => ({ id: 'p-1', role: 'member' })) }));
-vi.mock('@/lib/directory-moderation', () => ({ approveBusinessClaim: vi.fn(), recordClaimReviewNote: vi.fn() }));
+vi.mock('@/lib/directory-moderation', () => ({ approveBusinessClaim: vi.fn() }));
 
 // The sign-in method for instant claim approval (#537) is read only from the
 // access token Supabase validated for the user, never from a token re-read
