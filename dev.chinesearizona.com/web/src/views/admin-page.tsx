@@ -42,9 +42,9 @@ export async function AdminPageView({ locale }: { locale: Locale }) {
     adminAutoApprovedClaims,
   ] = await Promise.all([
     Promise.resolve(getAdminSnapshot()),
-    getPendingBusinessClaimsSnapshot(),
+    getPendingBusinessClaimsSnapshot().catch(() => null),
     getDirectoryCategories(),
-    getModerationReportsSnapshot(),
+    getModerationReportsSnapshot().catch(() => null),
     getDiscoverAdminQueue(),
     getRadarAdminSnapshotAsync(),
     getBusinessLeadCounts({ limit: 100 }),
@@ -55,8 +55,10 @@ export async function AdminPageView({ locale }: { locale: Locale }) {
     getAutoApprovedClaims(20),
   ]);
   const discoverWriteEnabled = isSupabaseServiceConfigured();
-  const moderationQueueCount = moderationReports.length + snapshot.flaggedPosts.length;
-  const totalTrustItems = pendingClaims.length + moderationQueueCount;
+  const moderationQueueCount = moderationReports ? moderationReports.length + snapshot.flaggedPosts.length : null;
+  const totalTrustItems = pendingClaims && moderationQueueCount !== null
+    ? pendingClaims.length + moderationQueueCount
+    : '—';
   const radarControlCount =
     radarAdminSnapshot.candidates.length + radarAdminSnapshot.articles.length + radarAdminSnapshot.sources.length;
 
@@ -150,14 +152,14 @@ export async function AdminPageView({ locale }: { locale: Locale }) {
               <FileWarning className="h-4 w-4" />
               <span className="text-sm font-semibold">{locale === 'zh' ? '檢舉案件' : 'Reports'}</span>
             </div>
-            <p className="mt-3 text-4xl font-bold text-slate-900">{moderationReports.length}</p>
+            <p className="mt-3 text-4xl font-bold text-slate-900">{moderationReports?.length ?? '—'}</p>
           </div>
           <div className="rounded-2xl bg-slate-50 p-4">
             <div className="flex items-center gap-2 text-slate-500">
               <ShieldAlert className="h-4 w-4" />
               <span className="text-sm font-semibold">{locale === 'zh' ? '待處理認領' : 'Pending claims'}</span>
             </div>
-            <p className="mt-3 text-4xl font-bold text-slate-900">{pendingClaims.length}</p>
+            <p className="mt-3 text-4xl font-bold text-slate-900">{pendingClaims?.length ?? '—'}</p>
           </div>
           <div className="rounded-2xl bg-slate-50 p-4">
             <div className="flex items-center gap-2 text-slate-500">
@@ -188,11 +190,13 @@ export async function AdminPageView({ locale }: { locale: Locale }) {
                 {locale === 'zh' ? '待處理認領' : 'Pending claims'}
               </h3>
               <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
-                {pendingClaims.length}
+                {pendingClaims?.length ?? '—'}
               </span>
             </div>
             <div className="mt-5">
-              {pendingClaims.length === 0 ? (
+              {pendingClaims === null ? (
+                <p role="status">{locale === 'zh' ? '目前無法載入認領申請。' : 'The claim queue is unavailable.'}</p>
+              ) : pendingClaims.length === 0 ? (
                 <EmptyState
                   title={locale === 'zh' ? '目前沒有新的認領申請' : 'No pending claims right now'}
                   description={
@@ -234,11 +238,14 @@ export async function AdminPageView({ locale }: { locale: Locale }) {
                 {locale === 'zh' ? '檢舉與內容佇列' : 'Reports and content queue'}
               </h3>
               <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
-                {moderationQueueCount}
+                {moderationQueueCount ?? '—'}
               </span>
             </div>
             <div className="mt-5">
-              {moderationReports.length === 0 && snapshot.flaggedPosts.length === 0 ? (
+              {moderationReports === null ? (
+                <p role="status">{locale === 'zh' ? '目前無法載入檢舉。' : 'The report queue is unavailable.'}</p>
+              ) : null}
+              {moderationReports?.length === 0 && snapshot.flaggedPosts.length === 0 ? (
                 <EmptyState
                   title={locale === 'zh' ? '目前沒有待審核內容' : 'No moderation items at the moment'}
                   description={
@@ -260,7 +267,7 @@ export async function AdminPageView({ locale }: { locale: Locale }) {
                       <p className="mt-2 text-sm text-slate-600">{t(post.excerpt, locale)}</p>
                     </div>
                   ))}
-                  {moderationReports.map((report) => (
+                  {moderationReports?.map((report) => (
                     <div key={report.id} className="rounded-2xl border border-slate-200 bg-slate-50 p-5">
                       <p className="font-semibold text-slate-900">{report.entitySlug}</p>
                       <p className="mt-2 text-sm text-slate-600">{reportReasonLabel(report.reason, locale)}</p>

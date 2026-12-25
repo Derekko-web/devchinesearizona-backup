@@ -78,3 +78,29 @@ describe('POST /api/business-claims instant approval (#537)', () => {
     expect(post.notifyAdminOfBusinessClaim).toHaveBeenCalledWith(expect.anything(), { autoApproved: false });
   });
 });
+
+describe('claim write failures', () => {
+  it('never implies success, leaks backend text or notifies staff for an unsaved claim', async () => {
+    const post = await loadRoute({ businessName: 'Lotus Kitchen' });
+    const moderation = await import('@/lib/directory-moderation');
+    vi.mocked(moderation.submitBusinessClaim).mockRejectedValueOnce(new Error('private@example.invalid'));
+    const response = await post(claimRequest({}, 'en'));
+    expect(response.status).toBe(503);
+    expect(await response.text()).not.toContain('private@example.invalid');
+    expect(post.autoApproveClaimIfEligible).not.toHaveBeenCalled();
+    expect(post.notifyAdminOfBusinessClaim).not.toHaveBeenCalled();
+  });
+
+  it('rejects malformed and read-only requests before writing', async () => {
+    const post = await loadRoute({ businessName: 'Lotus Kitchen' });
+    const moderation = await import('@/lib/directory-moderation');
+    expect((await post(claimRequest({ email: 123 }, 'zh'))).status).toBe(400);
+    vi.stubEnv('DIRECTORY_SOURCE', 'snapshot');
+    try {
+      expect((await post(claimRequest({}, 'en'))).status).toBe(503);
+      expect(moderation.submitBusinessClaim).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});

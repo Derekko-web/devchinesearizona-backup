@@ -23,9 +23,9 @@ const googleUser = user([
   { provider: 'google', identity_data: { email: 'ApexDentalCare@Gmail.com', email_verified: true } },
 ]);
 
-type Listing = { id: string; email: string | null; owner_profile_id: string | null; status: string | null } | null;
+type Listing = { id: string; email: string | null; phone?: string; owner_profile_id: string | null; status: string | null } | null;
 
-function fakeClient(options: { listing?: Listing; approvedClaims?: unknown[]; claimsError?: boolean } = {}) {
+function fakeClient(options: { listing?: Listing; matches?: unknown[] | null; approvedClaims?: unknown[]; claimsError?: boolean } = {}) {
   const listing =
     options.listing === undefined
       ? { id: 'b-1', email: '  apexdentalcare@gmail.com ', owner_profile_id: null, status: 'live' }
@@ -34,13 +34,15 @@ function fakeClient(options: { listing?: Listing; approvedClaims?: unknown[]; cl
   function from(table: string) {
     tables.push(table);
     const builder: Record<string, unknown> = {};
-    for (const op of ['select', 'eq', 'limit']) {
+    for (const op of ['select', 'eq', 'limit', 'ilike']) {
       builder[op] = () => builder;
     }
     builder.maybeSingle = () => Promise.resolve({ data: listing, error: null });
     builder.then = (resolve: (value: unknown) => unknown) =>
       Promise.resolve(
-        options.claimsError ? { data: null, error: { message: 'boom' } } : { data: options.approvedClaims ?? [], error: null }
+        table === 'businesses'
+          ? { data: options.matches === undefined ? [listing] : options.matches, error: null }
+          : options.claimsError ? { data: null, error: { message: 'boom' } } : { data: options.approvedClaims ?? [], error: null }
       ).then(resolve);
     return builder;
   }
@@ -136,6 +138,28 @@ describe('instant claim approval: no, stays in manual review', () => {
     expect(await decide({ accessToken: null })).toEqual({ approve: false, reason: 'no_google_verified_email' });
     expect(await decide({ accessToken: 'not-a-jwt' })).toEqual({ approve: false, reason: 'no_google_verified_email' });
     expect(await decide({ accessToken: 'a.%%%.c' })).toEqual({ approve: false, reason: 'no_google_verified_email' });
+  });
+
+  it('requires a unique identity even across sites already hidden from the directory', async () => {
+    for (const matches of [[{ id: 'b-1' }, { id: 'b-2' }], [], [{ id: 'b-2' }], null]) {
+      expect(await decide({ client: fakeClient({ matches }) })).toEqual({
+        approve: false, reason: 'email_not_unique',
+      });
+    }
+  });
+
+  it('leaves known vendor domains and ordering support numbers for manual review', async () => {
+    for (const [email, phone] of [
+      ['vendor@menufy.com', undefined],
+      ['owner@support.doordash.com', undefined],
+      ['owner@apexdental.com', '+1 (913) 738-9399'],
+    ]) {
+      const listing = { id: 'b-1', email: email!, phone, owner_profile_id: null, status: 'live' };
+      const google = user([{ provider: 'google', identity_data: { email, email_verified: true } }]);
+      expect(await decide({ user: google, client: fakeClient({ listing }) })).toEqual({
+        approve: false, reason: 'vendor_contact',
+      });
+    }
   });
 
   it('a listing with no email on record', async () => {

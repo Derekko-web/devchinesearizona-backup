@@ -1,7 +1,7 @@
 import { parseBusinessPhotoSet } from '@/lib/business-media';
 import { getDirectoryCategories } from '@/lib/directory';
-import { createBusinessClaim, createModerationReport, getBusinessClaims, getModerationReports } from '@/lib/runtime-store';
-import { getSupabaseClient, getSupabaseServiceClient } from '@/lib/supabase';
+import { isReadOnlyDirectory } from '@/lib/directory-mode';
+import { getSupabaseServiceClient } from '@/lib/supabase';
 import type { BusinessClaim, BusinessCategory, ModerationReport, ProfileRole } from '@/lib/types';
 import { invalidateDirectoryCache } from '@/lib/directory-cache';
 
@@ -10,7 +10,7 @@ type ClaimInput = {
   businessName: string;
   claimantName: string;
   email: string;
-  profileId?: string;
+  profileId: string;
   category?: string;
   city?: string;
   details?: string;
@@ -176,7 +176,10 @@ async function buildUniqueBusinessSlug(
       .eq('slug', candidate)
       .maybeSingle();
 
-    if (error || !data) {
+    if (error) {
+      throw new Error('Could not check listing availability.');
+    }
+    if (!data) {
       return candidate;
     }
   }
@@ -184,129 +187,40 @@ async function buildUniqueBusinessSlug(
   return `${baseSlug}-${Date.now().toString(36)}`;
 }
 
-async function buildUniqueProfileSlug(
-  client: NonNullable<ReturnType<typeof getSupabaseServiceClient>>,
-  baseName: string
-) {
-  const baseSlug = slugify(baseName) || 'member';
-
-  for (let attempt = 0; attempt < 25; attempt += 1) {
-    const candidate = attempt === 0 ? baseSlug : `${baseSlug}-${attempt + 2}`;
-    const { data, error } = await client
-      .from('profiles')
-      .select('id')
-      .eq('slug', candidate)
-      .maybeSingle();
-
-    if (error || !data) {
-      return candidate;
-    }
-  }
-
-  return `${baseSlug}-${Date.now().toString(36)}`;
-}
-
+// Only the profile recorded from the authenticated session can own a listing.
+// An email typed into a form is a private contact, never proof of ownership.
 async function ensureClaimantProfile(
   client: NonNullable<ReturnType<typeof getSupabaseServiceClient>>,
   claim: BusinessClaimRow
 ): Promise<ClaimantProfileRow | null> {
-  if (claim.profile_id) {
-    const { data, error } = await client
-      .from('profiles')
-      .select('id, role, auth_user_id')
-      .eq('id', claim.profile_id)
-      .maybeSingle();
-
-    if (!error && data) {
-      return data;
-    }
-  }
-
-  const normalizedEmail = normalize(claim.email);
-  if (!normalizedEmail) {
-    return null;
-  }
-
-  const { data: authProfile, error: authError } = await client
-    .from('auth_profiles')
-    .select('id, role, full_name')
-    .ilike('email', normalizedEmail)
-    .maybeSingle();
-
-  if (authError || !authProfile) {
-    return null;
-  }
-
-  const { data: existingProfile, error: profileError } = await client
+  if (!claim.profile_id) return null;
+  const { data, error } = await client
     .from('profiles')
     .select('id, role, auth_user_id')
-    .eq('auth_user_id', authProfile.id)
+    .eq('id', claim.profile_id)
     .maybeSingle();
-
-  if (!profileError && existingProfile) {
-    return existingProfile;
-  }
-
-  const displayName =
-    textOrUndefined(claim.claimant_name) ??
-    textOrUndefined(authProfile.full_name) ??
-    normalizedEmail.split('@')[0] ??
-    'Member';
-  const slug = await buildUniqueProfileSlug(client, displayName);
-  const { data: createdProfile, error: createError } = await client
-    .from('profiles')
-    .insert({
-      auth_user_id: authProfile.id,
-      slug,
-      name: displayName,
-      name_zh_tw: displayName,
-      role: nextProfileRole(authProfile.role as ProfileRole),
-      city: textOrUndefined(claim.city) ?? 'Phoenix',
-      languages: ['English'],
-      bio_en: 'Business owner account.',
-      bio_zh_tw: '商家主理人帳號。',
-    })
-    .select('id, role, auth_user_id')
-    .maybeSingle();
-
-  if (createError || !createdProfile) {
-    return null;
-  }
-
-  return createdProfile;
+  return error || !data?.auth_user_id ? null : data;
 }
 
 async function getClaimBusiness(
   client: NonNullable<ReturnType<typeof getSupabaseServiceClient>>,
   claim: BusinessClaimRow
 ): Promise<BusinessOwnerRow | null> {
-  if (claim.business_id) {
-    const { data, error } = await client
-      .from('businesses')
-      .select('id, slug, owner_profile_id, status, verification_state, hero_image, gallery')
-      .eq('id', claim.business_id)
-      .maybeSingle();
-
-    if (!error && data) {
-      return data;
-    }
-  }
-
   const businessSlug = textOrUndefined(claim.business_slug);
-  if (!businessSlug) {
-    return null;
-  }
-
+  if (!claim.business_id && !businessSlug) return null;
+  if (!claim.business_id) throw new Error('Claim has no linked listing. Ask the owner to resubmit.');
   const { data, error } = await client
     .from('businesses')
     .select('id, slug, owner_profile_id, status, verification_state, hero_image, gallery')
-    .eq('slug', businessSlug)
+    .eq('id', claim.business_id)
     .maybeSingle();
 
-  if (error || !data) {
-    return null;
+  if (error || !data || (businessSlug && data.slug !== businessSlug)) {
+    throw new Error('Could not confirm the listing linked to this claim.');
   }
-
+  if (!['live', 'pending_review'].includes(data.status)) {
+    throw new Error('Resolve the listing status before approving this claim.');
+  }
   return data;
 }
 
@@ -338,23 +252,26 @@ export async function submitBusinessClaim(input: ClaimInput): Promise<BusinessCl
   const heroImage = textOrUndefined(input.heroImage);
   const gallery = input.gallery ?? [];
   const serviceClient = getSupabaseServiceClient();
-  if (serviceClient) {
+  if (serviceClient && !isReadOnlyDirectory() && input.profileId) {
     let businessId: string | undefined;
     if (businessSlug) {
-      const { data } = await serviceClient
+      const { data, error } = await serviceClient
         .from('businesses')
-        .select('id')
+        .select('id, status, owner_profile_id')
         .eq('slug', businessSlug)
         .maybeSingle();
 
-      businessId = data?.id;
+      if (error || !data?.id || data.status !== 'live' || data.owner_profile_id) {
+        throw new Error('Listing unavailable for claims.');
+      }
+      businessId = data.id;
     }
 
     const { data, error } = await serviceClient
       .from('business_claims')
       .insert({
         business_id: businessId ?? null,
-        profile_id: input.profileId ?? null,
+        profile_id: input.profileId,
         business_slug: businessSlug ?? null,
         business_name: businessName,
         claimant_name: claimantName,
@@ -389,20 +306,13 @@ export async function submitBusinessClaim(input: ClaimInput): Promise<BusinessCl
     }
   }
 
-  return createBusinessClaim(businessName, claimantName, email, {
-    businessSlug,
-    category,
-    city,
-    details,
-    heroImage,
-    gallery,
-  });
+  throw new Error('Unable to save the business request.');
 }
 
 async function approveBusinessClaimWrite(input: ClaimApprovalInput): Promise<ClaimApprovalResult> {
   const client = getSupabaseServiceClient();
-  if (!client) {
-    throw new Error('Business claim approval requires Supabase configuration.');
+  if (!client || isReadOnlyDirectory()) {
+    throw new Error('Business claim approval is temporarily unavailable.');
   }
 
   if (!['moderator', 'admin', 'auto'].includes(input.actorRole)) {
@@ -427,7 +337,7 @@ async function approveBusinessClaimWrite(input: ClaimApprovalInput): Promise<Cla
 
   const claimantProfile = await ensureClaimantProfile(client, claim as BusinessClaimRow);
   if (!claimantProfile) {
-    throw new Error('Unable to find or create a profile for the claimant email.');
+    throw new Error('No signed-in profile is linked to this claim. Ask the owner to resubmit.');
   }
 
   const existingBusiness = await getClaimBusiness(client, claim as BusinessClaimRow);
@@ -500,9 +410,8 @@ async function approveBusinessClaimWrite(input: ClaimApprovalInput): Promise<Cla
       textOrUndefined(claim.business_slug),
       claim.business_name
     );
-    const description =
-      textOrUndefined(claim.details) ??
-      buildClaimedListingDescription(claim.business_name, resolvedCity, resolvedCategorySlug);
+    // Verification notes can contain private contact details and are never public copy.
+    const description = buildClaimedListingDescription(claim.business_name, resolvedCity, resolvedCategorySlug);
     const shortDescription =
       description.length > 220 ? `${description.slice(0, 217)}...` : description;
     const { data: createdBusiness, error: createBusinessError } = await client
@@ -583,7 +492,7 @@ async function approveBusinessClaimWrite(input: ClaimApprovalInput): Promise<Cla
 
 export async function submitModerationReport(input: ReportInput): Promise<ModerationReport> {
   const serviceClient = getSupabaseServiceClient();
-  if (serviceClient) {
+  if (serviceClient && !(input.entityType === 'business' && isReadOnlyDirectory())) {
     const { data, error } = await serviceClient
       .from('reports')
       .insert({
@@ -605,11 +514,11 @@ export async function submitModerationReport(input: ReportInput): Promise<Modera
     }
   }
 
-  return createModerationReport(input.entitySlug, input.reason, input.entityType ?? 'community_post');
+  throw new Error('Unable to save the report.');
 }
 
 export async function getPendingBusinessClaimsSnapshot(): Promise<BusinessClaim[]> {
-  const client = getSupabaseServiceClient() ?? getSupabaseClient();
+  const client = getSupabaseServiceClient();
   if (client) {
     const { data, error } = await client
       .from('business_claims')
@@ -636,7 +545,7 @@ export async function getPendingBusinessClaimsSnapshot(): Promise<BusinessClaim[
     }
   }
 
-  return getBusinessClaims().filter((claim) => claim.status === 'pending');
+  throw new Error('Claim queue unavailable.');
 }
 
 export type OwnerPendingClaim = {
@@ -677,7 +586,7 @@ export async function getPendingBusinessClaimsForProfile(profileId: string): Pro
 }
 
 export async function getModerationReportsSnapshot(): Promise<ModerationReport[]> {
-  const client = getSupabaseServiceClient() ?? getSupabaseClient();
+  const client = getSupabaseServiceClient();
   if (client) {
     const { data, error } = await client
       .from('reports')
@@ -696,7 +605,7 @@ export async function getModerationReportsSnapshot(): Promise<ModerationReport[]
     }
   }
 
-  return getModerationReports();
+  throw new Error('Moderation queue unavailable.');
 }
 
 // Notes why a claim was decided, e.g. the instant-approval rule (#537). Best

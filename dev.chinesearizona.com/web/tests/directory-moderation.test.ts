@@ -49,7 +49,7 @@ describe('directory moderation', () => {
                         email: 'koderek000@gmail.com',
                         category_slug: 'dining',
                         city: 'Phoenix',
-                        details: null,
+                        details: 'Private verification notes, never public.',
                         hero_image: 'https://example.com/storefront.jpg',
                         gallery: [
                           'https://example.com/interior.jpg',
@@ -164,7 +164,7 @@ describe('directory moderation', () => {
                         return { data: null, error: { message: 'not found' } };
                       }
 
-                      return { data: null, error: { message: 'slug available' } };
+                      return { data: null, error: null };
                     },
                   };
                 },

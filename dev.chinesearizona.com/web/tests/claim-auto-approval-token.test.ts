@@ -64,13 +64,13 @@ function fakeSupabase(valid: Set<string>, refreshTo?: string) {
   );
   const listing = { id: 'b-1', email: 'apexdentalcare@gmail.com', owner_profile_id: null, status: 'live' };
   const db = {
-    from() {
+    from(table: string) {
       const builder: Record<string, unknown> = {};
-      for (const op of ['select', 'eq', 'limit']) {
+      for (const op of ['select', 'eq', 'limit', 'ilike']) {
         builder[op] = () => builder;
       }
       builder.maybeSingle = () => Promise.resolve({ data: listing, error: null });
-      builder.then = (resolve: (value: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(resolve);
+      builder.then = (resolve: (value: unknown) => unknown) => Promise.resolve({ data: table === 'businesses' ? [listing] : [], error: null }).then(resolve);
       return builder;
     },
   };
