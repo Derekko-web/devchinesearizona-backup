@@ -17,6 +17,7 @@ import {
 } from '@/data/platform-data';
 import type { ImportedArticle } from '@/data/platform-data';
 import { t } from '@/lib/i18n';
+import { RadarUnavailableError } from '@/lib/radar-public-cache';
 import {
   getAnalyticsSummary,
   getBusinessClaims,
@@ -50,7 +51,7 @@ import type {
   SortOption,
 } from '@/lib/types';
 import { compareMostPopularDirectoryBusinesses } from '@/lib/directory-highlights';
-import { compareListingsByOwnerAndDetail } from '@/lib/directory';
+import { compareListingsByOwnerAndDetail, getDirectoryBusinesses, isPublicDirectoryBusiness } from '@/lib/directory';
 import { matchesLanguageFilter } from '@/lib/listing-trust';
 
 type BusinessFilters = {
@@ -123,7 +124,9 @@ function readGeneratedArticles(
     }
 
     const payload = fs.readFileSync(filePath, 'utf-8');
-    const articles = (JSON.parse(payload) as ImportedArticle[]).map(normalizeImportedArticle);
+    const articles = (JSON.parse(payload) as (ImportedArticle & { isPublished?: boolean })[])
+      .filter((article) => article.isPublished === undefined || article.isPublished === true)
+      .map(normalizeImportedArticle);
 
     return {
       cache: {
@@ -151,7 +154,7 @@ function readLocalArticles(): Article[] {
     return result.articles;
   }
 
-  if (localArticlesCache?.articles) {
+  if (localArticlesCache?.path === filePath) {
     return localArticlesCache.articles;
   }
 
@@ -195,6 +198,10 @@ function getAllArticles(): Article[] {
 }
 
 function getLocalArticlesForSite(site: SiteProfile = defaultSiteProfile): Article[] {
+  return getLocalEditorialArticles(site).filter((article) => Date.parse(article.publishedAt) <= Date.now());
+}
+
+function getLocalEditorialArticles(site: SiteProfile): Article[] {
   if (site.key === 'austin') {
     return austinLocalArticles;
   }
@@ -446,7 +453,8 @@ export function getBusinessBySlug(
 }
 
 export function getBusinessReviews(slug: string): Review[] {
-  return reviews.filter((review) => review.businessSlug === slug);
+  // Sample authors belong only to the demo dashboard.
+  return reviews.filter((review) => review.businessSlug === slug && getPublicProfileBySlug(review.authorSlug));
 }
 
 export function getCityCategoryLanding(city: string, category: string, locale: Locale) {
@@ -487,7 +495,7 @@ export async function getArticlesAsync(
     sortArticlesNewestFirst([
       ...getLocalArticlesForSite(site),
       ...getImportedArticlesForSite(site),
-      ...(await getPublishedRadarArticlesAsArticlesAsync(undefined, { site })),
+      ...(await getPublishedRadarArticlesAsArticlesAsync(limit, { site })),
     ])
   );
 
@@ -514,7 +522,7 @@ export async function getCurrentArticlesAsync(
   const articles = dedupeArticlesBySlug(
     sortArticlesNewestFirst([
       ...getLocalArticlesForSite(site),
-      ...(await getPublishedRadarArticlesAsArticlesAsync(undefined, { site })),
+      ...(await getPublishedRadarArticlesAsArticlesAsync(limit, { site })),
     ])
   );
 
@@ -725,14 +733,20 @@ export async function getArticleBySlugAsync(
   slug: string,
   site: SiteProfile = defaultSiteProfile
 ): Promise<Article | undefined> {
-  const radarArticle = await getRadarArticleBySlugAsync(slug, { site });
-  if (radarArticle?.isPublished) {
-    return radarArticleToArticle(radarArticle, { site });
-  }
-
-  return [...getLocalArticlesForSite(site), ...getImportedArticlesForSite(site)].find(
+  // The editorial files have their own publishing process. Their existing
+  // pages stay reachable even if the separate news service is unavailable.
+  const editorial = () => [...getLocalArticlesForSite(site), ...getImportedArticlesForSite(site)].find(
     (article) => article.slug === slug
   );
+  try {
+    const radarArticle = await getRadarArticleBySlugAsync(slug, { site });
+    return radarArticle?.isPublished ? radarArticleToArticle(radarArticle, { site }) : editorial();
+  } catch (error) {
+    if (!(error instanceof RadarUnavailableError)) throw error;
+    const article = editorial();
+    if (!article) throw error;
+    return article;
+  }
 }
 
 export function isLegacyArticle(
@@ -838,12 +852,17 @@ export function getPostsByAuthor(authorSlug: string): CommunityPost[] {
   return communityPosts.filter((post) => post.authorSlug === authorSlug);
 }
 
-export function getRelatedBusinesses(
+export async function getRelatedBusinesses(
   slugs: string[],
   site: SiteProfile = defaultSiteProfile
-): Business[] {
-  return slugs
-    .map((slug) => getBusinessBySlug(slug, site))
+): Promise<Business[]> {
+  if (!slugs.length || !hasLiveDirectoryData(site)) return [];
+  // Share the public directory query with the on-ramp. A reference in an old
+  // story cannot turn a hidden listing or a seed fixture into a public card.
+  const listings = await getDirectoryBusinesses({}, { site, limit: 1000 });
+  const bySlug = new Map(listings.filter(isPublicDirectoryBusiness).map((business) => [business.slug, business]));
+  return [...new Set(slugs)]
+    .map((slug) => bySlug.get(slug))
     .filter((business): business is Business => Boolean(business));
 }
 

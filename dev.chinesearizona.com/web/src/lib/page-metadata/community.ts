@@ -12,6 +12,7 @@ import {
   shouldNoIndexCommunityPost,
 } from '@/lib/content';
 import { t } from '@/lib/i18n';
+import { RadarUnavailableError } from '@/lib/radar-public-cache';
 import { buildMetadata } from '@/lib/seo';
 import { defaultSiteProfile, hasLiveNewsData, type SiteProfile } from '@/lib/site-config';
 import type { CommunityPostType, Locale } from '@/lib/types';
@@ -170,8 +171,8 @@ export function communityNewsMetadata(
           ? '瀏覽歷史社群轉載與舊聞檔案。這些頁面仍可存取，但不作為搜尋收錄主入口。'
           : 'Browse the historical community-wire and legacy archive. These pages remain reachable, but they are no longer primary indexed entry points.'
         : locale === 'zh'
-          ? `瀏覽${site.regionNameZh}目前主打的來源摘要、系列觀察與最新編輯內容。`
-          : `Browse current ${site.regionName} source summaries, recurring series, and published work.`,
+          ? `瀏覽${site.regionNameZh}的來源摘要、系列觀察與編輯內容。`
+          : `Browse ${site.regionName} source summaries, recurring series, and published work.`,
     path: buildNewsArchiveMetadataPath(site, archiveSearchParams),
     locale,
     site,
@@ -203,7 +204,16 @@ export async function articleMetadata(
     return null;
   }
 
-  const article = await getArticleBySlugAsync(slug, site);
+  let article;
+  try {
+    article = await getArticleBySlugAsync(slug, site);
+  } catch (error) {
+    if (!(error instanceof RadarUnavailableError)) throw error;
+    return {
+      title: locale === 'zh' ? '暫時無法載入此報導' : 'Story temporarily unavailable',
+      robots: { index: false },
+    };
+  }
   if (!article) {
     return null;
   }
