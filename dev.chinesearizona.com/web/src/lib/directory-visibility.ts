@@ -1,4 +1,5 @@
 import { hasOwnerClaim } from '@/lib/listing-trust';
+import { normalizePhoneDigits } from '@/lib/phone';
 import type { Business } from '@/lib/types';
 
 function hostnameFor(url?: string | null): string | undefined {
@@ -32,8 +33,9 @@ export function hasPlaceholderPhone(phone?: string | null): boolean {
     return false;
   }
 
-  const digits = phone.replace(/\D/g, '');
-  return digits.includes('555');
+  // Match the exchange, not a substring of a real subscriber number.
+  const digits = normalizePhoneDigits(phone.split(/(?:ext\.?|x|#)\s*\d+/i)[0]);
+  return Boolean(digits && /^(?:\d{3})?555\d{4}$/.test(digits));
 }
 
 export function hasPublicContactMethod(business: Business): boolean {
