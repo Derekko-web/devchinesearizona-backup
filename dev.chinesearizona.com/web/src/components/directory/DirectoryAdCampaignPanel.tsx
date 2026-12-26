@@ -102,7 +102,6 @@ export function DirectoryAdCampaignPanel({
   business,
   initialCampaign,
   locale,
-  readOnlyReason,
 }: DirectoryAdCampaignPanelProps) {
   const [campaign, setCampaign] = useState(initialCampaign);
   const [budgetDollars, setBudgetDollars] = useState(
@@ -112,7 +111,7 @@ export function DirectoryAdCampaignPanel({
   const [status, setStatus] = useState<StatusState | null>(null);
 
   const isEligibleForAds =
-    business.status === 'live' && business.verificationState !== 'unverified';
+    business.status === 'live' && (business.verificationState === 'claimed' || business.verificationState === 'editor_verified');
   const sponsorshipReadOnly = !adsAvailable;
   const budgetCents = Math.round(Number(budgetDollars) * 100);
 
@@ -230,8 +229,8 @@ export function DirectoryAdCampaignPanel({
           </h3>
           <p className="max-w-2xl text-sm leading-6 text-slate-600">
             {locale === 'zh'
-              ? '在目錄列表頁提升排序，按點擊收費，預算以 30 天為一個週期。贊助不會改變商家的驗證或編輯狀態。'
-              : 'Boost ranking on directory browse pages with prepaid click-based billing over a 30-day window. Sponsorship does not change verification or editorial status.'}
+              ? '在目錄的「贊助」區顯示，按點擊從 30 天預付預算扣款。付費不影響一般排序、驗證或編輯精選。'
+              : 'Appear in labeled Sponsored placements with a prepaid 30-day click budget. Organic order, verification and editorial picks stay independent.'}
           </p>
         </div>
         {campaign ? (
@@ -253,17 +252,9 @@ export function DirectoryAdCampaignPanel({
 
       {!adsAvailable ? (
         <p className="mt-4 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm leading-6 text-slate-600">
-          {readOnlyReason === 'schema'
-            ? initialCampaign
-              ? locale === 'zh'
-                ? '新的贊助付款目前已暫停，因為 Supabase 尚未部署目錄贊助資料表；不過你已付款的贊助仍會依照 Stripe 結帳資料持續生效。'
-                : 'New sponsorship payments are paused because the Supabase directory sponsorship tables are not deployed yet, but your paid placement is still being honored from Stripe checkout data.'
-              : locale === 'zh'
-                ? 'Stripe 已經設定完成，但 Supabase 還沒部署目錄贊助所需的資料表。請先套用 directory ads migration，之後才能開始收款。'
-                : 'Stripe is configured, but the Supabase directory sponsorship tables are not deployed yet. Apply the directory ads migration before taking payments.'
-            : locale === 'zh'
-              ? '目前這個環境尚未完成 Stripe、Stripe webhook signing secret 或 Supabase service role 設定，因此贊助投放會保持唯讀。'
-              : 'Stripe, the Stripe webhook signing secret, or the Supabase service role is not configured in this environment yet, so sponsorship stays read-only for now.'}
+          {locale === 'zh'
+            ? '目前暫停新的贊助付款。若已有付款，請先聯絡我們確認狀態，請勿重複付款。'
+            : 'New sponsorship payments are paused. If you already paid, contact us to check your placement before paying again.'}
         </p>
       ) : null}
 
