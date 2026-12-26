@@ -45,7 +45,6 @@ export function GuideCard({ guide, locale }: GuideCardProps) {
         <TrackedLink
           href={withLocale(locale, `/relocation-guide/${guide.slug}`)}
           eventType="guide_click"
-          entitySlug={guide.slug}
           className="inline-flex items-center text-sm font-semibold text-brand-600 hover:text-brand-700"
         >
           {locale === 'zh' ? '閱讀指南' : 'Read guide'}

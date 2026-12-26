@@ -1,4 +1,4 @@
-// Directory search that works in Chinese (issue #545).
+// Bilingual directory search (#545, #683).
 //
 // The Postgres word index ('simple' config) cannot split Chinese into words, so
 // 醫生 or 會計 found nothing. Search now runs in code over the listings already
@@ -33,17 +33,71 @@ type SearchConcept = {
   cities?: string[];
   // or its text contains one of these words.
   keywords?: string[];
+  // Some intents require evidence stronger than a matching word, e.g. a
+  // business in a supermarket plaza is not necessarily a grocer.
+  requires?: (business: Business, listing: SearchableListing) => boolean;
+  // A named specialty ranks above a passing mention of a service.
+  specialty?: RegExp;
 };
 
+const PLUMBING = /\bplumb(er|ing)|水管|水電/;
+const ELECTRICAL = /\belectric(ian|al)|電工|水電/;
+const HVAC = /\bhvac\b|air conditioning|冷氣|空調/;
+
+function tradeMatch(...trades: RegExp[]) {
+  return (business: Business, listing: SearchableListing) => {
+    if (business.categorySlug !== 'home-services' && business.profession !== 'contractor') {
+      return false;
+    }
+    const text = business.profession === 'contractor' ? listing.all.text : listing.services.text;
+    return trades.some((trade) => trade.test(text));
+  };
+}
+
+// A specialist must actually list the requested field. A physician's
+// generic "doctor" alias alone cannot qualify for a family doctor search.
+function physicianSpecialty(terms: string[], evidence: RegExp): SearchConcept {
+  return {
+    terms,
+    professions: ['physician'],
+    requires: (business, listing) =>
+      business.categorySlug === 'medical' &&
+      (!business.profession || business.profession === 'physician') &&
+      evidence.test(listing.all.text),
+  };
+}
+
 const SEARCH_CONCEPTS: SearchConcept[] = [
-  { terms: ['醫生', '醫師', '醫療', '診所', '看病', '看醫生', '醫院', '看診'], categories: ['medical'] },
+  { terms: ['醫療', '診所', '醫院', 'medical', 'clinic', 'hospital'], categories: ['medical'] },
+  {
+    terms: ['醫生', '醫師', '看病', '看醫生', '看診', 'doctor', 'physician'],
+    professions: ['physician'],
+    requires: (business, listing) =>
+      business.categorySlug === 'medical' &&
+      (business.profession === 'physician' || business.profession === 'dentist' ||
+        (!business.profession && /\b(doctors?|physicians?|md|dentistry|dental|clinic|urgent care)\b|醫師|醫生|診所/.test(listing.services.text))),
+  },
+  physicianSpecialty(
+    ['家庭醫學', '家庭醫學科', '家庭醫師', '家庭醫生', '家醫', '家醫科', 'family doctor', 'family physician', 'family medicine'],
+    /\bfamily (?:and preventive )?(medicine|practice|physician|doctor)|家庭醫|家醫/
+  ),
+  physicianSpecialty(['內科', '內科醫師', '內科醫生', 'internal medicine', 'internist'], /\binternal medicine|\binternist|內科/),
+  physicianSpecialty(['皮膚科', '皮膚科醫生', '皮膚科醫師', 'dermatologist'], /dermatolog|皮膚科/),
+  physicianSpecialty(['心臟科', '心臟科醫生', '心臟科醫師', 'cardiologist'], /cardiolog|cardiac electrophysiolog|心臟科/),
+  physicianSpecialty(['小兒科', '兒科', '兒科醫生', '兒科醫師', 'pediatrician'], /\bpediatrician|\bpediatrics\b|兒科醫/),
   {
     terms: ['牙醫', '牙科', '牙醫師', '牙醫診所', '看牙', '牙齒', '洗牙', 'dentist', 'dental'],
     professions: ['dentist'],
-    keywords: ['dentist', 'dental', 'dds', 'dmd', 'orthodont', '牙醫', '牙科'],
+    requires: isDentalPractice,
   },
   {
-    terms: ['中醫', '針灸', '推拿', '中藥', 'acupuncture', 'acupuncturist'],
+    terms: ['兒童牙醫', '兒童牙科', '小兒牙醫', '小兒牙科', 'pediatric dentist', 'pediatric dentistry', 'kids dentist'],
+    professions: ['dentist'],
+    requires: (business, listing) =>
+      isDentalPractice(business, listing) && /\bpediatric|children.?s dent|kids dent|兒童牙|小兒牙/.test(listing.all.text),
+  },
+  {
+    terms: ['中醫', '針灸', '推拿', '中藥', 'acupuncture', 'acupuncturist', 'chinese medicine'],
     professions: ['acupuncture'],
     keywords: ['acupunct', 'chinese medicine', 'tcm', '中醫', '針灸'],
   },
@@ -53,8 +107,17 @@ const SEARCH_CONCEPTS: SearchConcept[] = [
     keywords: ['counsel', 'psycholog', 'psychotherap', 'lpc', 'lmft', 'mental health', '心理', '諮商'],
   },
   {
-    terms: ['地產', '房地產', '房產', '房仲', '經紀', '經紀人', '地產經紀', '房地產經紀', '房屋', '買房', '賣房', '租房', '中介', '房產中介', 'realtor'],
+    terms: ['地產', '房地產', '房產', '房屋', '買房', '賣房', '租房', 'real estate'],
     categories: ['real-estate'],
+  },
+  {
+    terms: ['房仲', '經紀', '經紀人', '地產經紀', '房地產經紀', '中介', '房產中介', 'realtor', 'real estate agent'],
+    professions: ['realtor'],
+    requires: (business, listing) =>
+      business.profession === 'realtor' ||
+      (!business.profession && business.categorySlug === 'real-estate' &&
+        !/\bassociation\b|協會|公會/.test(listing.name.text) &&
+        /\brealt(y|or)|\breal estate|\bbroker|地產|房仲/.test(listing.services.text)),
   },
   {
     terms: ['房貸', '貸款', '房屋貸款', 'mortgage'],
@@ -85,37 +148,80 @@ const SEARCH_CONCEPTS: SearchConcept[] = [
   // immigration lawyers (investor visas) stay in its results.
   { terms: ['投資'], keywords: ['financial advis', 'financial plan', 'wealth', '理財'] },
   {
-    terms: ['中文學校', '中文班', '中文課', '學中文', '語言學校', '華語學校'],
+    terms: ['中文學校', '中文班', '中文課', '學中文', '語言學校', '華語學校', 'chinese school', 'chinese language school', 'chinese class', 'chinese classes', 'mandarin class', 'mandarin classes'],
     professions: ['language-school'],
-    keywords: ['chinese school', 'language school', '中文學校'],
+    requires: (business, listing) =>
+      business.profession === 'language-school' ||
+      (business.categorySlug === 'education' && /chinese (linguistic |language )?(school|class|lesson)|mandarin class|中文(學校|班|課)|華語學校/.test(listing.all.text)),
   },
+  { terms: ['星期日', '星期天', '週日', '禮拜天', 'sunday'], keywords: ['週日', '星期日', '星期天', '禮拜天', 'sunday'] },
+  { terms: ['注音', '注音符號', 'zhuyin', 'bopomofo'], keywords: ['注音', 'zhuyin', 'bopomofo'] },
+  { terms: ['繁體', '繁體中文', '繁體字', 'traditional chinese'], keywords: ['繁體', 'traditional chinese'] },
+  { terms: ['簡體', '簡體中文', '簡體字', 'simplified chinese'], keywords: ['簡體', 'simplified chinese'] },
   { terms: ['補習', '補習班', '家教', '課輔', 'tutor', 'tutoring'], professions: ['tutor'], keywords: ['tutor', 'test prep', '補習', '家教'] },
   { terms: ['學校', '教育', '才藝', '課程'], categories: ['education'] },
   {
-    terms: ['餐廳', '餐館', '美食', '吃飯', '小吃', '中餐', '中餐館', '中餐廳', '飯館', '外賣', 'restaurant'],
+    terms: ['餐廳', '餐館', '美食', '吃飯', '小吃', '中餐', '中餐館', '中餐廳', '飯館', '外賣', 'restaurant', 'chinese restaurant', 'chinese food'],
     categories: ['dining'],
+    requires: (business) => business.categorySlug === 'dining' &&
+      !business.searchAliases.some((word) => word.toLowerCase() === 'supermarket'),
   },
   {
     terms: ['火鍋', '涮涮鍋', '麻辣鍋', 'hot pot', 'hotpot', 'shabu'],
+    categories: ['dining'],
     keywords: ['hot pot', 'hotpot', 'shabu', '火鍋', '涮涮鍋', '麻辣鍋'],
+    specialty: /hot[ -]?pot (chain|restaurant)|hotpot\b|火鍋(店|連鎖)|\bshabu/,
+    requires: (business, listing) => business.categorySlug === 'dining' &&
+      /hot[ -]?pots?\b|\bshabu|火鍋|涮涮鍋|麻辣鍋/.test(listing.all.text),
   },
-  { terms: ['超市', '超級市場', 'supermarket', 'grocery'], keywords: ['supermarket', 'grocery', 'market', '超市'] },
+  {
+    terms: ['超市', '超級市場', '雜貨店', 'supermarket', 'grocery', 'grocery store', 'grocer', 'asian market', 'chinese market', 'food market', 'chinese grocery', 'chinese grocery store'],
+    categories: ['shopping'],
+    keywords: ['market', 'supermarket', 'grocery', '超市'],
+    requires: isGrocer,
+  },
   { terms: ['購物', '商店', '購物中心'], categories: ['shopping'] },
   { terms: ['美容', '美髮', '髮廊', '剪髮', '按摩', '美甲', 'salon', 'massage'], categories: ['beauty-wellness'] },
   {
-    terms: ['裝修', '維修', '水電', '修理', '居家', '家居', '冷氣', '空調', '水管', '電工', 'contractor', 'plumber', 'plumbing', 'hvac'],
+    terms: ['裝修', '維修', '修理', '居家', '家居', 'contractor'],
     categories: ['home-services'],
     professions: ['contractor'],
   },
+  {
+    terms: ['水電', '水電工', '水電維修'],
+    categories: ['home-services'],
+    requires: tradeMatch(PLUMBING, ELECTRICAL),
+  },
+  { terms: ['水管', '水管工', 'plumber', 'plumbing'], categories: ['home-services'], requires: tradeMatch(PLUMBING) },
+  { terms: ['電工', 'electrician', 'electrical'], categories: ['home-services'], requires: tradeMatch(ELECTRICAL) },
+  { terms: ['冷氣', '空調', 'hvac', 'air conditioning'], categories: ['home-services'], requires: tradeMatch(HVAC) },
   { terms: ['搬家', '搬遷', 'movers'], categories: ['moving'] },
   { terms: ['教會', '教堂', '寺廟', '佛寺', '佛堂', '團契', 'church', 'temple'], categories: ['faith-community'] },
   { terms: ['旅行社', '旅遊', '機票'], keywords: ['travel', 'tour', '旅行社', '旅遊', '機票'] },
   { terms: ['快遞', '寄件', '寄包裹'], categories: ['local-services'] },
-  { terms: ['國語', '普通話', '華語', 'mandarin'], languages: ['Mandarin'] },
-  { terms: ['粵語', '廣東話', 'cantonese'], languages: ['Cantonese'] },
+  { terms: ['國語', '普通話', '華語', 'mandarin', 'mandarin speaking'], languages: ['Mandarin'] },
+  { terms: ['粵語', '廣東話', 'cantonese', 'cantonese speaking'], languages: ['Cantonese'] },
   { terms: ['台語', '閩南語', '台灣話', 'taiwanese'], languages: ['Taiwanese'] },
-  { terms: ['中文', 'chinese'], languages: CHINESE_SPOKEN_LANGUAGE_VALUES },
+  { terms: ['中文', 'chinese', 'chinese speaking'], languages: CHINESE_SPOKEN_LANGUAGE_VALUES },
 ];
+
+function isGrocer(business: Business, listing: SearchableListing): boolean {
+  if (!['shopping', 'dining'].includes(business.categorySlug)) return false;
+  // Plaza imports include the name of the shopping center in every tenant's
+  // aliases. Accept an explicit service or a grocery name, not an address.
+  const groceryLabel = /^(supermarkets?|groceries|grocers?|grocery(?: store)?|超市|超級市場|雜貨店)$/;
+  const labels = [...business.searchAliases, ...business.services.flatMap(({ en, zh }) => [en, zh ?? ''])];
+  if (labels.some((label) => groceryLabel.test(normalizeSearchText(label)))) return true;
+  if (/\b(super)?market plaza\b|超市旁/.test(listing.name.text)) return false;
+  return /\b(supermarkets?|grocers?|grocery|groceries)\b|超市|超級市場|雜貨店/.test(listing.name.text) ||
+    (business.categorySlug === 'shopping' && /\b(markets?|mart)\b/.test(listing.name.text));
+}
+
+function isDentalPractice(business: Business, listing: SearchableListing): boolean {
+  return business.profession === 'dentist' ||
+    (!business.profession && business.categorySlug === 'medical' &&
+      /\b(dentist|dental|dds|dmd|orthodont)|牙醫|牙科/.test(listing.services.text));
+}
 
 // Other names readers use for cities, beside the site's own Chinese names.
 const CITY_NAME_VARIANTS: Record<string, string[]> = {
@@ -150,11 +256,12 @@ function toWords(value: string): string {
 }
 
 type QueryPart =
-  | { kind: 'chinese'; text: string; concepts: SearchConcept[] }
-  | { kind: 'word'; forms: string[]; concepts: SearchConcept[] };
+  | { kind: 'chinese'; text: string; source: string; concepts: SearchConcept[] }
+  | { kind: 'word'; forms: string[]; source: string; concepts: SearchConcept[] };
 
 export type DirectorySearch = {
   parts: QueryPart[];
+  normalized: string;
 };
 
 export type DirectorySearchContext = {
@@ -171,7 +278,7 @@ type ConceptIndex = {
 
 function buildConceptIndex(context: DirectorySearchContext): ConceptIndex {
   const cityConcepts: SearchConcept[] = Object.entries(context.cityNamesZh ?? {}).map(([city, name]) => ({
-    terms: [name, ...(CITY_NAME_VARIANTS[city] ?? [])],
+    terms: [city, name, ...(CITY_NAME_VARIANTS[city] ?? [])],
     cities: [city],
   }));
   const byTerm = new Map<string, SearchConcept[]>();
@@ -224,7 +331,8 @@ function wordForms(word: string): string[] {
 
 // English words, with a known term of several words kept together: "hot pot"
 // is one part, so "hot and sour soup" plus "pot stickers" is not a match.
-function wordParts(words: string[], index: ConceptIndex): QueryPart[] {
+function wordParts(rawWords: string[], index: ConceptIndex): QueryPart[] {
+  const words = rawWords.map(normalizeSearchText);
   const parts: QueryPart[] = [];
   let position = 0;
   while (position < words.length) {
@@ -234,7 +342,8 @@ function wordParts(words: string[], index: ConceptIndex): QueryPart[] {
       const forms = wordForms(words[position + length - 1]).map((form) => [...leading, form].join(' '));
       const concepts = forms.flatMap((form) => index.byTerm.get(form) ?? []);
       if (length === 1 || concepts.length > 0) {
-        parts.push({ kind: 'word', forms, concepts });
+        const source = rawWords.slice(position, position + length).join(' ');
+        parts.push({ kind: 'word', forms, source, concepts });
         break;
       }
     }
@@ -244,7 +353,8 @@ function wordParts(words: string[], index: ConceptIndex): QueryPart[] {
 }
 
 export function parseDirectorySearch(query: string | undefined, context: DirectorySearchContext = {}): DirectorySearch | null {
-  const normalized = normalizeSearchText(query ?? '');
+  const original = (query ?? '').normalize('NFKC');
+  const normalized = normalizeSearchText(original);
   if (!normalized) {
     return null;
   }
@@ -252,18 +362,25 @@ export function parseDirectorySearch(query: string | undefined, context: Directo
   const index = buildConceptIndex(context);
   const parts: QueryPart[] = [];
   let words: string[] = [];
-  for (const piece of normalized.match(QUERY_PARTS) ?? []) {
+  for (const piece of original.match(QUERY_PARTS) ?? []) {
     if (CJK_CHARACTER.test(piece)) {
       parts.push(...wordParts(words, index));
       words = [];
-      parts.push({ kind: 'chinese', text: piece, concepts: findChineseConcepts(piece, index) });
+      const text = normalizeSearchText(piece);
+      parts.push({ kind: 'chinese', text, source: piece, concepts: findChineseConcepts(text, index) });
       continue;
     }
     words.push(...toWords(piece).split(' ').filter(Boolean));
   }
   parts.push(...wordParts(words, index));
 
-  return parts.length > 0 ? { parts } : null;
+  // An English preposition connecting a service and a recognized city
+  // does not require the listing to contain that literal preposition.
+  const meaningful = parts.filter((part, position) =>
+    !(part.kind === 'word' && part.forms[0] === 'in' &&
+      parts[position + 1]?.concepts.some((concept) => concept.cities))
+  );
+  return meaningful.length > 0 ? { parts: meaningful, normalized } : null;
 }
 
 type SearchableText = {
@@ -277,6 +394,9 @@ type SearchableListing = {
   // What the listing is: names, services, search aliases, place, category and
   // profession, without the descriptions.
   identity: SearchableText;
+  // Explicit services exclude location, generic category labels and prose.
+  services: SearchableText;
+  name: SearchableText;
 };
 
 function searchableText(values: string[]): SearchableText {
@@ -287,16 +407,15 @@ function searchableText(values: string[]): SearchableText {
 function searchableListing(business: Business, context: DirectorySearchContext): SearchableListing {
   const category = businessCategories.find((item) => item.slug === business.categorySlug);
   const profession = business.profession ? getProfessionDefinition(business.profession) : undefined;
+  const name = [business.name.en, business.name.zh ?? ''];
+  const services = [...name, ...business.services.flatMap((service) => [service.en, service.zh ?? '']), ...business.searchAliases];
   const identity = [
-    business.name.en,
-    business.name.zh ?? '',
-    ...business.services.flatMap((service) => [service.en, service.zh ?? '']),
+    ...services,
     business.city,
     context.cityNamesZh?.[business.city] ?? '',
     business.region,
     business.address ?? '',
     business.serviceAreaText ?? '',
-    ...business.searchAliases,
     category?.name.en ?? '',
     category?.name.zh ?? '',
     profession?.label.en ?? '',
@@ -308,7 +427,12 @@ function searchableListing(business: Business, context: DirectorySearchContext):
     business.description.en,
     business.description.zh ?? '',
   ];
-  return { all: searchableText([...identity, ...descriptions]), identity: searchableText(identity) };
+  return {
+    all: searchableText([...identity, ...descriptions]),
+    identity: searchableText(identity),
+    services: searchableText(services),
+    name: searchableText(name),
+  };
 }
 
 function containsWordStart(listing: SearchableText, phrase: string): boolean {
@@ -320,7 +444,10 @@ function containsKeyword(listing: SearchableText, keyword: string): boolean {
   return CJK_CHARACTER.test(normalized) ? listing.text.includes(normalized) : containsWordStart(listing, toWords(normalized));
 }
 
-function matchesConcept(business: Business, listing: SearchableText, concept: SearchConcept): boolean {
+function matchesConcept(business: Business, searchable: SearchableListing, listing: SearchableText, concept: SearchConcept): boolean {
+  if (concept.requires) {
+    return concept.requires(business, searchable);
+  }
   return Boolean(
     concept.categories?.includes(business.categorySlug) ||
       (business.profession && concept.professions?.includes(business.profession)) ||
@@ -328,12 +455,6 @@ function matchesConcept(business: Business, listing: SearchableText, concept: Se
       concept.cities?.some((city) => city.toLowerCase() === business.city.trim().toLowerCase()) ||
       concept.keywords?.some((keyword) => containsKeyword(listing, keyword))
   );
-}
-
-// Within one Chinese run, each known term must match (國語牙醫: Mandarin AND
-// dentist); several terms of the same kind are alternatives.
-function matchesConcepts(business: Business, listing: SearchableText, concepts: SearchConcept[]): boolean {
-  return concepts.length > 0 && concepts.every((concept) => matchesConcept(business, listing, concept));
 }
 
 // 律師 names attorneys. A listing recorded as another profession (a financial
@@ -350,13 +471,16 @@ function namesAnotherProfession(business: Business, part: QueryPart): boolean {
 
 function matchesPart(business: Business, searchable: SearchableListing, part: QueryPart): boolean {
   const listing = namesAnotherProfession(business, part) ? searchable.identity : searchable.all;
-  if (part.kind === 'chinese') {
-    return listing.text.includes(part.text) || matchesConcepts(business, listing, part.concepts);
+  const matches = (concept: SearchConcept) => matchesConcept(business, searchable, listing, concept);
+  // A city in a business description or a language in an alias does not
+  // establish coverage. Enforce these even when the full phrase is present.
+  if (part.concepts.some((concept) => concept.requires || concept.languages || concept.cities)) {
+    return part.concepts.every(matches);
   }
-  return (
-    part.forms.some((form) => containsWordStart(listing, form)) ||
-    part.concepts.some((concept) => matchesConcept(business, listing, concept))
-  );
+  if (part.kind === 'chinese') {
+    return listing.text.includes(part.text) || (part.concepts.length > 0 && part.concepts.every(matches));
+  }
+  return part.forms.some((form) => containsWordStart(listing, form)) || part.concepts.some(matches);
 }
 
 export function matchesDirectorySearch(
@@ -364,8 +488,87 @@ export function matchesDirectorySearch(
   search: DirectorySearch,
   context: DirectorySearchContext = {}
 ): boolean {
+  // Preserve exact name lookups (e.g. Chinese Linguistic School of Phoenix,
+  // whose campus is in Mesa). Explicit dropdown filters are applied separately.
+  if (isExactName(business, search) && !search.parts.some((part) =>
+    part.concepts.some((concept) => concept.languages && !concept.languages.some((language) => business.languages.includes(language)))
+  )) {
+    return true;
+  }
   const listing = searchableListing(business, context);
   return search.parts.every((part) => matchesPart(business, listing, part));
+}
+
+function isExactName(business: Business, search: DirectorySearch): boolean {
+  return [business.name.en, business.name.zh].some((name) => name && normalizeSearchText(name) === search.normalized);
+}
+
+// A stable sort: recorded profession and listing name beat incidental mentions.
+// Existing promotion and completeness order is preserved within equal scores.
+// Explicit distance, date and alphabetic sorts bypass this function.
+export function rankDirectoryMatches(
+  businesses: Business[],
+  search: DirectorySearch,
+  context: DirectorySearchContext = {}
+): Business[] {
+  const topics = search.parts.filter((part) =>
+    !part.concepts.length || part.concepts.some((concept) => !concept.cities && !concept.languages)
+  );
+  const professions = topics.flatMap((part) => part.concepts.flatMap((concept) => concept.professions ?? []));
+  const score = (business: Business) => {
+    if (isExactName(business, search)) return 4;
+    if (business.profession && professions.includes(business.profession)) return 3;
+    if (!topics.length) return 0;
+    const listing = searchableListing(business, context);
+    const matchesName = topics.some((part) => {
+      if (part.concepts.some((concept) => concept.keywords?.some((word) => containsKeyword(listing.name, word)))) {
+        return true;
+      }
+      return part.kind === 'chinese'
+        ? listing.name.text.includes(part.text)
+        : part.forms.some((form) => containsWordStart(listing.name, form));
+    });
+    if (matchesName) return 2;
+    return Number(topics.some((part) => part.concepts.some((concept) =>
+      concept.specialty?.test(listing.all.text) ||
+      concept.keywords?.some((word) => containsKeyword(listing.services, word))
+    )));
+  };
+  return businesses
+    .map((business) => ({ business, score: score(business) }))
+    .sort((left, right) => right.score - left.score)
+    .map(({ business }) => business);
+}
+
+// Offer a broader search only as an explicit link. Removing a constraint from
+// 國語牙醫 or Mesa Cantonese family doctor must keep the rest of the intent.
+export function broadenDirectorySearch(query: string | undefined, context: DirectorySearchContext = {}) {
+  const search = parseDirectorySearch(query, context);
+  function remove(key: 'languages' | 'cities') {
+    if (!search?.parts.some((part) => part.concepts.some((concept) => concept[key]))) return undefined;
+    const kept = search.parts.map((part) => {
+      const matching = part.concepts.filter((concept) => concept[key]);
+      if (!matching.length) return part.source;
+      if (part.kind === 'word') return '';
+      let text = part.source;
+      for (const concept of matching) {
+        // Character aliases are one-to-one, so the normalized match offsets
+        // also preserve the script the reader used in the retained words.
+        const normalized = normalizeSearchText(text);
+        const term = concept.terms.map(normalizeSearchText)
+          .sort((a, b) => b.length - a.length)
+          .find((word) => normalized.includes(word));
+        if (term) {
+          const start = normalized.indexOf(term);
+          text = text.slice(0, start) + text.slice(start + term.length);
+        }
+      }
+      const remaining = normalizeSearchText(text).replace(/^(?:會說|說|的)+/, '');
+      return text.slice(text.length - remaining.length).replace(/的$/, '');
+    });
+    return kept.filter(Boolean).join(' ');
+  }
+  return { withoutCity: remove('cities'), withoutLanguage: remove('languages') };
 }
 
 export function filterBusinessesBySearch(

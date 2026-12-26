@@ -1,4 +1,5 @@
-import type { Business, LocalizedText } from '@/lib/types';
+import { formatLanguageList } from '@/lib/i18n';
+import type { Business, Locale, LocalizedText } from '@/lib/types';
 
 // What the site may say about a listing (CEO decisions, 2026-11-27, issue #457).
 //
@@ -20,7 +21,7 @@ export type ListingTrustLevel = 'owner_verified' | 'public_sources' | 'unverifie
 type TrustFields = Pick<Business, 'ownerProfileSlug' | 'verificationState'>;
 
 export function hasOwnerClaim(business: TrustFields): boolean {
-  return Boolean(business.ownerProfileSlug) || business.verificationState === 'claimed';
+  return Boolean(business.ownerProfileSlug?.trim()) || business.verificationState === 'claimed';
 }
 
 export function getListingTrustLevel(business: TrustFields): ListingTrustLevel {
@@ -84,6 +85,27 @@ export function listingLanguagesToShow(languages: readonly string[]): string[] {
   const recorded = languages.map((language) => language.trim()).filter(Boolean);
 
   return recorded.every((language) => language.toLowerCase() === 'english') ? [] : recorded;
+}
+
+// A general Chinese tag can also come from a Chinese-language advertisement
+// (#534). Keep it searchable without promising staff speak a particular language.
+export function namedChineseLanguages(languages: readonly string[]): string[] {
+  return listingLanguagesToShow(languages).filter((item) =>
+    item.toLowerCase() !== 'chinese' && hasChineseSpokenLanguage([item]));
+}
+
+export function directoryLanguageNote(languages: readonly string[], locale: Locale, detail = false) {
+  if (!hasChineseSpokenLanguage(languages)) return;
+  const names = namedChineseLanguages(languages);
+  const english = languages.some((item) => item.trim().toLowerCase() === 'english');
+  if (!names.length) {
+    if (locale === 'zh') return '中文資訊 · 請先確認服務語言';
+    return english ? 'Bilingual listing · Ask about spoken languages' : 'Chinese listing · Ask about spoken languages';
+  }
+  const label = formatLanguageList(names, locale);
+  if (!english) return label;
+  const prefix = locale === 'zh' ? '雙語服務' : detail ? 'Bilingual support' : 'Bilingual';
+  return `${prefix} · ${label}`;
 }
 
 // The directory's language filter. Choosing "Chinese" means any Chinese spoken
