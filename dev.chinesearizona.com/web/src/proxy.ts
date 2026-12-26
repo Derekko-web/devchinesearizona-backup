@@ -2,6 +2,7 @@ import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 
 import { directoryUnavailable } from '@/lib/directory-availability';
+import { isNewsletterUnsubscribePath } from '@/lib/newsletter-fields';
 import { localeFromPath, PAGE_LOCALE_HEADER } from '@/lib/routing';
 import { ACCESS_TOKEN_COOKIE, REFRESH_TOKEN_COOKIE, getServerAuthFromRequest, writeSessionCookies } from '@/lib/server-auth';
 import { resolveSiteProfileFromHost, resolveSiteProfileFromRequestHosts, shouldNoIndexSiteProfile } from '@/lib/site-config';
@@ -64,7 +65,8 @@ function publicRequestOrigin(request: Pick<NextRequest, 'headers' | 'nextUrl'>):
 function nextWithPageLocale(request: NextRequest): NextResponse {
   const headers = new Headers(request.headers);
   headers.set(PAGE_LOCALE_HEADER, localeFromPath(request.nextUrl.pathname));
-  const accountPage = /^\/(?:zh\/)?auth(?:\/|$)/.test(request.nextUrl.pathname);
+  const accountPage = /^\/(?:zh\/)?auth(?:\/|$)/.test(request.nextUrl.pathname) ||
+    isNewsletterUnsubscribePath(request.nextUrl.pathname);
   headers.set('x-account-page', accountPage ? '1' : '0');
   const response = NextResponse.next({ request: { headers } });
   if (accountPage) {

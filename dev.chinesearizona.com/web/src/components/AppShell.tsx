@@ -3,23 +3,26 @@
 import type { ReactNode } from 'react';
 import { Suspense, useEffect } from 'react';
 import { usePathname } from 'next/navigation';
+import Link from 'next/link';
 
 import Footer from '@/components/Footer';
 import Navbar from '@/components/Navbar';
 import { localeLangAttribute } from '@/lib/i18n';
-import { localeFromPath } from '@/lib/routing';
+import { isNewsletterUnsubscribePath } from '@/lib/newsletter-fields';
+import { localeFromPath, withLocale } from '@/lib/routing';
 import type { SiteProfile } from '@/lib/site-config';
 
 type AppShellProps = {
   children: ReactNode;
   site: SiteProfile;
   readOnly?: boolean;
+  sharedFormsPaused?: boolean;
   snapshotDate?: string;
   newsIsFresh?: boolean;
   linkedCategorySlugs?: string[];
 };
 
-export function AppShell({ children, site, readOnly = false, snapshotDate, newsIsFresh = false, linkedCategorySlugs = [] }: AppShellProps) {
+export function AppShell({ children, site, readOnly = false, sharedFormsPaused = false, snapshotDate, newsIsFresh = false, linkedCategorySlugs = [] }: AppShellProps) {
   const pathname = usePathname();
   const locale = localeFromPath(pathname);
   const lang = localeLangAttribute(locale);
@@ -31,6 +34,20 @@ export function AppShell({ children, site, readOnly = false, snapshotDate, newsI
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
+
+  // Both languages are on the page. Never put a newsletter token into
+  // locale links, sign-in destinations or the footer subscription form.
+  if (isNewsletterUnsubscribePath(pathname)) {
+    return (
+      <main id="main-content" tabIndex={-1} lang={lang} className="flex-1 bg-[#f7f1e8]">
+        {children}
+        <Link href={withLocale(locale, '/')} prefetch={false} referrerPolicy="no-referrer"
+          className="mx-auto flex min-h-11 w-fit items-center px-4 font-semibold text-brand-700 underline underline-offset-4">
+          {locale === 'zh' ? '回到首頁' : 'Back to home'}
+        </Link>
+      </main>
+    );
+  }
 
   return (
     <>
@@ -50,7 +67,7 @@ export function AppShell({ children, site, readOnly = false, snapshotDate, newsI
         ) : null}
         {children}
       </main>
-      <Footer readOnly={readOnly} site={site} linkedCategorySlugs={linkedCategorySlugs} newsIsFresh={newsIsFresh} />
+      <Footer readOnly={readOnly || sharedFormsPaused} site={site} linkedCategorySlugs={linkedCategorySlugs} newsIsFresh={newsIsFresh} />
     </>
   );
 }

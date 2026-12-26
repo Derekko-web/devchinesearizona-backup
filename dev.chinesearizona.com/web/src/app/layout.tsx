@@ -49,7 +49,8 @@ export default async function RootLayout({
   children: React.ReactNode;
 }) {
   const site = await getCurrentSiteProfile();
-  const readOnly = site.key === 'arizona' && isReadOnlyDirectory();
+  const sharedFormsPaused = isReadOnlyDirectory();
+  const readOnly = site.key === 'arizona' && sharedFormsPaused;
   const snapshot = readOnly ? getSnapshotInfo() : null;
   const requestHeaders = await headers();
   const pageLocale = requestHeaders.get(PAGE_LOCALE_HEADER) === 'zh' ? 'zh' : 'en';
@@ -87,7 +88,7 @@ export default async function RootLayout({
           <Suspense fallback={null}><DirectoryMetricsTracker /></Suspense>
         ) : null}
         <AuthProvider disabled={readOnly}>
-          <AppShell readOnly={readOnly} snapshotDate={snapshot?.generatedAt} site={site} newsIsFresh={newsIsFresh} linkedCategorySlugs={linkedCategorySlugs}>
+          <AppShell readOnly={readOnly} sharedFormsPaused={sharedFormsPaused} snapshotDate={snapshot?.generatedAt} site={site} newsIsFresh={newsIsFresh} linkedCategorySlugs={linkedCategorySlugs}>
             {children}
           </AppShell>
         </AuthProvider>

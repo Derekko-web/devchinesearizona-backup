@@ -33,6 +33,14 @@ function buildRequest(
 }
 
 describe('proxy host handling', () => {
+  it.each(['/newsletter/unsubscribe', '/zh/newsletter/unsubscribe/'])('keeps email links private on %s', async (path) => {
+    const host = 'chinesearizona.com';
+    const response = await proxy(buildRequest('https://' + host + path + '?token=' + 'a'.repeat(64), host) as never);
+    expect(response.headers.get('referrer-policy')).toBe('no-referrer');
+    expect(response.headers.get('cache-control')).toContain('no-store');
+    expect(response.headers.get('x-middleware-request-x-account-page')).toBe('1');
+  });
+
   it('redirects only the public www alias to the apex domain', () => {
     expect(shouldRedirectToApex('www.chinesearizona.com')).toBe(true);
     expect(shouldRedirectToApex('WWW.CHINESearizona.com:443')).toBe(true);
