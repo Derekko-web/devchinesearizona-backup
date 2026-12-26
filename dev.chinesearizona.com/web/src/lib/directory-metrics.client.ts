@@ -26,7 +26,7 @@ function trackingAllowed() {
       (navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl) return false;
 
   const params = new URLSearchParams(window.location.search);
-  const explicitTest = params.get('directory_test') === '1' || params.get('utm_source') === 'test';
+  const explicitTest = params.getAll('directory_test').includes('1') || params.getAll('utm_source').includes('test');
   if (explicitTest) {
     testTab = true;
     active = undefined;

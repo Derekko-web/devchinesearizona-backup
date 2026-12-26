@@ -16,6 +16,8 @@ export function directoryMetricsEnabled() {
 export function acceptsDirectoryMetrics(request: Request): boolean {
   if (!directoryMetricsEnabled()) return false;
   const h = request.headers;
+  const params = new URL(request.url).searchParams;
+  if (params.getAll('directory_test').includes('1') || params.getAll('utm_source').includes('test')) return false;
   const origin = h.get('origin');
   const host = (h.get('host') ?? new URL(request.url).host).toLowerCase();
   const forwarded = h.get('x-forwarded-host')?.split(',')[0].trim().toLowerCase();
@@ -28,7 +30,7 @@ export function acceptsDirectoryMetrics(request: Request): boolean {
     !/prefetch|prerender/i.test([h.get('purpose'), h.get('sec-purpose')].join(' '));
 }
 
-// Only the two telemetry endpoints use this narrow body limit. Bound streamed
+// All telemetry endpoints share this narrow body limit. Bound streamed
 // bodies too, even if a proxy omits Content-Length.
 export async function readMetricBody(request: Request): Promise<Record<string, unknown> | null> {
   if (request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json' ||
