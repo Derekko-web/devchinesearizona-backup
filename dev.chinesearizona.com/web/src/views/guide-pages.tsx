@@ -18,6 +18,9 @@ import {
 import Image from 'next/image';
 import Link from 'next/link';
 
+import { GuideSuggestion } from '@/components/LocalGuideLinks';
+import { localEssentialsGuide, quickStops } from '@/data/guides/local-essentials';
+import { LocalEssentials } from '@/views/local-essentials';
 import { BusinessCard } from '@/components/BusinessCard';
 import { HousingListingsSection } from '@/components/HousingListingsSection';
 import { TrackedLink } from '@/components/TrackedLink';
@@ -164,7 +167,6 @@ export async function RelocationGuidePageView({ locale }: { locale: Locale }) {
                 <TrackedLink
                   href={withLocale(locale, `/relocation-guide/${movingGuide.slug}`)}
                   eventType="guide_click"
-                  entitySlug={movingGuide.slug}
                   className="inline-flex items-center justify-center gap-2 rounded-[16px] bg-brand-600 px-5 py-3 text-sm font-semibold text-white shadow-[0_22px_42px_-28px_rgba(187,61,41,0.9)] transition-colors hover:bg-brand-700"
                 >
                   {locale === 'zh' ? '先看 30 天清單' : 'Start with the 30-day checklist'}
@@ -247,7 +249,6 @@ export async function RelocationGuidePageView({ locale }: { locale: Locale }) {
               <TrackedLink
                 href={withLocale(locale, `/relocation-guide/${featuredGuide.slug}`)}
                 eventType="guide_click"
-                entitySlug={featuredGuide.slug}
                 className="group block overflow-hidden rounded-[22px] border border-[#dfcdbb] bg-white shadow-[0_26px_62px_-48px_rgba(74,48,28,0.55)]"
               >
                 <div className="relative h-64 bg-[#e6d7c7]">
@@ -301,7 +302,7 @@ export async function RelocationGuidePageView({ locale }: { locale: Locale }) {
                   {locale === 'zh' ? '指南庫' : 'Guide library'}
                 </p>
               </div>
-              <span className="text-sm font-medium text-[#8a7566]">
+              <span className="text-sm font-medium text-[#705e52]">
                 {locale === 'zh' ? `${guideList.length} 份指南` : `${guideList.length} guides`}
               </span>
             </div>
@@ -312,7 +313,6 @@ export async function RelocationGuidePageView({ locale }: { locale: Locale }) {
                   key={guide.slug}
                   href={withLocale(locale, `/relocation-guide/${guide.slug}`)}
                   eventType="guide_click"
-                  entitySlug={guide.slug}
                   className="group grid gap-3 py-4 sm:grid-cols-[2.75rem_minmax(0,1fr)_auto] sm:items-center"
                 >
                   <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#f1e5d7] text-[#744836] transition-colors group-hover:bg-brand-600 group-hover:text-white">
@@ -482,23 +482,34 @@ export async function GuideDetailPageView({ locale, slug }: { locale: Locale; sl
     {
       '@context': 'https://schema.org',
       '@type': 'Article',
-      headline: guide.title.en,
-      description: guide.excerpt.en,
+      headline: t(guide.title, locale),
+      description: t(guide.excerpt, locale),
+      inLanguage: locale === 'zh' ? 'zh-Hant-TW' : 'en',
+      url: absoluteUrl(withLocale(locale, `/relocation-guide/${guide.slug}`)),
       datePublished: guide.publishedAt,
       dateModified: guide.updatedAt,
-      image: [guide.heroImage],
+      image: [guide.heroImage.startsWith('/') ? absoluteUrl(guide.heroImage) : guide.heroImage],
     },
     {
       '@context': 'https://schema.org',
       '@type': 'BreadcrumbList',
       itemListElement: [
-        { '@type': 'ListItem', position: 1, name: 'Home', item: absoluteUrl(withLocale(locale, '/')) },
-        { '@type': 'ListItem', position: 2, name: 'Relocation Guide', item: absoluteUrl(withLocale(locale, '/relocation-guide')) },
-        { '@type': 'ListItem', position: 3, name: guide.title.en, item: absoluteUrl(withLocale(locale, `/relocation-guide/${guide.slug}`)) },
+        { '@type': 'ListItem', position: 1, name: locale === 'zh' ? '首頁' : 'Home', item: absoluteUrl(withLocale(locale, '/')) },
+        { '@type': 'ListItem', position: 2, name: locale === 'zh' ? '搬家指南' : 'Relocation Guide', item: absoluteUrl(withLocale(locale, '/relocation-guide')) },
+        { '@type': 'ListItem', position: 3, name: t(guide.title, locale), item: absoluteUrl(withLocale(locale, `/relocation-guide/${guide.slug}`)) },
       ],
     },
   ];
 
+  if (slug === localEssentialsGuide.slug) {
+    return (
+      <>
+        <JsonLd data={jsonLd} />
+        {await LocalEssentials({ locale })}
+      </>
+    );
+  }
+  const stop = (['dentists', 'schools'] as const).find((key) => quickStops[key].more === `/relocation-guide/${slug}`);
   const quickChecklist = guide.quickChecklist ?? [];
   const detailSections = guide.detailSections ?? [];
   const practicalNotes = guide.practicalNotes ?? [];
@@ -530,6 +541,7 @@ export async function GuideDetailPageView({ locale, slug }: { locale: Locale; sl
               {t(guide.title, locale)}
             </h1>
             <p className="mt-6 max-w-3xl text-base leading-8 text-[#6a5547]">{t(guide.excerpt, locale)}</p>
+            {stop ? <GuideSuggestion locale={locale} section={stop} /> : null}
             <div className="mt-6 flex flex-wrap gap-4 text-sm font-medium text-[#7b6658]">
               <span className="inline-flex items-center gap-2">
                 <Clock3 className="h-4 w-4 text-brand-700" aria-hidden="true" />
@@ -650,7 +662,7 @@ export async function GuideDetailPageView({ locale, slug }: { locale: Locale; sl
                           className="inline-flex items-center gap-1.5 rounded-full border border-[#e3d3c2] bg-white px-3.5 py-2 text-sm font-semibold text-[#2b1f18] transition-colors hover:border-brand-200 hover:text-brand-700"
                         >
                           {t(item.definition.label, locale)}
-                          <span className="text-xs font-medium text-[#9a8575]">{item.count}</span>
+                          <span className="text-xs font-medium text-[#705e52]">{item.count}</span>
                         </Link>
                       </li>
                     ))}
@@ -699,7 +711,7 @@ export async function GuideDetailPageView({ locale, slug }: { locale: Locale; sl
                     >
                       <span>
                         <span className="block font-semibold text-[#2b1f18] group-hover:text-brand-700">{t(resource.label, locale)}</span>
-                        <span className="text-xs text-[#887264]">{resource.source}</span>
+                        <span className="text-xs text-[#705e52]">{resource.source}</span>
                       </span>
                       <ExternalLink className="mt-0.5 h-4 w-4 flex-shrink-0 text-brand-700" aria-hidden="true" />
                     </a>
@@ -717,7 +729,7 @@ export async function GuideDetailPageView({ locale, slug }: { locale: Locale; sl
                   {relatedEvents.map((event) => (
                     <Link key={event.slug} href={withLocale(locale, `/community/events/${event.slug}`)} className="block py-3 text-sm hover:text-brand-700">
                       <div className="font-semibold text-[#2b1f18]">{t(event.title, locale)}</div>
-                      <div className="mt-1 text-[#887264]">{formatDateTime(event.startDate, locale)}</div>
+                      <div className="mt-1 text-[#705e52]">{formatDateTime(event.startDate, locale)}</div>
                     </Link>
                   ))}
                 </div>

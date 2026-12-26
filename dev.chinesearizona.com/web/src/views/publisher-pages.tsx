@@ -2,6 +2,7 @@ import { Mail } from 'lucide-react';
 import Link from 'next/link';
 
 import { ContactMessageForm } from '@/components/forms/ContactMessageForm';
+import { isReadOnlyDirectory } from '@/lib/directory-mode';
 import { publicContactEmail } from '@/lib/contact-email';
 import { getPublisherPageCopy, type PublisherPageSlug } from '@/lib/publisher-pages';
 import { withLocale } from '@/lib/routing';
@@ -16,7 +17,9 @@ export async function PublisherPageView({
   slug: PublisherPageSlug;
 }) {
   const site = await getCurrentSiteProfile();
-  const page = getPublisherPageCopy(slug, locale, site);
+  // The message store is shared across every site on this process.
+  const paused = isReadOnlyDirectory();
+  const page = getPublisherPageCopy(slug, locale, site, paused);
   // Null while the mailbox cannot receive mail (#541).
   const contactEmail = publicContactEmail(site);
 
@@ -35,7 +38,7 @@ export async function PublisherPageView({
               {page.description}
             </p>
             {page.updatedLabel ? (
-              <p className="mt-5 text-sm font-medium text-[#8a7668]">{page.updatedLabel}</p>
+              <p className="mt-5 text-sm font-medium text-[#6f5d51]">{page.updatedLabel}</p>
             ) : null}
           </div>
 
@@ -67,8 +70,11 @@ export async function PublisherPageView({
         </div>
 
         {slug === 'contact' ? (
-          // The message form works today; the mailbox may not (#541).
+          // Keep form availability separate from the approved mailbox (#541).
           <div id="contact-message" className="mt-8 rounded-[8px] border border-[#e4d6c7] bg-[#fffaf3] p-6">
+            {paused ? (
+              <PausedContactOptions locale={locale} brand={site.brandName} />
+            ) : <>
             <h2 className="text-xl font-semibold tracking-tight text-[#2b2019]">
               {locale === 'zh' ? '留言給我們' : 'Send us a message'}
             </h2>
@@ -80,9 +86,12 @@ export async function PublisherPageView({
             <div className="mt-5">
               <ContactMessageForm locale={locale} />
             </div>
+            </>}
             {contactEmail ? (
               <p className="mt-4 text-sm leading-6 text-[#6b5a50]">
-                {locale === 'zh' ? '也可以寄信至 ' : 'You can also email '}
+                {paused
+                  ? (locale === 'zh' ? '電子郵件 ' : 'Email ')
+                  : (locale === 'zh' ? '也可以寄信至 ' : 'You can also email ')}
                 <a
                   href={`mailto:${contactEmail}`}
                   className="inline-flex items-center gap-1 font-semibold text-brand-700 underline decoration-brand-300 underline-offset-4"
@@ -94,6 +103,13 @@ export async function PublisherPageView({
               </p>
             ) : null}
           </div>
+        ) : paused ? (
+          <Link
+            className="mt-8 inline-flex min-h-11 items-center gap-2 font-semibold text-brand-700 underline underline-offset-4"
+            href={withLocale(locale, '/contact')}
+          >
+            {locale === 'zh' ? '聯絡方式' : 'Contact options'}
+          </Link>
         ) : (
           <div className="mt-8 flex flex-col gap-3 rounded-[8px] border border-[#e4d6c7] bg-[#fffaf3] p-6 sm:flex-row sm:items-center sm:justify-between">
             <div>
@@ -120,6 +136,31 @@ export async function PublisherPageView({
   );
 }
 
+function PausedContactOptions({ locale, brand }: { locale: Locale; brand: string }) {
+  const zh = locale === 'zh';
+  // A blank, local note only. Never embed the current URL, query, or account data.
+  const checklist = zh
+    ? [brand + ' 修正清單', '僅供自己記錄。下載此檔案不會送出請求。', '請勿填寫密碼、證件號碼或醫療資訊。', '', '公開頁面網址', '需修正之處', '公開參考來源']
+    : [brand + ' correction checklist', 'Personal notes only. Downloading this file sends no request.', 'Leave out passwords, ID numbers and medical information.', '', 'Public page URL', 'What needs changing', 'Public source'];
+  return (
+    <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+      <Link
+        href={withLocale(locale, '/business')}
+        className="inline-flex min-h-11 items-center rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700"
+      >
+        {zh ? '瀏覽商家目錄' : 'Browse businesses'}
+      </Link>
+      <a
+        download={brand.replace(/[^A-Za-z0-9]/g, '') + '-corrections-' + locale + '.txt'}
+        href={'data:text/plain;charset=utf-8,' + encodeURIComponent(checklist.join('\r\n') + '\r\n')}
+        className="inline-flex min-h-11 items-center text-sm font-semibold text-brand-700 underline underline-offset-4"
+      >
+        {zh ? '下載空白修正清單（文字檔）' : 'Download a blank correction checklist (.txt)'}
+      </a>
+    </div>
+  );
+}
+
 function renderLinkedText(value: string) {
   const googlePartnerUrl = 'https://policies.google.com/technologies/partner-sites';
   const index = value.indexOf(googlePartnerUrl);
@@ -133,7 +174,7 @@ function renderLinkedText(value: string) {
       {value.slice(0, index)}
       <a
         href={googlePartnerUrl}
-        className="font-semibold text-brand-700 underline decoration-brand-300 underline-offset-4"
+        className="[overflow-wrap:anywhere] font-semibold text-brand-700 underline decoration-brand-300 underline-offset-4"
         rel="noreferrer"
         target="_blank"
       >

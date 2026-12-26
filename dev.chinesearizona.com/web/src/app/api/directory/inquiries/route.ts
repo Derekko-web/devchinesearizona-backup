@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { INQUIRY_HONEYPOT_FIELD } from '@/lib/business-inquiry-fields';
 import { BusinessLeadError, parseBusinessInquiryInput, submitBusinessInquiry } from '@/lib/business-leads';
+import { isMetricContext } from '@/lib/directory-metrics';
+import { recordDirectoryMetric } from '@/lib/directory-metrics.server';
 import { resolveLocale } from '@/lib/i18n';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { getClientAddress } from '@/lib/request-url';
@@ -12,8 +14,8 @@ const INQUIRY_WINDOW_MS = 10 * 60_000;
 
 function successMessage(locale: Locale) {
   return locale === 'zh'
-    ? '已送出。商家會直接以 Email 或電話回覆你。'
-    : 'Sent. The business will reply to you by email or phone.';
+    ? '訊息已存入目錄收件匣。如需立即回覆，請直接聯絡商家。'
+    : 'Sent to the directory inbox. For an urgent reply, contact the business directly.';
 }
 
 export async function POST(request: NextRequest) {
@@ -51,6 +53,10 @@ export async function POST(request: NextRequest) {
   try {
     const inquiry = parseBusinessInquiryInput(body, locale);
     await submitBusinessInquiry(inquiry);
+    const metrics = (body as Record<string, unknown>).metrics;
+    if (isMetricContext(metrics)) {
+      await recordDirectoryMetric(request, 'inquiry_saved', { ...metrics, locale, surface: 'listing' });
+    }
     return NextResponse.json({ message: successMessage(locale) });
   } catch (error) {
     if (error instanceof BusinessLeadError) {
