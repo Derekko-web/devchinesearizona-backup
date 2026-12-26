@@ -127,6 +127,17 @@ describe('directory search page (#545)', () => {
     expect(html).toContain('<option value="" selected="">全部城市</option>');
     expect(html).not.toMatch(/<option value="Tempe" selected="">/);
   });
+
+  it('labels the Arizona city link for the directory it opens in both languages', async () => {
+    const { HomePageView } = await import('@/views/home-page');
+    for (const locale of ['en', 'zh'] as const) {
+      const html = renderToStaticMarkup(await HomePageView({ locale }));
+      expect(html).toMatch(locale === 'zh'
+        ? /<a href="\/zh\/business"[^>]*>依城市瀏覽/
+        : /<a href="\/business"[^>]*>Browse by city/);
+      expect(html).not.toMatch(/View map|查看地圖/);
+    }
+  });
 });
 
 describe('mobile search refinement (#683)', () => {

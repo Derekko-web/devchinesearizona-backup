@@ -4,7 +4,7 @@ import {
 } from '@/data/platform-data';
 import { attachActiveDirectoryAdCampaigns } from '@/lib/directory-ads';
 import { attachActiveListingPlans } from '@/lib/listing-plans';
-import { normalizeWeChatId, type PaymentFilter } from '@/lib/business-bilingual';
+import { normalizeWeChatId, paymentFilterOptions, type PaymentFilter } from '@/lib/business-bilingual';
 import { applyBusinessDirectoryOverride } from '@/lib/business-directory-overrides';
 import {
   MOST_POPULAR_DIRECTORY_BUSINESS_SLUGS,
@@ -1249,6 +1249,11 @@ export async function getDirectoryFilterOptions(site: SiteProfile = defaultSiteP
     cities,
     languages,
     categoryCounts,
+    // A capped database read might miss listings the payment query can find.
+    // Hide empty options only when we have the whole public Arizona directory.
+    payments: site.key === 'arizona' && businesses.length < DIRECTORY_PAGE_FETCH_LIMIT
+      ? paymentFilterOptions.filter((payment) => businesses.some((business) => matchesPaymentFilter(business, payment)))
+      : paymentFilterOptions,
   };
 }
 

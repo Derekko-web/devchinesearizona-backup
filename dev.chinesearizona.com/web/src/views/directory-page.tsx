@@ -98,7 +98,7 @@ export async function DirectoryPageView({
   };
   const readOnly = site.key === 'arizona' && isReadOnlyDirectory();
   const directoryPagePath = withLocale(locale, '/business');
-  const [{ categories, cities, categoryCounts }, directoryPage] = await Promise.all([
+  const [{ categories, cities, categoryCounts, payments }, directoryPage] = await Promise.all([
     getDirectoryFilterOptions(site),
     getDirectoryPage(filters, requestedPage, DIRECTORY_PAGE_SIZE, { locale, site, usePaidPromotion: true }),
   ]);
@@ -308,6 +308,8 @@ export async function DirectoryPageView({
               categories={filterCategories}
               cities={cities}
               cityLabels={cityLabels}
+              payments={payments}
+              readOnly={readOnly}
               values={filters}
             />
           </div>

@@ -2,6 +2,7 @@ import { mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { NextRequest } from 'next/server';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GET } from '@/app/api/health/route';
@@ -42,6 +43,36 @@ afterEach(() => {
 });
 
 describe('an explicitly selected public directory export', () => {
+  it('describes the unpaid sort and offers only supported payment methods in both languages', async () => {
+    const { DirectoryPageView } = await import('@/views/directory-page');
+    publish({ listings: [row, { ...held, accepts_alipay: true }] });
+    for (const locale of ['en', 'zh'] as const) {
+      const html = renderToStaticMarkup(await DirectoryPageView({ locale, searchParams: {} }));
+      expect(html).toContain(locale === 'zh' ? '預設排序' : 'Default order');
+      expect(html).not.toMatch(/Sponsored first|贊助優先|name="payment"/);
+    }
+    publish({ listings: [row, { ...other, city: 'Phoenix', accepts_wechat_pay: true }] });
+    // Filter options use the whole public set, even on a search for Mesa.
+    const search = renderToStaticMarkup(await DirectoryPageView({ locale: 'zh', searchParams: { city: 'Mesa', q: 'River' } }));
+    expect(search).toContain('最符合搜尋');
+    expect(search).toContain('<option value="wechat-pay">微信支付</option>');
+    expect(search).not.toContain('value="alipay"');
+    const saved = renderToStaticMarkup(await DirectoryPageView({ locale: 'en', searchParams: { payment: 'alipay' } }));
+    expect(saved).toContain('<option value="alipay" selected="">Alipay</option>');
+    expect(saved).toContain('aria-label="Remove Alipay filter"');
+    expect(saved).toContain('data-testid="directory-no-results"');
+  });
+
+  it('keeps other city directories independent of Arizona payment and sort choices', async () => {
+    const { DirectoryPageView } = await import('@/views/directory-page');
+    const { siteProfiles } = await import('@/lib/site-config');
+    publish();
+    const html = renderToStaticMarkup(await DirectoryPageView({ site: siteProfiles.austin, locale: 'en', searchParams: {} }));
+    expect(html).toContain('Sponsored first');
+    expect(html).toContain('value="alipay"');
+    expect(html).toContain('value="wechat-pay"');
+  });
+
   it('serves records without any database traffic and tells operators that writes are off', async () => {
     publish({ listings: [row, other, held] });
     const fetch = vi.fn();

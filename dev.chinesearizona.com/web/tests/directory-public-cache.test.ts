@@ -96,6 +96,7 @@ describe('shared public directory rows', () => {
     ]);
     expect(links).toContain('medical');
     expect(options.categoryCounts).toEqual({ medical: 3 });
+    expect(options.payments).toEqual([]);
     expect(english.businesses[0].slug).toBe('alpha-clinic');
     expect(chinese.businesses[0].slug).toBe('west-clinic');
     expect(promoted.businesses[0].slug).toBe('zeta-clinic');
@@ -117,6 +118,7 @@ describe('shared public directory rows', () => {
     rows = Array.from({ length: 1000 }, (_, i) => row('clinic-' + i));
     rows.push(row('beyond-cap', { city: 'Tempe', languages: ['Mandarin'], accepts_wechat_pay: true }));
     expect((await getDirectoryPage()).totalCount).toBe(1000);
+    expect((await getDirectoryFilterOptions(site)).payments).toContain('wechat-pay');
     expect(reads[1].get('slug')).toMatch(/^in\./);
     const filters = { city: 'Tempe', language: 'Mandarin', category: 'medical', payment: 'wechat-pay' } as const;
     const page = await getDirectoryPage(filters);

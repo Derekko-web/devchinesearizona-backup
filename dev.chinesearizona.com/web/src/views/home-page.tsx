@@ -744,7 +744,9 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
                 title={copy(locale, 'Explore by Neighborhood', '按社區探索')}
                 subtitle={oppositeCopy(locale, 'Explore by Neighborhood', '按社區探索')}
                 href={withLocale(locale, '/business')}
-                hrefLabel={copy(locale, 'View map', '查看地圖')}
+                hrefLabel={site.key === 'arizona'
+                  ? copy(locale, 'Browse by city', '依城市瀏覽')
+                  : copy(locale, 'View map', '查看地圖')}
               />
 
               <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
