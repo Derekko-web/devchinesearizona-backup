@@ -7,6 +7,7 @@ import {
   Store,
   SunMedium,
 } from 'lucide-react';
+import { getImageProps } from 'next/image';
 import Link from 'next/link';
 
 import { LocalGuideLinks } from '@/components/LocalGuideLinks';
@@ -417,6 +418,19 @@ export function buildHomeJsonLd(site: SiteProfile, locale: Locale): Array<Record
 
 export async function HomePageView({ locale, site = defaultSiteProfile }: HomePageViewProps) {
   const home = site.home;
+  const foreground = {
+    src: home.heroForegroundImageUrl,
+    alt: copy(locale, home.heroForegroundAlt.en, home.heroForegroundAlt.zh),
+    loading: 'eager',
+    decoding: 'async',
+  } as const;
+  const { alt: foregroundAlt, ...foregroundProps } = home.heroForegroundSize
+    ? getImageProps({
+        ...foreground,
+        ...home.heroForegroundSize,
+        sizes: '(min-width: 80rem) 24.2rem, (min-width: 46rem) 23.5rem, 52vw',
+      }).props
+    : foreground;
   const directoryIsLive = hasLiveDirectoryData(site);
   const newsIsLive = hasLiveNewsData(site);
   const canShowArizonaOnlyLinks = canServeArizonaOnlyContent(site);
@@ -682,15 +696,13 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
 
               <div className="absolute -bottom-3 -right-4 z-20 w-[22.8rem] max-w-[52%] sm:w-[23.5rem] xl:w-[24.2rem]">
                 <img
-                  src={home.heroForegroundImageUrl}
-                  alt={copy(locale, home.heroForegroundAlt.en, home.heroForegroundAlt.zh)}
+                  {...foregroundProps}
+                  alt={foregroundAlt}
                   className={
                     home.heroForegroundTransparent
                       ? 'block w-full'
                       : 'block aspect-[1.42] w-full rounded-[28px] border border-[#e8d7c6] object-cover shadow-[0_18px_42px_-26px_rgba(74,48,29,0.42)]'
                   }
-                  loading="eager"
-                  decoding="async"
                 />
 
                 <div className="absolute bottom-[12%] left-[9%] inline-flex items-center gap-2.5 rounded-[22px] border border-[#e8d7c6] bg-[#fff9f0] px-3.5 py-2 shadow-[0_16px_30px_-20px_rgba(74,48,29,0.34)]">

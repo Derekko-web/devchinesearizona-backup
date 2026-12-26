@@ -63,6 +63,7 @@ export default async function RootLayout({
   return (
     <html
       lang={localeLangAttribute(pageLocale)}
+      data-site={site.key}
       translate="no"
       className="notranslate"
       suppressHydrationWarning

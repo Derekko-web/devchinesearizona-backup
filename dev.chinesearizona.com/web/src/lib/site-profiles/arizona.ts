@@ -240,6 +240,7 @@ export const arizonaSiteProfile: SiteProfile = {
       zh: '亞利桑那華人美食',
     },
     heroForegroundImageUrl: '/hero/tempe-landscape-transparent-cropped.png',
+    heroForegroundSize: { width: 1216, height: 483 },
     heroForegroundAlt: {
       en: 'Tempe landscape',
       zh: '坦佩城市風景',

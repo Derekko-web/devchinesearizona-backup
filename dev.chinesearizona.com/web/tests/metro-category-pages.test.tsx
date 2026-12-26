@@ -39,7 +39,8 @@ vi.mock('next/link', () => ({
   ),
 }));
 
-vi.mock('next/image', () => ({
+vi.mock('next/image', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('next/image')>()),
   default: ({ alt, src, fill, ...props }: { alt: string; src: string; fill?: boolean; [key: string]: unknown }) => {
     void fill;
     // eslint-disable-next-line @next/next/no-img-element
