@@ -4,7 +4,10 @@ import { getSnapshotInfo } from '@/lib/directory-availability';
 import { isReadOnlyDirectory } from '@/lib/directory-mode';
 import { getAdminNotificationEmail, isEmailConfigured } from '@/lib/email';
 import { isStripeConfigured, getStripeWebhookSecret } from '@/lib/stripe';
-import { isSupabaseConfigured, isSupabaseServiceConfigured, probeSupabase } from '@/lib/supabase';
+import { isSupabaseConfigured, isSupabaseServiceConfigured } from '@/lib/supabase';
+import { probeLocalAuth } from '@/lib/local-auth';
+import { authLoginOptions } from '@/lib/auth-login-options';
+import { isLocalDirectory, probeDirectoryDatabase } from '@/lib/directory-database';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,10 +32,14 @@ function envValue(name: string) {
 
 export async function GET() {
   const readOnly = isReadOnlyDirectory();
+  const local = isLocalDirectory();
+  const login = authLoginOptions();
+  const authRequired = local && Boolean(envValue('LOCAL_AUTH_PORT') || login.emailDelivery || login.googleLogin);
+  const authReady = local && authRequired ? await probeLocalAuth() : false;
   const snapshot = readOnly ? getSnapshotInfo() : null;
   const supabaseProbe = readOnly
     ? { ok: false, message: 'Hosted directory reads and account changes are paused.' }
-    : await probeSupabase('businesses');
+    : await probeDirectoryDatabase();
 
   const checks = {
     app: check('Next.js route handler responded.', true),
@@ -41,9 +48,17 @@ export async function GET() {
       publicSnapshot: check(snapshot ? 'Public directory export is current.' : 'Public directory export missing, invalid or expired.', Boolean(snapshot)),
       writes: check('Account and listing changes are paused.', false, false),
     } : {}),
-    supabasePublic: check('Supabase public client is configured.', isSupabaseConfigured(), !readOnly),
-    supabaseReachable: check(supabaseProbe.message, supabaseProbe.ok, !readOnly),
-    supabaseService: check('Supabase service role is configured.', isSupabaseServiceConfigured(), false),
+    ...(local ? {
+      accountService: check(authReady ? 'Local account service answered.' : 'Local accounts are disabled or unavailable.', authReady, authRequired),
+      postgres: check(supabaseProbe.message, supabaseProbe.ok),
+      stableAnalyticsKey: check('A separate visitor digest key is set.', Boolean(envValue('DIRECTORY_VISITOR_KEY')), false),
+    } : {
+      supabasePublic: check('Supabase public client is configured.', isSupabaseConfigured(), !readOnly),
+      supabaseReachable: check(supabaseProbe.message, supabaseProbe.ok, !readOnly),
+      supabaseService: check('Supabase service role is configured.', isSupabaseServiceConfigured(), false),
+    }),
+    loginEmail: check('Email signup and password recovery are enabled.', !readOnly && (local ? authReady : isSupabaseConfigured()) && login.emailDelivery, false),
+    loginGoogle: check('Google login is enabled.', !readOnly && (local ? authReady : isSupabaseConfigured()) && login.googleLogin, false),
     stripeSecret: check('Stripe secret key is configured.', isStripeConfigured(), false),
     stripeWebhook: check('Stripe webhook secret is configured.', Boolean(getStripeWebhookSecret()), false),
     // Not required: inquiries and claims are saved and shown in /dashboard and
@@ -69,7 +84,7 @@ export async function GET() {
   return NextResponse.json(
     {
       ok,
-      mode: readOnly ? 'snapshot' : 'database',
+      mode: readOnly ? 'snapshot' : local ? 'local' : 'database',
       readOnly,
       ...(snapshot ? { snapshot } : {}),
       gitSha:

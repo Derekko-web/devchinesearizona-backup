@@ -78,7 +78,7 @@ export async function POST(request: NextRequest) {
   }
 
   const supabase = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL as string,
+    process.env.NEXT_PUBLIC_AUTH_ORIGIN ?? process.env.NEXT_PUBLIC_SUPABASE_URL as string,
     getSupabasePublicKey() as string,
     {
       auth: {

@@ -127,7 +127,17 @@ export function getSupabaseAuthErrorMessage(
   return localizeSupabaseAuthMessage(message, locale);
 }
 
+// The self-hosted account API is same-origin. It does not expose the
+// privileged database service or require a public hosted-project key.
+export function authApiOrigin(): string | undefined {
+  if (process.env.NEXT_PUBLIC_AUTH_ORIGIN || process.env.DIRECTORY_SOURCE === 'local') {
+    return process.env.NEXT_PUBLIC_AUTH_ORIGIN;
+  }
+  return process.env.NEXT_PUBLIC_SUPABASE_URL;
+}
+
 export function getSupabasePublicKey(): string | null {
+  if (process.env.NEXT_PUBLIC_AUTH_ORIGIN) return 'local-public';
   const key =
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ??
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -137,7 +147,7 @@ export function getSupabasePublicKey(): string | null {
 
 function createSupabaseInstance(persistSession: boolean): SupabaseClient {
   return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL as string,
+    authApiOrigin() as string,
     getSupabasePublicKey() as string,
     {
       auth: {
@@ -151,7 +161,7 @@ function createSupabaseInstance(persistSession: boolean): SupabaseClient {
 }
 
 export function isSupabaseConfigured(): boolean {
-  return Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL && getSupabasePublicKey());
+  return Boolean(authApiOrigin() && getSupabasePublicKey());
 }
 
 export function isSupabaseServiceConfigured(): boolean {
