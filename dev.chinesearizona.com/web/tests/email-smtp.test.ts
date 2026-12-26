@@ -174,6 +174,18 @@ afterEach(async () => {
 });
 
 describe('SMTP notification delivery', () => {
+  it('keeps a stale hosted key inactive after switching to a private or read-only source', () => {
+    vi.stubEnv('SMTP_LOCAL_CAPTURE', '');
+    vi.stubEnv('EMAIL_TRANSPORT', '');
+    expect(emailTransport()).toBe('resend');
+    vi.stubEnv('DIRECTORY_SOURCE', 'local');
+    expect(emailTransport()).toBe('disabled');
+    vi.stubEnv('EMAIL_TRANSPORT', 'resend');
+    expect(emailTransport()).toBe('resend');
+    vi.stubEnv('DIRECTORY_SOURCE', 'snapshot');
+    expect(emailTransport()).toBe('disabled');
+  });
+
   it('sends one alert per saved claim, contact or owner inquiry through only the selected transport', async () => {
     const server = await sink();
     const update = database();

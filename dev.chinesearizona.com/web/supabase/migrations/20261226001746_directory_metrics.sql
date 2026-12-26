@@ -1,6 +1,16 @@
 -- #686. Store only daily counters from closed vocabularies. No free-form
 -- path, listing, visitor, query, referrer, form text or device identifier.
-create table public.directory_metric_daily (
+-- Reapplying a rolled-back release restores the same counters, table grants
+-- and local role policy. An unrelated archive must never replace live data.
+do $$ begin
+  if to_regclass('directory_metric_archive.directory_metric_daily') is not null then
+    if to_regclass('public.directory_metric_daily') is not null then
+      raise exception 'Reconcile the current and archived counters before restoring';
+    end if;
+    alter table directory_metric_archive.directory_metric_daily set schema public;
+  end if;
+end $$;
+create table if not exists public.directory_metric_daily (
   metric_day date not null default (now() at time zone 'America/Phoenix')::date,
   action text not null check (action in (
     'tagged_landing', 'search_hits', 'search_empty', 'filter_hits', 'filter_empty',

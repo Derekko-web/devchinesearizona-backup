@@ -44,4 +44,17 @@ do $$ begin
   assert to_regprocedure('public.directory_metric_report()') is null;
   assert (select count(*) = 3 from directory_metric_archive.directory_metric_daily);
 end; $$;
+\ir ../../supabase/migrations/20261226001746_directory_metrics.sql
+set local role service_role;
+do $$ begin
+  assert (select count(*) = 3 from public.directory_metric_daily);
+  perform public.record_directory_metric('call_tap','en','guides','qr','newcomers');
+  assert exists (select from public.directory_metric_daily where action='call_tap' and surface='guides');
+end; $$;
+reset role;
+\ir ../../supabase/rollbacks/20261226001746_directory_metrics.sql
+do $$ begin
+  assert to_regclass('public.directory_metric_daily') is null;
+  assert (select count(*) = 4 from directory_metric_archive.directory_metric_daily);
+end; $$;
 rollback;

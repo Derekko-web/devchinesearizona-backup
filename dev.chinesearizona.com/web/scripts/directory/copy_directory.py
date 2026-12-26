@@ -6,6 +6,7 @@ Test with synthetic data first. See docs/local-directory.md.
 """
 import argparse
 import sys
+from pathlib import Path
 
 import psycopg
 from psycopg import sql
@@ -47,19 +48,77 @@ def scalar(connection, statement, *params):
 
 
 def columns(connection, table):
-    return dict(connection.execute("""
-        select column_name, is_generated from information_schema.columns
-        where table_schema = %s and table_name = %s order by ordinal_position
-    """, table.split(".")))
+    rows = connection.execute("""
+        select column_name, is_generated, is_nullable, is_identity, udt_schema, udt_name,
+               character_maximum_length, numeric_precision, numeric_scale, datetime_precision
+        from information_schema.columns where table_schema = %s and table_name = %s order by ordinal_position
+    """, table.split("."))
+    return {name: tuple(shape) for name, *shape in rows}
 
 
 def count(connection, table):
     return scalar(connection, sql.SQL("select count(*) from {}").format(identifier(table)))
 
 
+def verify_staff(db):
+    # Ordinary owners can be promoted by approved claims. Elevated roles must
+    # agree with the signed Auth metadata. A public profile is created lazily.
+    if scalar(db, """
+        with roles as (
+          select u.id as user_id, a.id as auth_id, p.id as profile_id, a.role as auth_role, p.role as app_role,
+            u.raw_app_meta_data->>'role' as signed_role
+          from auth.users u full join public.auth_profiles a on a.id=u.id
+          full join public.profiles p on p.auth_user_id=u.id
+        )
+        select exists (
+          select from roles
+          where (user_id is null) <> (auth_id is null) or (
+            (signed_role in ('admin','moderator','editor') or auth_role in ('admin','moderator','editor')
+             or app_role in ('admin','moderator','editor'))
+            and (user_id is null or signed_role is distinct from auth_role
+              or (profile_id is not null and signed_role is distinct from app_role))
+          )
+        )
+    """):
+        raise StopCopy("Resolve staff role or missing identity records before migration.")
+
+
+def verify_charges(db, has_receipts):
+    if has_receipts:
+        check = Path(__file__).with_name("check-payment-history.sql").read_text(encoding="utf-8")
+        if scalar(db, check) is True:
+            return
+    elif not scalar(db, """
+        select exists (select from public.directory_listing_plans)
+            or exists (select from public.directory_ad_campaigns)
+            or exists (select from public.directory_ad_events)
+    """):
+        return
+    raise StopCopy("Reconcile missing, test, unsettled or inconsistent payment and ad records separately.")
+
+
+def verify_external_data(source):
+    # Do not silently strand data from another application sharing auth.users.
+    for (name,) in source.execute("""
+        select c.relname from pg_class c
+        where c.relnamespace='public'::regnamespace and c.relkind in ('r','p')
+          and starts_with(c.relname, 'shop_')
+    """).fetchall():
+        if scalar(source, sql.SQL("select exists (select from {})").format(sql.Identifier("public", name))):
+            raise StopCopy("A separate shop migration is required.")
+    if scalar(source, """
+        select exists (
+          select from (
+            select hero_image, gallery from public.businesses
+            union all select hero_image, gallery from public.business_claims
+          ) media where concat_ws(' ', hero_image, array_to_string(gallery,' ')) ~*
+            '(supabase[.](co|in)/storage/|/media/business/|/storage/v1/object/)'
+        )
+    """):
+        raise StopCopy("Resolve storage references and media first.")
+
+
 def validate(source, target):
-    if not scalar(target, "select inet_server_addr() is null"):
-        raise StopCopy("Target must use a local Unix socket.")
     if not scalar(target, """select exists (select from pg_roles
         where rolname = 'directory_api' and not rolsuper and not rolbypassrls)
         and to_regprocedure('public.review_directory_claim(uuid,uuid,uuid,text,text,jsonb)') is not null
@@ -91,13 +150,11 @@ def validate(source, target):
             continue
         if not source_cols or source_cols != target_cols:
             raise StopCopy("Review source and target schemas for " + table)
-        fields = [name for name, generated in source_cols.items() if generated == "NEVER"]
+        fields = [name for name, shape in source_cols.items() if shape[0] == "NEVER"]
         plan.append((table, fields, count(source, table)))
-    if not any(table == "public.directory_checkout_receipts" for table, _, _ in plan) and scalar(source, """
-        select exists (select from public.directory_listing_plans where stripe_checkout_session_id is not null)
-            or exists (select from public.directory_ad_campaigns where stripe_checkout_session_id is not null)
-    """):
-        raise StopCopy("Review and reconcile legacy paid terms before moving the directory.")
+    verify_staff(source)
+    verify_external_data(source)
+    verify_charges(source, any(table == "public.directory_checkout_receipts" for table, _, _ in plan))
     if not any(table == "public.businesses" and n for table, _, n in plan):
         raise StopCopy("Source directory is empty.")
     return plan
@@ -111,7 +168,8 @@ def copy_table(source, target, table, fields):
         else sql.Identifier(name) for name in fields
     )
     # Inserting users creates profiles through the application's normal trigger.
-    # Merge the saved preferences without deactivating constraints or triggers.
+    # These defaults exist only inside the new transaction. Replace them with
+    # the original records via INSERT so an UPDATE trigger cannot rewrite dates.
     incoming = original
     if table == "public.auth_profiles":
         target.execute("create temporary table incoming_profiles (like public.auth_profiles) on commit drop")
@@ -122,9 +180,9 @@ def copy_table(source, target, table, fields):
         for block in reader:
             writer.write(block)
     if table == "public.auth_profiles":
-        target.execute("""insert into public.auth_profiles select * from incoming_profiles
-            on conflict (id) do update set full_name=excluded.full_name, avatar_url=excluded.avatar_url,
-            role=excluded.role, created_at=excluded.created_at""")
+        target.execute("""delete from public.auth_profiles a using incoming_profiles i
+            where a.id=i.id""")
+        target.execute("insert into public.auth_profiles select * from incoming_profiles")
 
 
 def run(apply=False):
@@ -138,7 +196,13 @@ def run(apply=False):
         target.execute("set local statement_timeout = '120s'")
         # Cause an error if a policy would silently omit rows from the export.
         source.execute("set local row_security = off")
-        target.execute("lock auth.users, public.businesses, public.business_categories in access exclusive mode")
+        if not scalar(target, "select inet_server_addr() is null"):
+            raise StopCopy("Target must use a local Unix socket.")
+        for table in TABLES:
+            if not scalar(target, "select to_regclass(%s) is not null", table):
+                raise StopCopy("Initialize missing local table " + table)
+        target.execute(sql.SQL("lock {} in access exclusive mode").format(
+            sql.SQL(", ").join(map(identifier, TABLES))))
         plan = validate(source, target)
         print("Validated table count:", len(plan))
         if not apply:
@@ -148,11 +212,8 @@ def run(apply=False):
             copy_table(source, target, table, fields)
             if count(target, table) != expected:
                 raise StopCopy("Count mismatch for " + table)
-        if scalar(target, """select exists (
-            select from public.profiles p left join auth.users u on u.id=p.auth_user_id
-            where p.role in ('admin','moderator','editor')
-            and (u.raw_app_meta_data->>'role') is distinct from p.role)"""):
-            raise StopCopy("Resolve staff role mismatch before migration.")
+        verify_staff(target)
+        verify_charges(target, True)
         target.execute("set constraints all immediate")
     print("Committed the verified local copy. Keep both applications stopped until release checks pass.")
 

@@ -10,7 +10,7 @@ Use the deployment’s private environment settings. Never put credentials in cl
 
 | Setting | Purpose |
 | --- | --- |
-| `EMAIL_TRANSPORT` | Choose `smtp`, `resend` or `disabled`. An unset value preserves existing Resend configuration. An incomplete or unknown setting disables alerts. |
+| `EMAIL_TRANSPORT` | Choose `smtp`, `resend` or `disabled`. In local mode an unset value disables delivery even if an old API key is present. In hosted mode it preserves the existing Resend configuration. In snapshot mode delivery stays off. An incomplete or unknown setting disables alerts. |
 | `EMAIL_FROM` | A sender your relay authorizes, such as `Directory <alerts@directory.example>`. |
 | `ADMIN_NOTIFICATION_EMAIL` | One monitored address for staff alerts. |
 | `SMTP_HOST` | Relay hostname without a scheme, port or credentials. |
