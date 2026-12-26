@@ -471,7 +471,15 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
     .map((card, index) => {
       const listing = listingBySlug.get(card.slug);
       const photo = featuredCardPhoto(card, listing);
-      return { card, listing, photo, score: featuredCardScore(listing, photo), index };
+      const category = listing && categoryBySlug.get(listing.categorySlug);
+      const place = listing?.address || listing?.serviceAreaText || listing?.city || '';
+      const current = listing && site.key === 'arizona' ? {
+        ...card,
+        nameEn: listing.name.en, nameZh: listing.name.zh || listing.name.en,
+        categoryEn: category?.name.en || card.categoryEn, categoryZh: category?.name.zh || card.categoryZh,
+        line1En: place, line1Zh: place, line2En: '', line2Zh: '',
+      } : card;
+      return { card: current, listing, photo, score: featuredCardScore(listing, photo), index };
     })
     .sort((a, b) => b.score - a.score || a.index - b.index);
   const popularCategories = popularSearchSlugs

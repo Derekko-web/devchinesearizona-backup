@@ -5,7 +5,7 @@ import { canServeArizonaOnlyContent } from '@/lib/arizona-only-routes';
 import {
   getCommunityPosts,
   getCurrentArticlesAsync,
-  getEvents,
+  getUpcomingEvents,
   getGuides,
   shouldNoIndexCommunityPost,
 } from '@/lib/content';
@@ -88,7 +88,7 @@ export async function buildSitemap(site: SiteProfile = defaultSiteProfile): Prom
       entry.body.reduce((total, block) => total + (block?.en?.length ?? 0), 0) >= MIN_HIDDEN_ARIZONA_BODY_CHARACTERS
   );
   const guides = canShowArizonaOnlyContent ? getGuides() : [];
-  const events = canShowArizonaOnlyContent ? getEvents() : [];
+  const events = canShowArizonaOnlyContent ? getUpcomingEvents() : [];
   const communityPosts = canShowArizonaOnlyContent
     ? getCommunityPosts().filter((post) => !shouldNoIndexCommunityPost(post))
     : [];
