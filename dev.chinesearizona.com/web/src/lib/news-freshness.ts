@@ -10,10 +10,9 @@ export function isNewsFresh(
   now: number = Date.now(),
   maxAgeDays: number = HOMEPAGE_NEWS_MAX_AGE_DAYS
 ): boolean {
-  const times = dates.map((date) => (date ? Date.parse(date) : Number.NaN)).filter(Number.isFinite);
-  if (times.length === 0) {
-    return false;
-  }
-
-  return now - Math.max(...times) <= maxAgeDays * DAY_MS;
+  return dates.some((date) => {
+    if (!date) return false;
+    const age = now - Date.parse(date);
+    return age >= 0 && age <= maxAgeDays * DAY_MS;
+  });
 }

@@ -98,7 +98,7 @@ function PlanCard({
             {ctaLabel}
           </Link>
         ) : (
-          <span className="inline-flex h-10 w-full items-center justify-center rounded-[8px] border border-[#e4d6c7] px-4 text-sm font-semibold text-[#8a7668]">
+          <span className="inline-flex h-10 w-full items-center justify-center rounded-[8px] border border-[#e4d6c7] px-4 text-sm font-semibold text-[#705e52]">
             {ctaLabel}
           </span>
         )}
@@ -135,7 +135,7 @@ export function AdvertisePageView({
               {copy.title}
             </h1>
             <p className="mt-5 max-w-3xl text-base leading-8 text-[#6f5d51] sm:text-lg">{copy.description}</p>
-            <p className="mt-4 max-w-3xl text-sm font-medium leading-6 text-[#8a7668]">{copy.checkoutNote}</p>
+            <p className="mt-4 max-w-3xl text-sm font-medium leading-6 text-[#705e52]">{copy.checkoutNote}</p>
           </div>
 
           <a

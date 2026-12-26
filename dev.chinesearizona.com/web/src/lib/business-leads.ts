@@ -2,9 +2,16 @@ import 'server-only';
 
 import { createHmac } from 'node:crypto';
 
+import { getBusinessDirectionsUrl, getBusinessMenuUrl } from '@/lib/business-display';
+import { rowToBusiness, type DirectoryBusinessRow } from '@/lib/directory';
+import { isPublicDirectoryBusiness } from '@/lib/directory-visibility';
+import { phoneHref } from '@/lib/phone';
+import { getBusinessDirectoryOverride } from '@/lib/business-directory-overrides';
+import { isReadOnlyDirectory } from '@/lib/directory-mode';
+import { notificationFailure, type StaffInboxOptions } from '@/lib/inquiry-notifications';
 import { getAdminNotificationEmail, isEmailConfigured, sendEmail } from '@/lib/email';
 import { defaultSiteProfile, type SiteProfile } from '@/lib/site-config';
-import { getSupabaseServiceClient, isSupabaseServiceConfigured } from '@/lib/supabase';
+import { getDataServiceClient, isDataServiceConfigured, visitorDigestKey } from '@/lib/directory-database';
 import type { Locale, LocalizedText } from '@/lib/types';
 
 // Free leads for listings (issue #410). Leads are never billed per inquiry or
@@ -32,7 +39,6 @@ const NAME_MAX = 120;
 const EMAIL_MAX = 254;
 const PHONE_MAX = 40;
 const MESSAGE_MAX = 2000;
-const PAGE_PATH_MAX = 300;
 const EMAIL_PATTERN = /^[^\s@<>()[\]\\,;:"]+@[^\s@<>()[\]\\,;:"]+\.[^\s@<>()[\]\\,;:"]{2,}$/;
 
 export class BusinessLeadError extends Error {
@@ -58,7 +64,8 @@ export function isInquiryCategory(categorySlug?: string | null): boolean {
 export function businessLeadsEnabled(site: SiteProfile): boolean {
   return (
     site.key === defaultSiteProfile.key &&
-    isSupabaseServiceConfigured() &&
+    !isReadOnlyDirectory() &&
+    isDataServiceConfigured() &&
     process.env.DIRECTORY_USE_FIXTURES !== '1'
   );
 }
@@ -82,6 +89,14 @@ export type BusinessInquiryInput = {
   pagePath?: string;
 };
 
+// Keep only a canonical public listing path matched to this exact business.
+// Never persist a query, fragment, off-site URL or arbitrary caller-supplied path.
+function listingPath(value: unknown, slug: string): string | undefined {
+  if (!/^[a-z0-9][a-z0-9-]{0,199}$/.test(slug)) return;
+  const path = readText(value).split(/[?#]/, 1)[0];
+  if (path.replace(/^\/(zh|en)(?=\/)/, '') === '/business/' + slug) return path;
+}
+
 export function parseBusinessInquiryInput(body: unknown, locale: Locale): BusinessInquiryInput {
   const record = body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
   const businessSlug = readText(record.businessSlug);
@@ -89,7 +104,6 @@ export function parseBusinessInquiryInput(body: unknown, locale: Locale): Busine
   const email = readText(record.email).toLowerCase();
   const phone = readText(record.phone);
   const message = readText(record.message);
-  const pagePath = readText(record.pagePath);
   const inquiryType = readText(record.inquiryType) || 'question';
 
   if (!businessSlug || !name || !email || !message) {
@@ -129,12 +143,12 @@ export function parseBusinessInquiryInput(body: unknown, locale: Locale): Busine
     phone: phone || undefined,
     message,
     locale,
-    pagePath: pagePath.startsWith('/') ? pagePath.slice(0, PAGE_PATH_MAX) : undefined,
+    pagePath: listingPath(record.pagePath, businessSlug),
   };
 }
 
 function requireLeadClient(locale: Locale) {
-  const client = getSupabaseServiceClient();
+  const client = isReadOnlyDirectory() ? null : getDataServiceClient();
   if (!client) {
     throw new BusinessLeadError(
       localized(
@@ -160,7 +174,7 @@ type LeadBusinessRow = {
 };
 
 async function findLeadBusiness(
-  client: NonNullable<ReturnType<typeof getSupabaseServiceClient>>,
+  client: NonNullable<ReturnType<typeof getDataServiceClient>>,
   slug: string
 ): Promise<LeadBusinessRow | null> {
   const { data, error } = await client
@@ -169,10 +183,8 @@ async function findLeadBusiness(
     .eq('slug', slug)
     .maybeSingle();
 
-  if (error || !data) {
-    return null;
-  }
-
+  if (error) throw new Error('Listing lookup unavailable.');
+  if (!data || getBusinessDirectoryOverride(slug)?.status === 'suppressed') return null;
   return data as LeadBusinessRow;
 }
 
@@ -182,11 +194,11 @@ function categorySlugOf(row: LeadBusinessRow): string | null {
 }
 
 function isPublicStatus(status: string | null): boolean {
-  return status === 'live' || status === 'stale';
+  return status === 'live';
 }
 
 async function findOwnerEmail(
-  client: NonNullable<ReturnType<typeof getSupabaseServiceClient>>,
+  client: NonNullable<ReturnType<typeof getDataServiceClient>>,
   ownerProfileId: string
 ): Promise<string | null> {
   const { data: profile } = await client
@@ -284,12 +296,12 @@ export async function submitBusinessInquiry(inquiry: BusinessInquiryInput): Prom
       phone: inquiry.phone ?? null,
       message: inquiry.message,
       locale: inquiry.locale,
-      page_path: inquiry.pagePath ?? null,
+      page_path: listingPath(inquiry.pagePath, business.slug) ?? null,
     })
     .select('id')
     .single();
 
-  if (insertError || !inserted) {
+  if (insertError || !inserted?.id) {
     throw new BusinessLeadError(
       localized(locale, 'Unable to send your message right now. Please try again.', '目前無法送出訊息，請稍後再試。'),
       500
@@ -297,7 +309,9 @@ export async function submitBusinessInquiry(inquiry: BusinessInquiryInput): Prom
   }
 
   const inquiryId = (inserted as { id: string }).id;
-  const ownerEmail = business.owner_profile_id ? await findOwnerEmail(client, business.owner_profile_id) : null;
+  const ownerEmail = isEmailConfigured() && business.owner_profile_id
+    ? await findOwnerEmail(client, business.owner_profile_id).catch(() => null)
+    : null;
   const recipient: 'owner' | 'admin' = ownerEmail ? 'owner' : 'admin';
   const to = ownerEmail ?? getAdminNotificationEmail();
 
@@ -320,37 +334,40 @@ export async function submitBusinessInquiry(inquiry: BusinessInquiryInput): Prom
     try {
       await sendEmail({ to, subject: email.subject, text: email.text, replyTo: inquiry.email });
     } catch (error) {
-      notifyError = error instanceof Error ? error.message.slice(0, 200) : 'email_failed';
+      notifyError = notificationFailure(error);
     }
   }
 
-  // The inquiry is already saved; a failed status update only loses the note.
-  await client
-    .from('business_inquiries')
-    .update(
-      notifyError
-        ? { notify_error: notifyError }
-        : { notified_to: recipient, notified_at: new Date().toISOString(), notify_error: null }
-    )
-    .eq('id', inquiryId);
+  // No notification failure can turn a durable save into a retry prompt.
+  try {
+    await client
+      .from('business_inquiries')
+      .update(
+        notifyError
+          ? { notify_error: notifyError }
+          : { notified_to: recipient, notified_at: new Date().toISOString(), notify_error: null }
+      )
+      .eq('id', inquiryId);
+  } catch {
+    console.warn('[inbox] Listing notification status was not recorded.');
+  }
 
   return { id: inquiryId, notified: notifyError === null };
 }
 
-// One click per listing, per action, per visitor, per UTC day. The address is
-// hashed with a server secret so raw IPs are never stored.
+// One count per public address, listing, action and Arizona day. Include
+// the whole scope in the digest so it cannot identify the same visitor
+// across different actions, listings or days.
 export function buildContactClickDedupeKey(
   businessId: string,
   action: ContactAction,
   visitorAddress: string,
   now = new Date()
 ): string {
-  const visitor = createHmac('sha256', process.env.SUPABASE_SERVICE_ROLE_KEY ?? '')
-    .update(visitorAddress.trim())
-    .digest('hex')
-    .slice(0, 32);
-
-  return ['contact-click', businessId, action, now.toISOString().slice(0, 10), visitor].join(':');
+  const day = new Date(now.getTime() - 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  return createHmac('sha256', visitorDigestKey())
+    .update(JSON.stringify(['contact-click', businessId, action, day, visitorAddress.trim()]))
+    .digest('hex');
 }
 
 export async function recordBusinessContactClick(input: {
@@ -358,22 +375,27 @@ export async function recordBusinessContactClick(input: {
   action: ContactAction;
   visitorAddress: string;
 }): Promise<{ recorded: boolean }> {
-  const client = getSupabaseServiceClient();
+  const client = getDataServiceClient();
   if (!client) {
     return { recorded: false };
   }
 
-  const { data: business, error } = await client
+  const { data, error } = await client
     .from('businesses')
-    .select('id')
+    .select('id, slug, name_en, city, address, service_area_text, phone, email, website, menu_url, search_aliases, description_en, short_description_en, status, verification_state, owner_profile:profiles!businesses_owner_profile_id_fkey(slug), category:business_categories(slug)')
     .eq('slug', input.businessSlug)
     .maybeSingle();
 
-  if (error || !business) {
+  if (error || !data) return { recorded: false };
+  const business = rowToBusiness(data as DirectoryBusinessRow);
+  if (!isPublicDirectoryBusiness(business) ||
+      (input.action === 'call' && !phoneHref(business.phone)) ||
+      (input.action === 'directions' && !getBusinessDirectionsUrl(business)) ||
+      (input.action === 'website' && (!business.website || business.website === getBusinessMenuUrl(business)))) {
     return { recorded: false };
   }
 
-  const businessId = (business as { id: string }).id;
+  const businessId = business.id;
   const { data: inserted, error: insertError } = await client
     .from('business_contact_clicks')
     .upsert(
@@ -424,14 +446,15 @@ type LeadCountRow = {
 };
 
 export async function getBusinessLeadCounts(
-  options: { businessIds?: string[]; since?: Date; limit?: number } = {}
+  options: { businessIds?: string[]; since?: Date; limit?: number; failOnError?: boolean } = {}
 ): Promise<BusinessLeadCounts[]> {
   if (options.businessIds && options.businessIds.length === 0) {
     return [];
   }
 
-  const client = getSupabaseServiceClient();
+  const client = getDataServiceClient();
   if (!client) {
+    if (options.failOnError) throw new Error('Listing activity unavailable.');
     return [];
   }
 
@@ -446,6 +469,7 @@ export async function getBusinessLeadCounts(
 
   const { data, error } = await query;
   if (error || !Array.isArray(data)) {
+    if (options.failOnError) throw new Error('Listing activity unavailable.');
     return [];
   }
 
@@ -494,30 +518,34 @@ type InquiryRow = {
 };
 
 export async function getRecentBusinessInquiries(
-  options: { businessIds?: string[]; limit?: number } = {}
+  options: { businessIds?: string[]; limit?: number } & StaffInboxOptions = {}
 ): Promise<BusinessInquirySummary[]> {
   if (options.businessIds && options.businessIds.length === 0) {
     return [];
   }
 
-  const client = getSupabaseServiceClient();
+  const client = isReadOnlyDirectory() ? null : getDataServiceClient();
   if (!client) {
+    if (options.failOnError) throw new Error('Staff inbox unavailable.');
     return [];
   }
 
+  const limit = options.limit ?? 20;
   let query = client
     .from('business_inquiries')
     .select(
       'id, inquiry_type, name, email, phone, message, created_at, notified_to, notify_error, business:businesses(slug, name_en, name_zh_tw)'
     )
     .order('created_at', { ascending: false })
-    .limit(options.limit ?? 20);
-  if (options.businessIds) {
-    query = query.in('business_id', options.businessIds);
-  }
+    .order('id', { ascending: false });
+  if (options.businessIds) query = query.in('business_id', options.businessIds);
+  if (options.unnotified) query = query.is('notified_at', null);
 
-  const { data, error } = await query;
+  const { data, error } = await (options.offset
+    ? query.range(options.offset, options.offset + limit - 1)
+    : query.limit(limit));
   if (error || !Array.isArray(data)) {
+    if (options.failOnError) throw new Error('Staff inbox unavailable.');
     return [];
   }
 
