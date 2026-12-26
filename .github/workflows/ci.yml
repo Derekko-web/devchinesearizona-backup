@@ -207,7 +207,11 @@ jobs:
           set -euo pipefail
           export PATH="$(pg_config --bindir):$PATH"
           postgres --version
-          bash tests/sql/local-directory.sh
+          python3 -m venv "$RUNNER_TEMP/directory-copy"
+          source "$RUNNER_TEMP/directory-copy/bin/activate"
+          python -m pip install --only-binary=:all: --require-hashes -r tests/sql/copy-requirements.txt
+          bash tests/sql/local-directory.sh --copy
+          bash tests/sql/directory-checkout-races.sh
 
   playwright-e2e:
     runs-on: ubuntu-24.04

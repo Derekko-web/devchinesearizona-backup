@@ -29,9 +29,21 @@ psql_cmd -f "$dir/init-roles.sql"
 if psql_cmd -f "$dir/init-roles.sql" 2>/dev/null; then exit 1; fi
 # The auth service has separate migration tests. Model the trigger contract here.
 psql_cmd <<'SQL'
-create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb, raw_app_meta_data jsonb);
+create table auth.users (
+  id uuid primary key, email text, raw_user_meta_data jsonb, raw_app_meta_data jsonb,
+  is_sso_user boolean default false, is_anonymous boolean default false, email_change text,
+  phone_change text, phone text, confirmation_token text, recovery_token text
+);
+create table auth.identities (user_id uuid references auth.users(id), provider text);
+create table auth.sessions (id uuid);
+create table auth.refresh_tokens (id uuid);
+create table auth.one_time_tokens (id uuid);
 create function auth.uid() returns uuid language sql stable as 'select null::uuid';
 SQL
+if [[ ${1:-} == --copy ]]; then
+  createdb -T postgres empty_copy
+  psql_cmd -d empty_copy -v copy_target=1 -f "$dir/setup-schema.sql"
+fi
 psql_cmd -f "$dir/setup-schema.sql"
 if psql_cmd -f "$dir/setup-schema.sql" 2>/dev/null; then exit 1; fi
 export_data() {
@@ -77,7 +89,9 @@ begin;
 set local role service_role;
 do $$
 begin
-  assert public.apply_directory_checkout('{"action":"ready"}') = 'ready';
+  assert public.apply_directory_checkout('{"action":"ready"}') = 'ready_v2';
+  assert public.directory_contract_mode('cs_test_rehearsal') = 'test';
+  assert not has_table_privilege('public.directory_ad_events','update');
   perform public.record_directory_metric('search_hits','zh','directory','partner','newcomers');
   perform public.record_directory_metric('search_hits','zh','directory','partner','newcomers');
   assert (public.directory_metric_report()->0->>'total')::integer = 2;
@@ -87,10 +101,17 @@ SQL
 if psql_cmd -c 'set role service_role; select count(*) from auth.users' 2>/dev/null; then exit 1; fi
 if psql_cmd -c 'set role anon; select count(*) from public.businesses' 2>/dev/null; then exit 1; fi
 if psql_cmd -c 'set role service_role; delete from public.businesses' 2>/dev/null; then exit 1; fi
+[[ "$(psql_cmd -f "$dir/check-payment-history.sql")" == t ]]
+if psql_cmd -c 'set role service_role; update public.directory_ad_events set cost_cents=0' 2>/dev/null; then exit 1; fi
 psql_cmd -f "$dir/export-public.sql" | python3 -c 'import json,sys; assert len(json.load(sys.stdin)["listings"]) == 1'
 pg_dump --format=custom --file="$tmp/test.dump" postgres
 createdb -T template0 recovery_test
 pg_restore --exit-on-error --single-transaction --dbname=recovery_test "$tmp/test.dump"
 [[ "$(psql_cmd -d recovery_test -c 'select count(*) from businesses')" == 1 ]]
 [[ "$(psql_cmd -d recovery_test -c 'set role service_role; select directory_write_ready()')" == t ]]
+if [[ ${1:-} == --copy ]]; then
+  export PGSERVICEFILE="$tmp/pg_service.conf"
+  printf '[directory_source]\ndbname=postgres\n[directory_target]\ndbname=empty_copy\n' > "$PGSERVICEFILE"
+  python3 -B tests/sql/directory-copy.py
+fi
 echo "Local PostgreSQL schema, intake, permissions and restore passed."

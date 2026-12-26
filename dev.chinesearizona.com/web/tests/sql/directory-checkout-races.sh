@@ -92,4 +92,21 @@ do $$ begin
   assert (select status = 'exhausted' and remaining_budget_cents = 100 from public.directory_ad_campaigns);
 end $$;
 SQL
-echo "Concurrent reservation, settlement, duplicate and distinct click checks passed."
+# The preflight accepts only fully reconciled production-format history.
+# These identifiers exist exclusively inside the synthetic, offline cluster.
+check_history() {
+  [[ "$(directory_sql -f ../../scripts/directory/check-payment-history.sql)" == "$1" ]]
+}
+check_history f
+directory_sql -c "update directory_checkout_receipts set session_id='cs_live_fixture', mode='live'"
+check_history f
+directory_sql -c "update directory_ad_campaigns set stripe_checkout_session_id='cs_live_fixture'"
+check_history t
+directory_sql -c "update directory_ad_campaigns set remaining_budget_cents=101"
+check_history f
+directory_sql -c "update directory_ad_campaigns set remaining_budget_cents=0, status='cancelled'"
+directory_sql -c "update directory_checkout_receipts set state='refunded', refunded_cents=amount_cents"
+check_history t
+directory_sql -c "update directory_ad_events set cost_cents=0"
+check_history f
+echo "Concurrent reservation, settlement, duplicate and distinct click and transfer checks passed."

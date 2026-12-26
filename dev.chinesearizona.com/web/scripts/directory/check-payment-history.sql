@@ -45,6 +45,9 @@ select not (
     where r.campaign_id is distinct from c.id or r.kind is distinct from 'directory_ad'
       or c.stripe_payment_intent_id is distinct from r.payment_intent_id
       or c.status='pending_payment' or c.budget_cents is distinct from a.funded
+      or coalesce(t.spent,0) > a.funded or c.cost_per_click_cents <= 0
+      or (a.funded = a.refunded and c.status <> 'cancelled')
+      or (c.status = 'active' and c.remaining_budget_cents < c.cost_per_click_cents)
       or c.remaining_budget_cents is distinct from greatest(0, a.funded - a.refunded - coalesce(t.spent,0))
   ) or exists (
     select from public.directory_ad_events e left join public.directory_ad_campaigns c on c.id=e.campaign_id
