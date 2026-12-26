@@ -142,7 +142,8 @@ export type Business = {
     label: string;
     value: string;
   }>;
-  activeDirectoryAdCampaign?: DirectoryAdCampaign;
+  // Public listings carry only the placement and ranking fields.
+  activeDirectoryAdCampaign?: DirectoryAdCampaign | Pick<DirectoryAdCampaign, 'id' | 'startsAt' | 'remainingBudgetCents'>;
   // Paid listing plans running right now (issue #408).
   paidPlans?: ListingPlanId[];
   coordinates?: {

@@ -1,0 +1,183 @@
+import { PostgrestClient } from '@supabase/postgrest-js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  getDirectoryBusinesses,
+  getDirectoryBusinessBySlug,
+  getDirectoryFilterOptions,
+  getDirectoryPage,
+  type DirectoryBusinessRow,
+} from '@/lib/directory';
+import { directoryCacheSize, invalidateDirectoryCache } from '@/lib/directory-cache';
+import { getLinkableCategorySlugs } from '@/lib/metro-categories';
+import { defaultSiteProfile as site } from '@/lib/site-config';
+import type { Business } from '@/lib/types';
+
+const { getClient, attachAds, attachPlans } = vi.hoisted(() => ({
+  getClient: vi.fn(), attachAds: vi.fn(), attachPlans: vi.fn(),
+}));
+vi.mock('@/lib/directory-database', () => ({ getDataServiceClient: getClient, getPublicDataClient: getClient }));
+vi.mock('@/lib/directory-ads', () => ({ attachActiveDirectoryAdCampaigns: attachAds }));
+vi.mock('@/lib/listing-plans', () => ({ attachActiveListingPlans: attachPlans }));
+
+const category = { slug: 'medical', name_en: 'Medical', description_en: 'Medical services', icon: 'heart' } as const;
+function row(slug: string, overrides: Partial<DirectoryBusinessRow> = {}): DirectoryBusinessRow {
+  return {
+    id: slug, slug, name_en: slug, category, city: 'Mesa', address: '10 Test Street',
+    phone: '480-222-0100', status: 'live', verification_state: 'unverified',
+    ...overrides,
+  };
+}
+
+const reads: URLSearchParams[] = [];
+let rows: DirectoryBusinessRow[];
+let unavailable: boolean;
+const slugs = (items: Business[]) => items.map((item) => item.slug);
+
+beforeEach(() => {
+  vi.stubEnv('DIRECTORY_SOURCE', 'local');
+  vi.stubEnv('DIRECTORY_CACHE_TTL_MS', '60000');
+  invalidateDirectoryCache();
+  reads.length = 0;
+  unavailable = false;
+  rows = [
+    row('alpha-clinic', { description_en: 'Appointments available during the week. '.repeat(6) }),
+    row('west-clinic', { description_zh_tw: '診所提供中文服務。' }),
+    row('zeta-clinic'),
+  ];
+
+  // Exercise the real query builder, with every request handled in memory.
+  const client = new PostgrestClient('http://localhost', {
+    fetch: async (input) => {
+      const { pathname, searchParams: query } = new URL(String(input));
+      if (pathname === '/business_categories') return Response.json([category]);
+      reads.push(query);
+      if (unavailable) return Response.json({ message: 'over quota', code: 'PGRST000' }, { status: 403 });
+      const slug = query.get('slug');
+      if (slug?.startsWith('in.')) return Response.json([]);
+      if (slug?.startsWith('eq.')) return Response.json(rows.filter((item) => item.slug === slug.slice(3)));
+      const matching = rows.filter((item) =>
+        (!query.has('city') || query.get('city') === 'ilike.' + item.city) &&
+        (!query.has('status') || query.get('status') === 'eq.' + item.status) &&
+        slug !== 'neq.' + item.slug
+      );
+      return Response.json(matching.slice(0, Number(query.get('limit'))));
+    },
+  });
+  getClient.mockReturnValue(client);
+  attachPlans.mockImplementation(async (items: Business[]) => items);
+  attachAds.mockImplementation(async (items: Business[]) => items.map((business) =>
+    business.slug !== 'zeta-clinic' ? business : {
+      ...business,
+      activeDirectoryAdCampaign: {
+        id: 'placement', ownerProfileId: 'private-owner', budgetCents: 9000,
+        remainingBudgetCents: 5000, startsAt: '2026-01-01T00:00:00.000Z',
+      },
+    }
+  ));
+});
+
+afterEach(() => {
+  invalidateDirectoryCache();
+  vi.clearAllMocks();
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
+
+describe('shared public directory rows', () => {
+  it('shares one bounded load across concurrent navigation, filters, both languages, search and paid ordering', async () => {
+    const [links, options, english, chinese, promoted, search] = await Promise.all([
+      getLinkableCategorySlugs(site),
+      getDirectoryFilterOptions(site),
+      getDirectoryPage({}, 1, 24, { locale: 'en', site }),
+      getDirectoryPage({ sort: 'featured' }, 1, 24, { locale: 'zh' }),
+      getDirectoryPage({ sort: 'featured' }, 1, 24, { usePaidPromotion: true, locale: 'en' }),
+      getDirectoryPage({ q: 'alpha' }),
+    ]);
+    expect(links).toContain('medical');
+    expect(options.categoryCounts).toEqual({ medical: 3 });
+    expect(english.businesses[0].slug).toBe('alpha-clinic');
+    expect(chinese.businesses[0].slug).toBe('west-clinic');
+    expect(promoted.businesses[0].slug).toBe('zeta-clinic');
+    expect(promoted.businesses[0].activeDirectoryAdCampaign).toEqual({
+      id: 'placement', remainingBudgetCents: 5000, startsAt: '2026-01-01T00:00:00.000Z',
+    });
+    expect(slugs(search.businesses)).toEqual(['alpha-clinic']);
+    english.businesses.length = 0;
+    expect((await getDirectoryPage()).totalCount).toBe(3);
+    expect(reads).toHaveLength(1);
+    expect(reads[0].get('limit')).toBe('1000');
+    expect(reads[0].get('status')).toBe('eq.live');
+    expect(reads[0].toString()).not.toContain('alpha');
+    expect(attachAds).toHaveBeenCalledTimes(1);
+    expect(attachPlans).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves database filters before the cap and keeps different orderings and exclusions separate', async () => {
+    rows = Array.from({ length: 1000 }, (_, i) => row('clinic-' + i));
+    rows.push(row('beyond-cap', { city: 'Tempe', languages: ['Mandarin'], accepts_wechat_pay: true }));
+    expect((await getDirectoryPage()).totalCount).toBe(1000);
+    expect(reads[1].get('slug')).toMatch(/^in\./);
+    const filters = { city: 'Tempe', language: 'Mandarin', category: 'medical', payment: 'wechat-pay' } as const;
+    const page = await getDirectoryPage(filters);
+    expect(slugs(page.businesses)).toEqual(['beyond-cap']);
+    expect(Object.fromEntries(reads[2])).toMatchObject({
+      city: 'ilike.Tempe', languages: 'cs.{Mandarin}', 'category.slug': 'eq.medical',
+      accepts_wechat_pay: 'eq.true', limit: '1000',
+    });
+    await getDirectoryPage({ ...filters, q: 'beyond' }, 1, 24, { locale: 'zh' });
+    expect(reads).toHaveLength(3);
+    await getDirectoryPage({ ...filters, sort: 'alphabetical' });
+    await getDirectoryPage({ ...filters, sort: 'newest' });
+    await getDirectoryPage(filters, 1, 24, { excludeSlug: 'beyond-cap' });
+    expect(reads[3].get('order')).toBe('name_en.asc');
+    expect(reads[4].get('order')).toBe('last_updated.desc');
+    expect(reads[5].get('slug')).toBe('neq.beyond-cap');
+  });
+
+  it('never caches staff lists, private details or withdrawn listings, even on a public miss', async () => {
+    rows = [row('private', { status: 'pending_review', owner_profile: { slug: 'private-owner' } }), row('bido-cafe')];
+    expect(await getDirectoryBusinesses({}, { includeNonPublic: true })).toHaveLength(2);
+    expect((await getDirectoryBusinessBySlug('private', { includeNonPublic: true }))?.ownerProfileSlug).toBe('private-owner');
+    expect(await getDirectoryBusinessBySlug('private')).toBeUndefined();
+    expect(await getDirectoryBusinessBySlug('bido-cafe')).toBeUndefined();
+    expect(directoryCacheSize()).toBe(0);
+    expect((await getDirectoryPage()).totalCount).toBe(0);
+    expect(attachAds.mock.calls.at(-1)?.[0]).toEqual([]);
+    rows = [row('private')];
+    expect((await getDirectoryBusinessBySlug('private'))?.status).toBe('live');
+    rows = [row('private', { status: 'suppressed' })];
+    expect((await getDirectoryBusinessBySlug('private', { includeNonPublic: true }))?.status).toBe('suppressed');
+    invalidateDirectoryCache();
+    expect(await getDirectoryBusinessBySlug('private')).toBeUndefined();
+  });
+
+  it('rechecks open hours between cache hits and refetches after writes or expiry', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-06-01T17:59:59Z'));
+    rows = [row('timed', { hours_json: [{ label: 'Monday', value: '09:00 - 11:00' }] })];
+    expect((await getDirectoryPage({ businessStatus: 'open_now' })).totalCount).toBe(1);
+    vi.setSystemTime(Date.now() + 2000);
+    expect((await getDirectoryPage({ businessStatus: 'open_now' })).totalCount).toBe(0);
+    expect((await getDirectoryPage({ businessStatus: 'closed_now' })).totalCount).toBe(1);
+    expect(reads).toHaveLength(1);
+    rows = [row('edited')];
+    invalidateDirectoryCache();
+    expect(slugs((await getDirectoryPage()).businesses)).toEqual(['edited']);
+    rows = [];
+    vi.setSystemTime(Date.now() + 60_001);
+    expect((await getDirectoryPage()).totalCount).toBe(0);
+    expect(reads).toHaveLength(3);
+  });
+
+  it('shares an in-flight failure, never caches the outage, and retries on the next read', async () => {
+    unavailable = true;
+    const pages = await Promise.all([getDirectoryPage(), getDirectoryPage({ q: 'clinic' })]);
+    expect(pages.map((page) => page.totalCount)).toEqual([0, 0]);
+    expect(reads).toHaveLength(1);
+    expect(directoryCacheSize()).toBe(0);
+    unavailable = false;
+    expect((await getDirectoryPage()).totalCount).toBe(3);
+    expect(reads).toHaveLength(2);
+  });
+});

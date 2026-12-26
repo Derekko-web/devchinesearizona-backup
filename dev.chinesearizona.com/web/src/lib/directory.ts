@@ -860,12 +860,16 @@ async function querySupabaseMostPopularBusinesses(
   return result.error || !result.data ? null : result.data;
 }
 
-function directoryCacheKey(kind: string, filters: DirectoryFilters, options: DirectoryQueryOptions): string {
-  const { site, ...rest } = options;
-  return `${kind}:${(site ?? defaultSiteProfile).key}:${JSON.stringify(filters)}:${JSON.stringify(rest)}`;
+// A public placement only needs its tracking id and two ranking signals.
+// Keep campaign ownership, billing details and private metrics out of this cache.
+function publicListing(business: Business): Business {
+  if (!business.activeDirectoryAdCampaign) return business;
+  const { id, startsAt, remainingBudgetCents } = business.activeDirectoryAdCampaign;
+  return { ...business, activeDirectoryAdCampaign: { id, startsAt, remainingBudgetCents } };
 }
 
-// Cached for a minute and shared across requests (#524); writes clear it.
+// Cache the eligible rows selected by the database, before page-specific
+// filtering or sorting. Locale, paid placement and search never change the SQL.
 async function querySupabaseBusinesses(
   filters: DirectoryFilters,
   options: DirectoryQueryOptions = {}
@@ -874,13 +878,35 @@ async function querySupabaseBusinesses(
     return null;
   }
 
-  const cached = await cachedDirectoryRead(
-    directoryCacheKey('businesses', filters, options),
-    () => loadSupabaseBusinesses(filters, options),
+  if (options.includeNonPublic) {
+    const rows = await loadSupabaseBusinesses(filters, options);
+    return rows && applyClientFilters(rows, filters, options);
+  }
+
+  // Keep every database predicate and its pre-limit ordering in the key.
+  // A city or language may have matches beyond the first unfiltered page.
+  const selection: DirectoryFilters = {
+    city: filters.city,
+    category: filters.category,
+    verifiedOnly: filters.verifiedOnly,
+    language: filters.language,
+    payment: filters.payment,
+    minRating: filters.minRating,
+    newcomerFriendlyOnly: filters.newcomerFriendlyOnly,
+    sort: filters.sort === 'alphabetical' || filters.sort === 'newest' ? filters.sort : 'featured',
+  };
+  const bounds = {
+    excludeSlug: options.excludeSlug,
+    limit: Math.min(options.limit ?? 250, DIRECTORY_PAGE_FETCH_LIMIT),
+  };
+  const site = options.site ?? defaultSiteProfile;
+  const rows = await cachedDirectoryRead(
+    `public-businesses:${site.key}:${JSON.stringify([selection, bounds])}`,
+    () => loadSupabaseBusinesses(selection, bounds),
     { shouldCache: (value) => value !== null }
   );
-  // A fresh array per caller, so no caller can reorder another's results.
-  return cached ? [...cached] : null;
+  // applyClientFilters creates a new array and evaluates open hours at read time.
+  return rows && applyClientFilters(rows, filters, options);
 }
 
 async function loadSupabaseBusinesses(
@@ -900,13 +926,12 @@ async function loadSupabaseBusinesses(
     ...data,
   ]);
 
-  return applyClientFilters(
-    await attachActiveListingPlans(
-      await attachActiveDirectoryAdCampaigns(mergedRows.map(rowToBusiness))
-    ),
-    filters,
-    options
+  const mapped = mergedRows.map(rowToBusiness);
+  const eligible = options.includeNonPublic ? mapped : mapped.filter(isPublicDirectoryBusiness);
+  const businesses = await attachActiveListingPlans(
+    await attachActiveDirectoryAdCampaigns(eligible)
   );
+  return options.includeNonPublic ? businesses : businesses.map(publicListing);
 }
 
 function queryStaticBusinesses(
@@ -1078,7 +1103,8 @@ export async function getDirectoryPage(
 // query fails or finds nothing. A missing record must stay missing.
 async function loadSupabaseBusinessBySlug(
   client: NonNullable<ReturnType<typeof getDirectoryDbClient>>,
-  slug: string
+  slug: string,
+  includeNonPublic = false
 ): Promise<Business | null> {
   let data: DirectoryBusinessRow | null = null;
   for (const fields of SELECT_FIELD_TIERS) {
@@ -1097,8 +1123,11 @@ async function loadSupabaseBusinessBySlug(
     return null;
   }
 
-  const [business] = await attachActiveListingPlans(await attachActiveDirectoryAdCampaigns([rowToBusiness(data)]));
-  return business ?? null;
+  const mapped = rowToBusiness(data);
+  if (!includeNonPublic && !isPublicDirectoryBusiness(mapped)) return null;
+  const [business] = await attachActiveListingPlans(await attachActiveDirectoryAdCampaigns([mapped]));
+  if (!business) return null;
+  return includeNonPublic ? business : publicListing(business);
 }
 
 export async function getDirectoryBusinessBySlug(slug: string, options: DirectoryQueryOptions = {}): Promise<Business | undefined> {
@@ -1133,18 +1162,16 @@ export async function getDirectoryBusinessBySlug(slug: string, options: Director
 
   const client = getDirectoryDbClient();
   if (client) {
+    if (options.includeNonPublic) {
+      return (await loadSupabaseBusinessBySlug(client, slug, true)) ?? undefined;
+    }
     const business = await cachedDirectoryRead(
       `business:${site.key}:${slug}`,
       () => loadSupabaseBusinessBySlug(client, slug),
       { shouldCache: (value) => value !== null }
     );
 
-    if (business) {
-      if (options.includeNonPublic || isPublicDirectoryBusiness(business)) {
-        return business;
-      }
-      return undefined;
-    }
+    return business ?? undefined;
   }
 
   return undefined;
@@ -1199,7 +1226,7 @@ export async function getDirectoryBusinessCategoriesBySlug(
 export async function getDirectoryFilterOptions(site: SiteProfile = defaultSiteProfile) {
   const [categories, businesses] = await Promise.all([
     getDirectoryCategories(site),
-    getDirectoryBusinesses({}, { limit: 500, site }),
+    getDirectoryBusinesses({}, { limit: DIRECTORY_PAGE_FETCH_LIMIT, site }),
   ]);
 
   const cities = Array.from(new Set(businesses.map((business) => business.city))).sort((left, right) =>
