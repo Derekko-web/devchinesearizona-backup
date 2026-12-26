@@ -6,14 +6,14 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: deploy builds and ships a SHA. rollback switches back to the previous release in seconds.
+        description: Deploy a reviewed revision or restore a retained release through its readiness checks.
         type: choice
         options:
           - deploy
           - rollback
         default: deploy
       sha:
-        description: Full commit SHA. Deploy defaults to the SHA dev is running now. Rollback defaults to the previous release.
+        description: Use the full reviewed SHA. Blank uses current dev for deploy or pending recovery then previous for rollback.
         required: false
 
 permissions:

@@ -15,7 +15,7 @@
 #   previous -> releases/<y> what `rollback` switches back to
 #
 # The live site keeps serving the old release while the new one builds. A
-# rollback only moves the `current` link and restarts pm2, so it takes seconds.
+# rollback uses a retained build and still requires readiness, restart and public checks.
 # Run by .github/workflows/deploy-prod.yml. Do not edit /var/www by hand.
 set -euo pipefail
 
@@ -41,6 +41,7 @@ SHARED_DIR="$PROD_ROOT/shared"
 CURRENT_LINK="$PROD_ROOT/current"
 PREVIOUS_LINK="$PROD_ROOT/previous"
 HISTORY_FILE="$RELEASES_DIR/.history"
+RECOVERY_FILE="$SHARED_DIR/.pending-rollback"
 PM2_CONFIG="$SHARED_DIR/main-ecosystem.config.cjs"
 HEALTH_URL="http://127.0.0.1:$APP_PORT/api/health"
 HOME_URL="http://127.0.0.1:$APP_PORT/"
@@ -211,6 +212,7 @@ build_release() {
     export_release_env "$sha" || exit 1
     # set -e is off inside `if !`, so chain the steps explicitly.
     directory_release_settings prepare "$sha" &&
+      { [ -z "$pending_target" ] || [ "$DIRECTORY_SOURCE" = snapshot ]; } &&
       npm ci && npm run build &&
       directory_release_settings record "$sha"
   ); then
@@ -376,6 +378,50 @@ prune_releases() {
   done
 }
 
+# The current link changes before PM2 starts. A failed start, check or save
+# must be retryable even if the link already names the requested release.
+# Only release names are recorded, never a copy of the runtime environment.
+read_recovery() {
+  local current="$1" entry
+  pending_target=""
+  if [ ! -e "$RECOVERY_FILE" ] && [ ! -L "$RECOVERY_FILE" ]; then
+    return 0
+  fi
+  [ -f "$RECOVERY_FILE" ] && [ ! -L "$RECOVERY_FILE" ] ||
+    fail "Invalid recovery record. Review it before continuing."
+  entry="$(cat "$RECOVERY_FILE")"
+  local pattern="^(manual|automatic|replacement) ([0-9a-f]{40}|$LEGACY_RELEASE) ([0-9a-f]{40}|$LEGACY_RELEASE)$"
+  [[ "$entry" =~ $pattern ]] || fail "Invalid recovery record. Review it before continuing."
+  pending_kind="${BASH_REMATCH[1]}"
+  pending_from="${BASH_REMATCH[2]}"
+  pending_target="${BASH_REMATCH[3]}"
+  if [ "$pending_from" = "$pending_target" ] ||
+     { [ "$current" != "$pending_from" ] && [ "$current" != "$pending_target" ]; }; then
+    fail "Recovery record disagrees with the selected release. Review it before continuing."
+  fi
+}
+
+record_recovery() {
+  local kind="$1" from="$2" target="$3" record
+  # With the build lock held, replace the complete record in a single rename
+  # before modifying any link or deleting the previous PM2 process.
+  record="$(mktemp "$SHARED_DIR/.rollback.XXXXXXXX")" || return 1
+  printf '%s %s %s\n' "$kind" "$from" "$target" > "$record" &&
+    mv -f "$record" "$RECOVERY_FILE" || return 1
+}
+
+finish_recovery() {
+  local kind="$1" from="$2" target="$3"
+  go_live "$target" || return 1
+  # A failed deployment is never promoted to the previous good release.
+  if [ "$kind" = manual ]; then
+    ln -sfn "releases/$from" "$PREVIOUS_LINK" || return 1
+  elif [ "$kind" = replacement ]; then
+    record_history "$target" || return 1
+  fi
+  rm -f "$RECOVERY_FILE" || return 1
+}
+
 cmd_deploy() {
   local sha="${1:-}"
   local before
@@ -384,6 +430,10 @@ cmd_deploy() {
   acquire_build_lock
   bootstrap
   before="$(link_name "$CURRENT_LINK")"
+  read_recovery "$before"
+  if [ -n "$pending_target" ] && { [ "$sha" = "$pending_target" ] || [ "$sha" = "$pending_from" ]; }; then
+    fail "Use rollback to retry $pending_target before deploying either recorded release."
+  fi
   # build_release removes incomplete folders. Never rebuild a serving folder.
   if [ "$before" = "$sha" ] && [ ! -f "$RELEASES_DIR/$sha/.deploy-complete" ]; then
     fail "Current release lacks its build marker. The live site was not touched."
@@ -391,6 +441,20 @@ cmd_deploy() {
   build_release "$sha"
   # Reject a cached build with changed settings before moving the live link.
   directory_release_settings activate "$sha" || fail "Review the release settings and use a fresh build. The live site was not touched."
+
+  # If the pending release cannot be repaired, a separately approved, fully
+  # checked read-only build can restore service. Never automatically fall back
+  # to an unverified or writable release during this recovery.
+  if [ -n "$pending_target" ]; then
+    [ "$DIRECTORY_SOURCE" = snapshot ] ||
+      fail "Retry rollback to $pending_target or deploy a distinct reviewed snapshot."
+    check_release "$sha" || fail "Snapshot readiness failed. The pending recovery was preserved."
+    record_recovery replacement "$before" "$sha" &&
+      finish_recovery replacement "$before" "$sha" ||
+      fail "Read-only recovery failed. Check service and retry the pending rollback."
+    log "Read-only service restored. Verify both releases before the next deployment."
+    return 0
+  fi
 
   if [ -n "$before" ] && [ "$before" != "$sha" ] && ! (directory_release_settings restore "$before"); then
     fail "Cannot verify the rollback settings for $before. The live site was not touched."
@@ -407,24 +471,27 @@ cmd_deploy() {
     return 0
   fi
 
+  # Persist the last known release before activation. An interrupted SSH run
+  # must leave the same recovery path as an explicit start or smoke failure.
+  is_legacy "$before" || require_sha "$before"
+  record_recovery automatic "$sha" "$before" ||
+    fail "Could not save the recovery record. The live site was not touched."
   # `previous` only moves once the new release passes its checks.
   if go_live "$sha"; then
     if [ -n "$before" ] && [ "$before" != "$sha" ]; then
       ln -sfn "releases/$before" "$PREVIOUS_LINK"
     fi
-    repair_local_articles "$sha"
     record_history "$sha"
+    rm -f "$RECOVERY_FILE"
+    repair_local_articles "$sha"
     prune_releases
     log "Deployed $sha to $SITE_URL."
     return 0
   fi
 
-  if [ -z "$before" ] || [ "$before" = "$sha" ]; then
-    fail "Deploy of $sha failed its checks and there is no other release to switch back to."
-  fi
-
   log "Deploy of $sha failed its checks; switching back to $before."
-  if directory_release_settings restore "$before" && check_release "$before" && go_live "$before"; then
+  if directory_release_settings restore "$before" && check_release "$before" &&
+     finish_recovery automatic "$sha" "$before"; then
     log "Switched back to $before. The site is serving the release it had before this deploy."
   else
     log "The switch back to $before also failed its checks. Check $SITE_URL now."
@@ -434,7 +501,7 @@ cmd_deploy() {
 
 cmd_rollback() {
   local target="${1:-}"
-  local current
+  local current kind=manual from
 
   # Serialize manual recovery with the dev build and production activation.
   # Automatic recovery is already inside cmd_deploy's critical section.
@@ -444,7 +511,17 @@ cmd_rollback() {
     fail "No current release; nothing to roll back."
   fi
 
-  if [ -n "$target" ]; then
+  from="$current"
+  read_recovery "$current"
+  if [ -n "$pending_target" ]; then
+    if [ -n "$target" ] && [ "$target" != "$pending_target" ]; then
+      fail "An earlier recovery is incomplete. Only retry $pending_target."
+    fi
+    from="$pending_from"
+    target="$pending_target"
+    kind="$pending_kind"
+    log "Retrying incomplete recovery to $target."
+  elif [ -n "$target" ]; then
     require_sha "$target"
   else
     target="$(link_name "$PREVIOUS_LINK")"
@@ -453,7 +530,9 @@ cmd_rollback() {
     fi
   fi
 
-  if [ "$target" = "$current" ]; then
+  is_legacy "$target" || require_sha "$target"
+  is_legacy "$from" || require_sha "$from"
+  if [ "$target" = "$from" ]; then
     fail "$target is already live."
   fi
   if [ ! -e "$RELEASES_DIR/$target" ]; then
@@ -466,12 +545,14 @@ cmd_rollback() {
   log "Rolling back from $current to $target."
   # A rollback restores the old build's choices after a shared env change.
   directory_release_settings restore "$target" || fail "Missing or invalid settings for $target. The live site was not touched."
-  check_release "$target" || fail "Rollback build or directory readiness failed. The live site was not touched."
-  if ! go_live "$target"; then
-    fail "Rollback to $target failed its checks. Check $SITE_URL now."
+  if [ "$kind" = replacement ] && [ "$DIRECTORY_SOURCE" != snapshot ]; then
+    fail "A pending replacement must remain read only."
   fi
-  ln -sfn "releases/$current" "$PREVIOUS_LINK"
-  log "Rolled back to $target. Roll back again to return to $current."
+  check_release "$target" || fail "Rollback build or directory readiness failed. The live site was not touched."
+  if ! record_recovery "$kind" "$from" "$target" || ! finish_recovery "$kind" "$from" "$target"; then
+    fail "Rollback to $target failed. Check $SITE_URL now. Keep writes paused and retry the same rollback."
+  fi
+  log "Recovered $target and passed its checks."
 }
 
 case "${1:-}" in

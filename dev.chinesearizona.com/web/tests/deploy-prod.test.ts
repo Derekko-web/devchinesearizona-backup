@@ -19,6 +19,10 @@ const LEGACY = 'legacy-20260517';
 // Stand-ins for the VPS tools. pm2 "start" records which folder `current`
 // resolves to and the GIT_SHA it was given; curl answers from that record.
 const stubs: Record<string, string> = {
+  mktemp: `#!/usr/bin/env bash
+if [ "\${FAIL_RECOVERY_RECORD:-}" = yes ] && [[ "$1" == *"/.rollback."* ]]; then exit 1; fi
+exec /usr/bin/mktemp "$@"
+`,
   flock: '#!/usr/bin/env bash\nexit "${FLOCK_STATUS:-0}"\n',
   npm: `#!/usr/bin/env bash
 echo "npm $* sha=\${SMOKE_EXPECTED_GIT_SHA:-\${GIT_SHA:-}} base=\${SMOKE_BASE_URL:-} skip=\${SMOKE_SKIP_PUBLIC_DOMAINS:-} storage=\${RADAR_STORAGE_MODE:-unset} source=\${DIRECTORY_SOURCE:-default} mode=\${SMOKE_EXPECTED_DIRECTORY_MODE:-default} floor=\${SMOKE_MIN_DIRECTORY_COUNT:-default}" >> "$STUB_LOG"
@@ -36,10 +40,16 @@ exit 0
 echo "pm2 $*" >> "$STUB_LOG"
 case "$1" in
   describe) [ -f "$PM2_STATE" ]; exit $? ;;
-  delete) rm -f "$PM2_STATE" ;;
+  delete)
+    if [ -f "$PROD_ROOT/shared/.pending-rollback" ]; then
+      echo "before delete $(cat "$PROD_ROOT/shared/.pending-rollback")" >> "$STUB_LOG"
+    fi
+    rm -f "$PM2_STATE" ;;
   start)
+    if [ "\${GIT_SHA:-}" = "\${FAIL_START_SHA:-none}" ]; then exit 1; fi
     echo "running source=\${DIRECTORY_SOURCE:-default} id=\${NEXT_DEPLOYMENT_ID:-none}" >> "$STUB_LOG"
     printf '%s %s\\n' "$(cd -P "$PROD_ROOT/current" && pwd -P)" "\${GIT_SHA:-}" > "$PM2_STATE" ;;
+  save) if [ "\${GIT_SHA:-}" = "\${FAIL_SAVE_SHA:-none}" ]; then exit 1; fi ;;
 esac
 exit 0
 `,
@@ -431,6 +441,135 @@ describe('production directory release settings', () => {
     expect(stubLog().match(/^pm2 start/gm)).toHaveLength(2);
     expect(stubLog().match(/^pm2 save/gm)).toHaveLength(1);
     expect(stubLog().trim().split('\n').at(-1)).toBe('check ' + first + ' snapshot');
+    // A later retry must target the previous known release, even if its
+    // first check failed before the script got as far as moving the link.
+    expect(run(['rollback']).status).toBe(0);
+    expect(pm2State().sha).toBe(first);
+    expect(link('previous')).toBe('releases/' + LEGACY);
+  });
+
+  it.each(['FAIL_START_SHA', 'FAIL_SMOKE_SHA', 'FAIL_SAVE_SHA'])(
+    'can retry the approved read-only switch after %s without reviving writes', (failure) => {
+      const first = releaseWithSettings('read-only');
+      const second = releaseWithSettings('writable');
+      approve('DIRECTORY_SOURCE=snapshot\nSMOKE_MIN_DIRECTORY_COUNT=175\n');
+      deploy(first);
+      approve('DIRECTORY_SOURCE=local\nSMOKE_MIN_DIRECTORY_COUNT=200\n');
+      deploy(second);
+      const builds = stubLog().match(/^npm run build/gm);
+      const interrupted = run(['rollback'], { [failure]: first });
+      expect(interrupted.status).not.toBe(0);
+      expect(link('current')).toBe('releases/' + first);
+      expect(fs.existsSync(stateFile)).toBe(failure !== 'FAIL_START_SHA');
+      expect(interrupted.stderr).toContain('retry');
+      const attempts = stubLog().match(/^pm2 start/gm);
+      expect(run(['rollback', second]).status).not.toBe(0);
+      expect(run(['rollback', first], { FAIL_CHECK_SHA: first }).status).not.toBe(0);
+      expect(stubLog().match(/^pm2 start/gm)).toEqual(attempts);
+      const retried = run(['rollback', first]);
+      expect(retried.status, retried.stderr).toBe(0);
+      expect(pm2State()).toEqual({ dir: fs.realpathSync(release(first)), sha: first });
+      expect(link('previous')).toBe('releases/' + second);
+      expect(smokes().at(-1)).toContain('source=snapshot mode=snapshot floor=175');
+      expect(stubLog().match(/^npm run build/gm)).toEqual(builds);
+      expect(stubLog().match(/running source=local/g)).toHaveLength(1);
+      expect(run(['rollback', first]).status).not.toBe(0);
+      expect(stubLog().match(/^pm2 start/gm)).toHaveLength(4);
+    }
+  );
+
+  it('recovers an interrupted automatic fallback without making the failed deployment previous', () => {
+    const first = releaseWithSettings('read-only');
+    const second = releaseWithSettings('writable');
+    approve('DIRECTORY_SOURCE=snapshot');
+    deploy(first);
+    const previous = link('previous');
+    approve('DIRECTORY_SOURCE=local');
+    expect(run(['deploy', second], { FAIL_SMOKE_SHA: second, FAIL_START_SHA: first }).status).not.toBe(0);
+    expect(link('current')).toBe('releases/' + first);
+    expect(fs.existsSync(stateFile)).toBe(false);
+    const retried = run(['rollback']);
+    expect(retried.status, retried.stderr).toBe(0);
+    expect(pm2State().sha).toBe(first);
+    expect(link('previous')).toBe(previous);
+    expect(smokes().at(-1)).toContain('source=snapshot');
+    expect(stubLog().match(/^pm2 save/gm)).toHaveLength(2);
+  });
+
+  it('will not start an incomplete recovery if its saved settings have disappeared', () => {
+    const first = releaseWithSettings('first');
+    const second = releaseWithSettings('second');
+    approve('DIRECTORY_SOURCE=snapshot');
+    deploy(first);
+    deploy(second);
+    expect(run(['rollback'], { FAIL_START_SHA: first }).status).not.toBe(0);
+    fs.unlinkSync(path.join(runtimeRoot, 'directory-releases', first + '.json'));
+    expect(run(['rollback']).status).not.toBe(0);
+    expect(stubLog().match(/^pm2 start/gm)).toHaveLength(3);
+    expect(fs.existsSync(stateFile)).toBe(false);
+  });
+
+  // This single recovery history spans eleven shell invocations with real
+  // temporary Git repositories. Keep the longer budget local to this scenario.
+  it('preserves a pending recovery until a distinct checked read-only replacement is ready', { timeout: 30_000 }, () => {
+    const first = releaseWithSettings('first');
+    const second = releaseWithSettings('second');
+    const replacement = releaseWithSettings('fresh snapshot');
+    approve('DIRECTORY_SOURCE=snapshot');
+    deploy(first);
+    approve('DIRECTORY_SOURCE=local');
+    deploy(second);
+    expect(run(['rollback'], { FAIL_START_SHA: first }).status).not.toBe(0);
+    const marker = path.join(prodRoot, 'shared', '.pending-rollback');
+    const pending = fs.readFileSync(marker, 'utf8');
+    for (const target of [first, second, replacement]) {
+      expect(run(['deploy', target]).status).not.toBe(0);
+    }
+    expect(stubLog()).not.toContain('npm run build sha=' + replacement);
+    expect(fs.existsSync(path.join(runtimeRoot, 'directory-releases', replacement + '.json'))).toBe(false);
+    approve('DIRECTORY_SOURCE=snapshot');
+    expect(run(['deploy', replacement], { FAIL_CHECK_SHA: replacement }).status).not.toBe(0);
+    expect(fs.readFileSync(marker, 'utf8')).toBe(pending);
+    expect(fs.existsSync(stateFile)).toBe(false);
+    expect(run(['deploy', replacement], { FAIL_SMOKE_SHA: replacement }).status).not.toBe(0);
+    expect(link('current')).toBe('releases/' + replacement);
+    expect(run(['rollback']).status).toBe(0);
+    expect(pm2State().sha).toBe(replacement);
+    expect(fs.existsSync(marker)).toBe(false);
+    expect(stubLog().match(/running source=local/g)).toHaveLength(1);
+    deploy(releaseWithSettings('next'));
+    deploy(releaseWithSettings('latest'));
+    expect(fs.existsSync(release(replacement))).toBe(true);
+  });
+
+  it('records automatic fallback before deleting any process and refuses to switch without that record', () => {
+    const [first, second] = shas;
+    deploy(first);
+    const failed = run(['deploy', second], { FAIL_RECOVERY_RECORD: 'yes' });
+    expect(failed.status).not.toBe(0);
+    expect(link('current')).toBe('releases/' + first);
+    expect(link('previous')).toBe('releases/' + LEGACY);
+    expect(pm2State().sha).toBe(first);
+    expect(stubLog().match(/^pm2 delete/gm)).toHaveLength(1);
+    deploy(second);
+    expect(stubLog()).toContain('before delete automatic ' + second + ' ' + first);
+    expect(fs.existsSync(path.join(prodRoot, 'shared', '.pending-rollback'))).toBe(false);
+    expect(run(['rollback'], { FAIL_RECOVERY_RECORD: 'yes' }).status).not.toBe(0);
+    expect(pm2State().sha).toBe(second);
+    expect(link('current')).toBe('releases/' + second);
+  });
+
+  it('stops before making changes if recovery information is inconsistent', () => {
+    deploy(shas[0]);
+    const marker = path.join(prodRoot, 'shared', '.pending-rollback');
+    const before = pm2State();
+    for (const value of ['invalid', 'manual ' + shas[0] + ' ' + shas[0], 'automatic ' + shas[2] + ' ' + shas[1]]) {
+      writeFile(marker, value + '\n');
+      expect(run(['rollback']).status).not.toBe(0);
+      expect(run(['deploy', shas[1]]).status).not.toBe(0);
+      expect(pm2State()).toEqual(before);
+    }
+    expect(stubLog().match(/^pm2 start/gm)).toHaveLength(1);
   });
 
   it('does not switch to a release with a missing rollback record', () => {
