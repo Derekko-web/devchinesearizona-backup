@@ -27,63 +27,170 @@ describe('Deploy Dev SSH setup', () => {
   });
 });
 
-describe('Deploy Dev rollback', () => {
-  it('restores the previous checkout if post-reload smoke fails', () => {
+describe('Deploy Dev activation and recovery', () => {
+  // Exercise the actual workflow shell. Only the selector reads a synthetic
+  // environment file. Every network, build, service and Git command is a stub.
+  function rehearse(failure: string, same = false) {
     const workflow = fs.readFileSync(workflowPath, 'utf8');
+    const start = workflow.indexOf('directory_release_settings() {');
+    const finish = workflow.indexOf('\n          REMOTE', start);
+    expect(start).toBeGreaterThan(0);
+    expect(finish).toBeGreaterThan(start);
+    const script = workflow.slice(start, finish).replace(/^ {10}/gm, '').replaceAll('/var/www', '"$TEST_ROOT"');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'deploy-dev-settings-'));
+    try {
+      const web = path.join(root, 'dev.chinesearizona.com', 'web');
+      const settings = 'scripts/directory/release-settings.mjs';
+      fs.mkdirSync(path.dirname(path.join(web, settings)), { recursive: true });
+      fs.copyFileSync(path.join(process.cwd(), settings), path.join(web, settings));
+      for (const file of ['.next/BUILD_ID', 'node_modules/next/dist/bin/next', 'ecosystem.config.cjs']) {
+        fs.mkdirSync(path.dirname(path.join(web, file)), { recursive: true });
+        fs.writeFileSync(path.join(web, file), 'synthetic');
+      }
+      const approved = failure === 'same-ok' ? 'DIRECTORY_SOURCE=snapshot\nSMOKE_MIN_DIRECTORY_COUNT=85'
+        : 'DIRECTORY_SOURCE=local\nSMOKE_MIN_DIRECTORY_COUNT=200';
+      fs.writeFileSync(path.join(web, '.env.local'), approved);
+      const records = path.join(root, 'runtime', 'directory-releases');
+      fs.mkdirSync(records, { recursive: true });
+      const prior = path.join(records, 'old.json');
+      if (failure !== 'missing-record') {
+        fs.writeFileSync(prior, JSON.stringify({ source: 'snapshot', mode: 'snapshot', minimum: '85' }));
+      }
+      const stubs = `
+        set -euo pipefail
+        previous_sha=old
+        head=old
+        generated_data_paths=(unused)
+        runtime_data_root="$TEST_ROOT/runtime"
+        git() {
+          if [ "$1" = rev-parse ]; then
+            if [ "$2" = HEAD ]; then echo "$head"; else echo tip; fi
+          elif [ "$1" = checkout ]; then
+            if [ "$4" = old ] && [ "$FAILURE" = checkout ]; then return 1; fi
+            if [ "$4" = old ] && [ "$FAILURE" = stale-head ]; then return 0; fi
+            head="$4"
+          fi
+          return 0
+        }
+        log_settings() {
+          echo "$1 $GIT_SHA $NEXT_DEPLOYMENT_ID $SMOKE_EXPECTED_GIT_SHA $DIRECTORY_SOURCE $SMOKE_EXPECTED_DIRECTORY_MODE $SMOKE_MIN_DIRECTORY_COUNT" >> "$TEST_ROOT/log"
+        }
+        node() {
+          if [ "$1" = scripts/directory/release-settings.mjs ]; then command node "$@"; return; fi
+          if [ "$1" = scripts/directory/check-release.mjs ]; then
+            log_settings probe
+            [ "$FAILURE" != "$GIT_SHA-probe" ] || return 1
+          fi
+          return 0
+        }
+        pm2() { log_settings "$1"; }
+        npm() {
+          if [ "$1" = ci ] && [ "$FAILURE" = "$GIT_SHA-ci" ]; then return 1; fi
+          if [ "$1" = run ] && [ "$2" = build ]; then
+            log_settings build
+            [ "$FAILURE" != "$GIT_SHA-build" ] || return 1
+          fi
+          if [ "$1" = run ] && [ "$2" = smoke:dev ]; then
+            log_settings smoke
+            [ "$FAILURE" = success ] || [ "$GIT_SHA" = old ] || return 1
+            [ "$FAILURE" != old-smoke ] || return 1
+          fi
+          return 0
+        }
+      `;
+      const result = spawnSync('bash', ['-c', stubs + '\n' + script], {
+        cwd: root, encoding: 'utf8', env: { NODE_ENV: 'production', PATH: process.env.PATH, TEST_ROOT: root,
+          DEPLOY_SHA: same ? 'old' : 'new', FAILURE: failure,
+          DIRECTORY_SOURCE: 'database', SMOKE_EXPECTED_DIRECTORY_MODE: 'database', SMOKE_MIN_DIRECTORY_COUNT: '1' },
+      });
+      const log = path.join(root, 'log');
+      const lines = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : [];
+      if (failure !== 'missing-record') {
+        expect(JSON.parse(fs.readFileSync(prior, 'utf8'))).toEqual({ source: 'snapshot', mode: 'snapshot', minimum: '85' });
+      }
+      return { ...result, lines };
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  }
 
-    expect(workflow).toContain('previous_sha="$(git rev-parse HEAD)"');
-    expect(workflow).toContain('rollback_to_previous_sha()');
-    expect(workflow).toContain('Smoke failed; rolling back to previous SHA $previous_sha.');
-    expect(workflow).toContain('git checkout --force -B main "$previous_sha"');
-    expect(workflow).toContain('git checkout --force --detach "$previous_sha"');
-    expect(workflow).toContain('export GIT_SHA="$previous_sha"');
-    expect(workflow).toContain('rollback_to_previous_sha || true');
+  it('validates the assembled release before PM2 and saves only after smoke', () => {
+    const run = rehearse('success');
+    expect(run.status, run.stderr).toBe(0);
+    expect(run.lines).toEqual(['build', 'probe', 'startOrReload', 'smoke', 'save']
+      .map((step) => step + ' new new new local local 200'));
   });
-});
 
-describe('Deploy Dev readiness', () => {
-  it('waits for the reloaded app to serve the deployed SHA before smoke', () => {
+  it('uses the approved dev source, floor and SHA throughout automatic recovery', () => {
+    const run = rehearse('smoke');
+    expect(run.status, run.stderr).toBe(1);
+    expect(run.lines).toEqual([
+      ...['build', 'probe', 'startOrReload', 'smoke'].map((step) => step + ' new new new local local 200'),
+      ...['build', 'probe', 'startOrReload', 'smoke', 'save'].map((step) => step + ' old old old snapshot snapshot 85'),
+    ]);
+  });
+
+  it.each(['checkout', 'stale-head', 'old-ci', 'old-build', 'old-probe'])(
+    'stops before restarting an incomplete rollback after %s fails', (failure) => {
+      const run = rehearse(failure);
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain('Rollback failed');
+      expect(run.lines).not.toContain('startOrReload old old old snapshot snapshot 85');
+      expect(run.lines.some((line) => line.startsWith('save '))).toBe(false);
+    }
+  );
+
+  it.each(['new-ci', 'new-build', 'new-probe', 'missing-record'])(
+    'leaves PM2 alone after a failed initial %s', (failure) => {
+      const run = rehearse(failure);
+      expect(run.status).toBe(1);
+      expect(run.lines.some((line) => /^(startOrReload|save) /.test(line))).toBe(false);
+      if (failure === 'missing-record') expect(run.lines).toEqual([]);
+    }
+  );
+
+  it('never persists an unsuccessful recovery', () => {
+    const run = rehearse('old-smoke');
+    expect(run.stderr).toContain('Rollback failed');
+    expect(run.lines.at(-1)).toBe('smoke old old old snapshot snapshot 85');
+  });
+
+  it('only rechecks an unchanged SHA and refuses changed settings before rebuilding', () => {
+    const changed = rehearse('same-conflict', true);
+    expect(changed.status).toBe(1);
+    expect(changed.lines).toEqual([]);
+    const same = rehearse('same-ok', true);
+    expect(same.status, same.stderr).toBe(0);
+    expect(same.lines).toEqual(['probe old old old snapshot snapshot 85', 'smoke old old old snapshot snapshot 85']);
+  });
+
+  it('verifies the checkout and waits for the pinned SHA before both smokes', () => {
     const workflow = fs.readFileSync(workflowPath, 'utf8');
-
-    expect(workflow).toContain('wait_for_app_ready()');
+    expect(workflow).toContain('previous_sha="$(git rev-parse HEAD)"');
+    expect(workflow).toContain('git checkout --force -B main "$previous_sha" || return 1');
+    expect(workflow).toContain('git checkout --force --detach "$previous_sha" || return 1');
     expect(workflow).toContain('app_health_url="http://127.0.0.1:3002/api/health"');
     expect(workflow).toContain('body && body.gitSha === expected');
-
-    const deployReload = workflow.indexOf('export GIT_SHA="$DEPLOY_SHA"');
-    const deployWait = workflow.indexOf('wait_for_app_ready "$DEPLOY_SHA" || true');
-    const deploySmoke = workflow.indexOf('if ! npm run smoke:dev; then');
-    expect(deployReload).toBeGreaterThan(-1);
-    expect(deployWait).toBeGreaterThan(deployReload);
-    expect(deploySmoke).toBeGreaterThan(deployWait);
-  });
-
-  it('smokes the rollback against the rolled-back SHA after it is serving', () => {
-    const workflow = fs.readFileSync(workflowPath, 'utf8');
-    const rollbackStart = workflow.indexOf('rollback_to_previous_sha() {');
-    const rollbackEnd = workflow.indexOf('if ! npm run smoke:dev; then');
-    const rollback = workflow.slice(rollbackStart, rollbackEnd);
-
-    expect(rollbackStart).toBeGreaterThan(-1);
-    expect(rollback).toContain('export SMOKE_EXPECTED_GIT_SHA="$previous_sha"');
-
-    const rollbackWait = rollback.indexOf('wait_for_app_ready "$previous_sha" || true');
-    const rollbackSmoke = rollback.indexOf('npm run smoke:dev');
-    expect(rollbackWait).toBeGreaterThan(rollback.indexOf('pm2 startOrReload'));
-    expect(rollbackSmoke).toBeGreaterThan(rollbackWait);
+    for (const target of ['previous_sha', 'DEPLOY_SHA']) {
+      const wait = workflow.indexOf('wait_for_app_ready "$' + target + '" || return 1');
+      expect(wait).toBeGreaterThan(workflow.lastIndexOf('pm2 startOrReload', wait));
+      expect(workflow.indexOf('npm run smoke:dev', wait)).toBeGreaterThan(wait);
+    }
   });
 });
+
 
 describe('Deploy Dev build hygiene', () => {
   it('clears stale next dev types before every VPS build', () => {
     const workflow = fs.readFileSync(workflowPath, 'utf8');
     const lines = workflow.split('\n').map((line) => line.trim());
-    const buildLines = lines.flatMap((line, index) => (line === 'npm run build' ? [index] : []));
+    const buildLines = lines.flatMap((line, index) => (line === 'npm run build || return 1' ? [index] : []));
 
     // One build for the deploy, one for the rollback.
     expect(buildLines).toHaveLength(2);
     for (const buildLine of buildLines) {
       const preceding = lines.slice(Math.max(0, buildLine - 3), buildLine);
-      expect(preceding).toContain('rm -rf .next/dev');
+      expect(preceding).toContain('rm -rf .next/dev || return 1');
     }
   });
 });
@@ -181,9 +288,9 @@ describe('Deploy Dev dirty tree guard', () => {
 describe('Deploy Dev local article repair', () => {
   it('repairs the runtime local article list after the new code serves and before smoke', () => {
     const workflow = fs.readFileSync(workflowPath, 'utf8');
-    const wait = workflow.indexOf('wait_for_app_ready "$DEPLOY_SHA" || true');
+    const wait = workflow.indexOf('wait_for_app_ready "$DEPLOY_SHA" || return 1');
     const repair = workflow.indexOf('node scripts/arizona_radar/restore_local_articles_runtime.cjs');
-    const smoke = workflow.indexOf('if ! npm run smoke:dev; then');
+    const smoke = workflow.indexOf('npm run smoke:dev', repair);
 
     expect(wait).toBeGreaterThan(-1);
     expect(repair).toBeGreaterThan(wait);
@@ -200,7 +307,7 @@ describe('Deploy Dev smoke scope', () => {
     expect(skip).toBeGreaterThan(-1);
     // Set before both the rollback smoke and the main smoke.
     expect(skip).toBeLessThan(workflow.indexOf('rollback_to_previous_sha() {'));
-    expect(skip).toBeLessThan(workflow.indexOf('if ! npm run smoke:dev; then'));
+    expect(skip).toBeLessThan(workflow.indexOf('npm run smoke:dev'));
   });
 });
 

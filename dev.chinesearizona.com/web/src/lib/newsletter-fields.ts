@@ -2,6 +2,10 @@
 
 export const NEWSLETTER_UNSUBSCRIBE_PATH = '/newsletter/unsubscribe';
 
+export function isNewsletterUnsubscribePath(path: string) {
+  return path.replace(/^\/zh(?=\/)/, '').replace(/\/$/, '') === NEWSLETTER_UNSUBSCRIBE_PATH;
+}
+
 // A hidden field people never see; bots that fill every input fill it too.
 export const NEWSLETTER_HONEYPOT_FIELD = 'website';
 
