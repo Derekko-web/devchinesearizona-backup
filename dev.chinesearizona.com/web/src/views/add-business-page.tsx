@@ -161,7 +161,7 @@ export async function AddBusinessPageView({
   // Shown under the sign-in card only (#615): once signed in, the form says the same
   // by its Send button.
   const claimNextSteps = (
-    <div className="border-y border-[#d9cbbd] bg-[#f7f1e8]">
+    <div key="claim-next-steps" className="border-y border-[#d9cbbd] bg-[#f7f1e8]">
       <h2 className="border-b border-[#ded2c5] p-5 text-xl font-semibold leading-tight text-[#2c2722] [font-family:var(--font-display)]">
         {locale === 'zh' ? '接下來會怎樣' : 'What happens next'}
       </h2>
