@@ -6,7 +6,8 @@ import {
   isDiscoveryCategory,
   isDiscoveryQueueStatus,
 } from '@/lib/discovery-taxonomy';
-import { getSupabaseServiceClient } from '@/lib/supabase';
+import { isReadOnlyDirectory } from '@/lib/directory-mode';
+import { getDataServiceClient } from '@/lib/directory-database';
 import type {
   DiscoverAdminQueueItem,
   DiscoverArticle,
@@ -226,7 +227,7 @@ export function getDiscoveryCategory(slug: DiscoveryCategory) {
 }
 
 export async function getDiscoverAdminQueue(): Promise<DiscoverAdminQueueItem[]> {
-  const serviceClient = getSupabaseServiceClient();
+  const serviceClient = getDataServiceClient();
   if (!serviceClient) {
     return buildSeedQueue();
   }
@@ -276,7 +277,8 @@ export async function getPublishedDiscoverArticles(
     featuredOnly?: boolean;
   } = {}
 ): Promise<DiscoverArticle[]> {
-  const serviceClient = getSupabaseServiceClient();
+  if (isReadOnlyDirectory()) return [];
+  const serviceClient = getDataServiceClient();
   const limit = options.limit ?? 0;
 
   if (!serviceClient) {
@@ -365,7 +367,7 @@ export async function createOrRefreshDiscoverCandidate(input: {
   collectorRunId?: string;
   collectorNotes?: string;
 }): Promise<DiscoverVideoCandidate> {
-  const serviceClient = getSupabaseServiceClient();
+  const serviceClient = getDataServiceClient();
   if (!serviceClient) {
     throw new Error('Supabase service configuration is required to create discover candidates.');
   }
@@ -436,7 +438,7 @@ export async function createOrRefreshDiscoverCandidate(input: {
 }
 
 export async function upsertDiscoverArticle(input: DiscoverArticleInput): Promise<DiscoverArticle> {
-  const serviceClient = getSupabaseServiceClient();
+  const serviceClient = getDataServiceClient();
   if (!serviceClient) {
     throw new Error('Supabase service configuration is required to save Discover Arizona articles.');
   }

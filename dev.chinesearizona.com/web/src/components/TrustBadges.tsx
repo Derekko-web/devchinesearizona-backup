@@ -7,6 +7,7 @@ type TrustBadgesProps = {
   mostPopular?: boolean;
   // Pass hasChineseSpokenLanguage(business.languages), not the bilingual column.
   bilingual?: boolean;
+  languageNote?: string;
   sponsored?: boolean;
   trustLevel?: ListingTrustLevel;
   status?: DirectoryStatus;
@@ -31,6 +32,7 @@ export function TrustBadges({
   locale,
   mostPopular,
   bilingual,
+  languageNote,
   sponsored,
   trustLevel,
   status,
@@ -59,7 +61,7 @@ export function TrustBadges({
       ) : null}
       {bilingual ? (
         <span className="inline-flex items-center rounded-full bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700">
-          {labels.bilingual}
+          {languageNote ?? labels.bilingual}
         </span>
       ) : null}
       {status && status !== 'live' ? (
