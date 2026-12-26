@@ -92,6 +92,7 @@ export type DirectoryPage = {
   pageSize: number;
   totalCount: number;
   totalPages: number;
+  mappedCount: number;
 };
 
 type DirectoryCategoryRow = {
@@ -309,6 +310,14 @@ function parseNumber(value?: string | number | null): number | undefined {
   }
 
   return undefined;
+}
+
+function parseCoordinates(row: DirectoryBusinessRow): Coordinates | undefined {
+  const lat = parseNumber(typeof row.lat === 'string' ? row.lat.trim() : row.lat);
+  const lng = parseNumber(typeof row.lng === 'string' ? row.lng.trim() : row.lng);
+  if (lat === undefined || lng === undefined || !Number.isFinite(lat) || !Number.isFinite(lng)) return;
+  if (Math.abs(lat) > 90 || Math.abs(lng) > 180 || (lat === 0 && lng === 0)) return;
+  return { lat, lng };
 }
 
 function parseServiceRows(rows?: DirectoryBusinessRow['services_json']): Business['services'] {
@@ -556,13 +565,7 @@ export function rowToBusiness(row: DirectoryBusinessRow): Business {
     status: row.status ?? 'pending_review',
     verificationState,
     hours: parseHoursRows(row.hours_json),
-    coordinates:
-      row.lat !== null && row.lat !== undefined && row.lng !== null && row.lng !== undefined
-        ? {
-            lat: parseNumber(row.lat) ?? 0,
-            lng: parseNumber(row.lng) ?? 0,
-          }
-        : undefined,
+    coordinates: parseCoordinates(row),
   });
 }
 
@@ -715,7 +718,6 @@ function applyClientFilters(
   options: DirectoryQueryOptions = {}
 ): Business[] {
   const sort = filters.sort ?? 'featured';
-  const referencePoint = getDistanceReferencePoint(businesses, filters);
   const filtered = businesses.filter((business) => {
     if (options.excludeSlug && business.slug === options.excludeSlug) {
       return false;
@@ -762,6 +764,7 @@ function applyClientFilters(
     return true;
   });
 
+  const referencePoint = getDistanceReferencePoint(filtered, filters);
   return filtered
     .sort((left, right) => sortBusinesses(left, right, sort, referencePoint, options))
     .slice(0, options.limit);
@@ -945,7 +948,6 @@ function queryStaticBusinesses(
   const searchContext = directorySearchContext(options.site);
   const search = parseDirectorySearch(filters.q, searchContext);
   const mapped = mapImportedRows ? sourceBusinesses.map((business) => mapFixtureBusiness(business, options.site)) : sourceBusinesses;
-  const referencePoint = getDistanceReferencePoint(mapped, filters);
   const filtered = mapped.filter((business) => {
     if (options.excludeSlug && business.slug === options.excludeSlug) {
       return false;
@@ -996,11 +998,14 @@ function queryStaticBusinesses(
     return !search || matchesDirectorySearch(business, search, searchContext);
   });
 
+  // Measure from mapped matches, excluding unrelated categories and withheld rows.
+  const referencePoint = getDistanceReferencePoint(filtered, filters);
   // A lookup by slug needs no order; sorting every listing per lookup is slow.
   const ordered = options.unsorted
     ? filtered
     : filtered.sort((left, right) => sortBusinesses(left, right, sort, referencePoint, options));
-  return (search && !options.unsorted && sort === 'featured'
+  const useRelevance = sort === 'featured' || (sort === 'distance' && !referencePoint);
+  return (search && !options.unsorted && useRelevance
     ? rankDirectoryMatches(ordered, search, searchContext)
     : ordered).slice(0, options.limit);
 }
@@ -1056,14 +1061,22 @@ export async function getDirectoryBusinesses(
   const { q, ...databaseFilters } = filters;
   const searchContext = directorySearchContext(site);
   const search = parseDirectorySearch(q, searchContext);
+  // Only matching pins contribute to the center. Apply the map order after text search.
+  const mapSearch = search && filters.sort === 'distance';
   const results = await querySupabaseBusinesses(
-    databaseFilters,
+    mapSearch ? { ...databaseFilters, sort: 'featured' } : databaseFilters,
     search ? { ...options, limit: DIRECTORY_PAGE_FETCH_LIMIT } : options
   );
   if (results) {
     if (!search) return results;
     const matches = results.filter((business) => matchesDirectorySearch(business, search, searchContext));
-    return (!filters.sort || filters.sort === 'featured'
+    if (mapSearch) {
+      const referencePoint = getDistanceReferencePoint(matches, filters);
+      if (referencePoint) {
+        return matches.sort((a, b) => sortBusinesses(a, b, 'distance', referencePoint, options)).slice(0, options.limit);
+      }
+    }
+    return (!filters.sort || filters.sort === 'featured' || mapSearch
       ? rankDirectoryMatches(matches, search, searchContext)
       : matches).slice(0, options.limit);
   }
@@ -1097,6 +1110,7 @@ export async function getDirectoryPage(
     pageSize: normalizedPageSize,
     totalCount,
     totalPages,
+    mappedCount: businesses.filter((business) => business.coordinates).length,
   };
 }
 
@@ -1249,6 +1263,10 @@ export async function getDirectoryFilterOptions(site: SiteProfile = defaultSiteP
     cities,
     languages,
     categoryCounts,
+    // Only disable map ordering if a complete read proves the city has no pins.
+    mappedCities: businesses.length < DIRECTORY_PAGE_FETCH_LIMIT
+      ? Array.from(new Set(businesses.filter((item) => item.coordinates).map((item) => item.city)))
+      : undefined,
     // A capped database read might miss listings the payment query can find.
     // Hide empty options only when we have the whole public Arizona directory.
     payments: site.key === 'arizona' && businesses.length < DIRECTORY_PAGE_FETCH_LIMIT

@@ -14,6 +14,7 @@ type DirectoryFiltersProps = {
   locale: Locale;
   categories: BusinessCategory[];
   cities: string[];
+  mappedCities?: readonly string[];
   payments?: readonly PaymentFilter[];
   readOnly?: boolean;
   // City → name shown in this locale (Chinese names on Chinese pages).
@@ -28,7 +29,7 @@ type DirectoryFiltersProps = {
   };
 };
 
-type SelectFieldProps = Pick<ComponentProps<'select'>, 'value' | 'defaultValue' | 'onChange'> & {
+type SelectFieldProps = Pick<ComponentProps<'select'>, 'value' | 'defaultValue' | 'onChange' | 'aria-describedby'> & {
   id: string;
   label: string;
   name: string;
@@ -60,6 +61,7 @@ export function DirectoryFilters({
   locale,
   categories,
   cities,
+  mappedCities,
   cityLabels = {},
   payments = paymentFilterOptions,
   readOnly = false,
@@ -67,8 +69,17 @@ export function DirectoryFilters({
 }: DirectoryFiltersProps) {
   const resetHref = withLocale(locale, '/business');
   const [city, setCity] = useState(values.city ?? '');
-  const [sort, setSort] = useState<string>(values.sort ?? 'featured');
-  const distanceNeedsCity = sort === 'distance' && !city;
+  const hasPins = (name: string) => Boolean(name) &&
+    (mappedCities === undefined || mappedCities.some((entry) => entry.toLowerCase() === name.trim().toLowerCase()));
+  const canOrderByMap = hasPins(city);
+  const [sort, setSort] = useState<string>(
+    values.sort === 'distance' && !canOrderByMap ? 'featured' : values.sort ?? 'featured'
+  );
+  const mapHint = city && !canOrderByMap
+    ? locale === 'zh' ? '這個城市目前沒有商家座標。' : 'No map coordinates for this city yet.'
+    : sort === 'distance'
+      ? locale === 'zh' ? '依符合條件的地點中心排序，不使用您的位置。' : 'Uses the center of matching locations. Your location stays private.'
+      : undefined;
   // Keep an explicit payment in a saved URL visible and removable, even if
   // the last business offering it has since left the directory.
   const paymentChoices = paymentFilterOptions.filter((option) => payments.includes(option) || option === values.payment);
@@ -131,7 +142,7 @@ export function DirectoryFilters({
               onChange={(event) => {
                 const selected = event.currentTarget.value;
                 setCity(selected);
-                if (!selected && sort === 'distance') setSort('featured');
+                if (!hasPins(selected) && sort === 'distance') setSort('featured');
               }}
             >
               <option value="">{locale === 'zh' ? '不限城市' : 'Any city'}</option>
@@ -202,6 +213,7 @@ export function DirectoryFilters({
                 name="sort"
                 label={locale === 'zh' ? '排序' : 'Sort'}
                 value={sort}
+                aria-describedby={mapHint ? 'directory-map-hint' : undefined}
                 onChange={(event) => setSort(event.currentTarget.value)}
               >
                 <option value="featured">
@@ -212,22 +224,16 @@ export function DirectoryFilters({
                       : locale === 'zh' ? '贊助優先' : 'Sponsored first'}
                 </option>
                 <option value="alphabetical">{locale === 'zh' ? '依字母排序' : 'A-Z'}</option>
-                <option value="distance" disabled={!city}>
+                <option value="distance" disabled={!canOrderByMap}>
                   {locale === 'zh'
-                    ? city
-                      ? '距離最近'
-                      : '距離最近（先選城市）'
-                    : city
-                      ? 'Nearest first'
-                      : 'Nearest first (choose city)'}
+                    ? city ? '有座標優先' : '有座標優先（先選城市）'
+                    : city ? 'Mapped first' : 'Mapped first (choose city)'}
                 </option>
                 <option value="newest">{locale === 'zh' ? '最近更新' : 'Newest'}</option>
               </SelectField>
-              {distanceNeedsCity ? (
-                <p className="text-xs leading-5 text-[#9a6530]">
-                  {locale === 'zh'
-                    ? '距離排序需要先選城市，系統才知道要以哪個地區為基準。'
-                    : 'Distance sorting works once a city is selected, so we know which area to measure from.'}
+              {mapHint ? (
+                <p id="directory-map-hint" className="text-xs leading-5 text-[#6d584c]">
+                  {mapHint}
                 </p>
               ) : null}
             </div>

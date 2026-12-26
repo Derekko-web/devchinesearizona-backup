@@ -45,6 +45,22 @@ const directorySortOptions: SortOption[] = [
 
 const DIRECTORY_PAGE_SIZE = 24;
 
+function mapOrderSummary(locale: Locale, mapped: number, total: number) {
+  if (mapped === 0) {
+    return locale === 'zh'
+      ? '符合條件的商家都沒有座標，已使用預設排序。'
+      : 'These results have no coordinates. Showing the default order.';
+  }
+  if (mapped === 1) {
+    return locale === 'zh'
+      ? `共 ${total} 筆結果，只有 1 家有座標，已排在最前面。`
+      : total === 1 ? 'This listing has map coordinates.' : `Only 1 of ${total} results has coordinates. It appears first.`;
+  }
+  return locale === 'zh'
+    ? `共 ${total} 筆結果，${mapped} 家有座標。這些商家依照與其平均位置的直線距離由近到遠排列，其餘商家列在後面。`
+    : `${mapped} of ${total} results have coordinates. These appear first, ordered by distance from their average location.`;
+}
+
 const directoryQuickCategorySlugs = ['dining', 'real-estate', 'medical', 'education', 'local-services'] as const;
 
 function parseDirectorySortOption(value?: string): SortOption {
@@ -98,7 +114,7 @@ export async function DirectoryPageView({
   };
   const readOnly = site.key === 'arizona' && isReadOnlyDirectory();
   const directoryPagePath = withLocale(locale, '/business');
-  const [{ categories, cities, categoryCounts, payments }, directoryPage] = await Promise.all([
+  const [{ categories, cities, categoryCounts, payments, mappedCities }, directoryPage] = await Promise.all([
     getDirectoryFilterOptions(site),
     getDirectoryPage(filters, requestedPage, DIRECTORY_PAGE_SIZE, { locale, site, usePaidPromotion: true }),
   ]);
@@ -307,6 +323,7 @@ export async function DirectoryPageView({
               locale={locale}
               categories={filterCategories}
               cities={cities}
+              mappedCities={mappedCities}
               cityLabels={cityLabels}
               payments={payments}
               readOnly={readOnly}
@@ -358,6 +375,12 @@ export async function DirectoryPageView({
                 <div className="hidden lg:block">{renderDirectoryNavigation()}</div>
               ) : null}
             </div>
+
+            {filters.sort === 'distance' && filters.city && hasListings ? (
+              <p className="text-sm leading-6 text-[#6d584c]" data-testid="map-order-summary">
+                {mapOrderSummary(locale, directoryPage.mappedCount, directoryPage.totalCount)}
+              </p>
+            ) : null}
 
             {site.key === 'arizona' && requestedPage === 1 && filters.q && hasListings ? (
               <GuideSuggestion locale={locale} listings={listings} />

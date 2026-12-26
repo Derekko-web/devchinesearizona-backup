@@ -151,6 +151,8 @@ test.describe('directory discovery', () => {
       await city.selectOption('Phoenix');
       await expect(distance).toBeEnabled();
       await sort.selectOption('distance');
+      await expect(distance).toHaveText(path.startsWith('/zh') ? '有座標優先' : 'Mapped first');
+      await expect(sort).toHaveAccessibleDescription(path.startsWith('/zh') ? /不使用您的位置/ : /Your location stays private/);
       await city.selectOption('');
       await expect(distance).toBeDisabled();
       await expect(sort).toHaveValue('featured');
@@ -164,6 +166,7 @@ test.describe('directory discovery', () => {
       await expect(page).toHaveURL(/sort=distance/);
       expect(new URL(page.url()).searchParams.get('city')).toBe('Phoenix');
       await expect(sort).toHaveValue('distance');
+      await expect(page.getByTestId('map-order-summary')).toBeVisible();
     });
   }
 

@@ -63,6 +63,44 @@ describe('an explicitly selected public directory export', () => {
     expect(saved).toContain('data-testid="directory-no-results"');
   });
 
+  it('orders a public export by its matching coordinates only and keeps missing pins last', async () => {
+    const entries = [
+      { ...row, slug: 'lotus-west', name_en: 'Lotus West', lat: 33.4, lng: -111.8 },
+      { ...row, slug: 'lotus-center', name_en: 'Lotus Center', lat: 33.41, lng: -111.8 },
+      { ...row, slug: 'lotus-east', name_en: 'Lotus East', lat: 33.45, lng: -111.8 },
+      { ...row, slug: 'lotus-office', name_en: 'Lotus Office' },
+      { ...other, lat: 35, lng: -111.8 },
+    ];
+    publish({ listings: entries });
+    const filters = { city: 'Mesa', q: 'lotus', sort: 'distance' } as const;
+    expect((await getDirectoryBusinesses(filters)).map((item) => item.slug)).toEqual([
+      'lotus-center', 'lotus-west', 'lotus-east', 'lotus-office',
+    ]);
+    const { DirectoryPageView } = await import('@/views/directory-page');
+    const html = renderToStaticMarkup(await DirectoryPageView({ locale: 'en', searchParams: filters }));
+    expect(html).toContain('3 of 4 results have coordinates');
+    expect(html).toContain('average location');
+  });
+
+  it.each(['en', 'zh'] as const)('explains sparse map coverage for a saved sort in %s', async (locale) => {
+    const { DirectoryPageView } = await import('@/views/directory-page');
+    const render = async () => renderToStaticMarkup(await DirectoryPageView({
+      locale, searchParams: { city: 'Mesa', sort: 'distance' },
+    }));
+    publish();
+    const missing = await render();
+    expect(missing).toMatch(/<option value="distance" disabled=""/);
+    expect(missing).toContain(locale === 'en' ? 'These results have no coordinates' : '符合條件的商家都沒有座標');
+    expect(missing).toContain('<option value="featured" selected="">');
+    publish({ listings: [row, { ...other, lat: 33.42, lng: -111.8 }] });
+    const partial = await render();
+    expect(partial).toContain(locale === 'en' ? 'Only 1 of 2 results' : '只有 1 家有座標');
+    expect(partial).toContain(locale === 'en' ? 'Mapped first' : '有座標優先');
+    expect(partial).not.toMatch(/Nearest first|距離最近/);
+    expect(partial).toContain('aria-describedby="directory-map-hint"');
+    expect(partial).toContain('<option value="distance" selected="">');
+  });
+
   it('keeps other city directories independent of Arizona payment and sort choices', async () => {
     const { DirectoryPageView } = await import('@/views/directory-page');
     const { siteProfiles } = await import('@/lib/site-config');

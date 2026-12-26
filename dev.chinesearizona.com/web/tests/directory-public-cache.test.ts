@@ -97,6 +97,7 @@ describe('shared public directory rows', () => {
     expect(links).toContain('medical');
     expect(options.categoryCounts).toEqual({ medical: 3 });
     expect(options.payments).toEqual([]);
+    expect(options.mappedCities).toEqual([]);
     expect(english.businesses[0].slug).toBe('alpha-clinic');
     expect(chinese.businesses[0].slug).toBe('west-clinic');
     expect(promoted.businesses[0].slug).toBe('zeta-clinic');
@@ -118,7 +119,9 @@ describe('shared public directory rows', () => {
     rows = Array.from({ length: 1000 }, (_, i) => row('clinic-' + i));
     rows.push(row('beyond-cap', { city: 'Tempe', languages: ['Mandarin'], accepts_wechat_pay: true }));
     expect((await getDirectoryPage()).totalCount).toBe(1000);
-    expect((await getDirectoryFilterOptions(site)).payments).toContain('wechat-pay');
+    const choices = await getDirectoryFilterOptions(site);
+    expect(choices.payments).toContain('wechat-pay');
+    expect(choices.mappedCities).toBeUndefined();
     expect(reads[1].get('slug')).toMatch(/^in\./);
     const filters = { city: 'Tempe', language: 'Mandarin', category: 'medical', payment: 'wechat-pay' } as const;
     const page = await getDirectoryPage(filters);
@@ -135,6 +138,38 @@ describe('shared public directory rows', () => {
     expect(reads[3].get('order')).toBe('name_en.asc,slug.asc');
     expect(reads[4].get('order')).toBe('last_updated.desc.nullslast,slug.asc');
     expect(reads[5].get('slug')).toBe('neq.beyond-cap');
+  });
+
+  it('centers map order on matching pins across pages without new reads or losing unmapped entries', async () => {
+    rows = [
+      row('lotus-west', { lat: '33.40', lng: '-111.80' }),
+      row('lotus-center', { lat: 33.41, lng: -111.8 }),
+      row('lotus-east', { lat: 33.45, lng: -111.8 }),
+      row('lotus-office'),
+      row('unrelated', { lat: 35, lng: -111.8 }),
+    ];
+    const filters = { city: 'Mesa', q: 'lotus', sort: 'distance' } as const;
+    const first = await getDirectoryPage(filters, 1, 2, { site });
+    const second = await getDirectoryPage(filters, 2, 2, { site });
+    expect([first.mappedCount, second.mappedCount, first.totalCount]).toEqual([3, 3, 4]);
+    expect(slugs([...first.businesses, ...second.businesses])).toEqual([
+      'lotus-center', 'lotus-west', 'lotus-east', 'lotus-office',
+    ]);
+    expect((await getDirectoryPage({ ...filters, q: 'office' })).mappedCount).toBe(0);
+    expect((await getDirectoryPage({ ...filters, q: 'west' })).mappedCount).toBe(1);
+    expect(reads).toHaveLength(1);
+  });
+
+  it('does not turn partial or invalid map coordinates into points at zero', async () => {
+    rows = [
+      row('missing', { lng: 1 }), row('blank', { lat: ' ', lng: 11 }), row('bogus', { lat: 21, lng: 'unknown' }),
+      row('invalid-lat', { lat: 100, lng: 33 }), row('invalid-lng', { lat: 33, lng: -181 }),
+      row('null-island', { lat: 0, lng: 0 }), row('real', { city: 'Phoenix', lat: 33.4, lng: -112 }),
+    ];
+    const options = await getDirectoryFilterOptions(site);
+    expect(options.mappedCities).toEqual(['Phoenix']);
+    expect((await getDirectoryPage({})).mappedCount).toBe(1);
+    expect(reads).toHaveLength(1);
   });
 
   it('puts missing and invalid dates after real dates in every input order', async () => {
