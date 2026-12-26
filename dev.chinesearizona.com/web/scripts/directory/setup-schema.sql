@@ -45,6 +45,7 @@ update public.radar_job_controls set paused = true;
 \ir ../../supabase/migrations/20261225234810_approve_directory_claim.sql
 \ir ../../supabase/migrations/20261226001356_directory_checkout_receipts.sql
 \ir ../../supabase/migrations/20261226001746_directory_metrics.sql
+\ir ../../supabase/migrations/20261226021735_verified_owner_role.sql
 \if :{?copy_target}
 \else
 \ir categories.sql

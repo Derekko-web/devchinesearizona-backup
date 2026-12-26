@@ -47,6 +47,7 @@ if [[ ${1:-} == --copy ]]; then
 fi
 psql_cmd -f "$dir/setup-schema.sql"
 if psql_cmd -f "$dir/setup-schema.sql" 2>/dev/null; then exit 1; fi
+psql_cmd -f tests/sql/verified-owner-role.sql > "$tmp/verified-owner-role.log"
 export_data() {
   python3 - "$1" <<'PY'
 import datetime, json, sys
