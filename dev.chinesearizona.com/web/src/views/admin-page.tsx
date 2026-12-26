@@ -1,6 +1,8 @@
 import { CalendarDays, FileWarning, ShieldAlert } from 'lucide-react';
 
 import { EmptyState } from '@/components/EmptyState';
+import { BusinessCorrectionsPanel } from '@/components/admin/BusinessCorrectionsPanel';
+import { getCorrectionQueue } from '@/lib/directory-correction-store';
 import { BusinessClaimApprovalCard } from '@/components/admin/BusinessClaimApprovalCard';
 import { DiscoverArizonaAdminPanel } from '@/components/admin/DiscoverArizonaAdminPanel';
 import { RadarAdminPanel } from '@/components/admin/RadarAdminPanel';
@@ -22,6 +24,7 @@ import {
   getAutoApprovedClaims,
   getPendingBusinessClaimsSnapshot,
 } from '@/lib/directory-moderation';
+import { withLocale } from '@/lib/routing';
 import { reportReasonLabel, t } from '@/lib/i18n';
 import type { Locale } from '@/lib/types';
 import { bilingualDetailsOf, sectionContainer } from '@/views/site-page-shared';
@@ -30,6 +33,7 @@ export async function AdminPageView({ locale }: { locale: Locale }) {
   const [
     snapshot,
     pendingClaims,
+    correctionQueue,
     directoryCategories,
     moderationReports,
     discoverAdminQueue,
@@ -42,21 +46,24 @@ export async function AdminPageView({ locale }: { locale: Locale }) {
     adminAutoApprovedClaims,
   ] = await Promise.all([
     Promise.resolve(getAdminSnapshot()),
-    getPendingBusinessClaimsSnapshot(),
+    getPendingBusinessClaimsSnapshot().catch(() => null),
+    getCorrectionQueue().catch(() => null),
     getDirectoryCategories(),
-    getModerationReportsSnapshot(),
+    getModerationReportsSnapshot().catch(() => null),
     getDiscoverAdminQueue(),
     getRadarAdminSnapshotAsync(),
     getBusinessLeadCounts({ limit: 100 }),
-    getRecentBusinessInquiries({ limit: 20 }),
+    getRecentBusinessInquiries({ limit: 20, failOnError: true }).catch(() => null),
     getAdminListingPlans(),
     getDirectoryBusinesses({}, { includeNonPublic: true, limit: 500 }),
-    getRecentAdvertiseInquiries(20),
+    getRecentAdvertiseInquiries(20, { failOnError: true }).catch(() => null),
     getAutoApprovedClaims(20),
   ]);
   const discoverWriteEnabled = isSupabaseServiceConfigured();
-  const moderationQueueCount = moderationReports.length + snapshot.flaggedPosts.length;
-  const totalTrustItems = pendingClaims.length + moderationQueueCount;
+  const moderationQueueCount = moderationReports ? moderationReports.length + snapshot.flaggedPosts.length : null;
+  const totalTrustItems = pendingClaims && correctionQueue && moderationQueueCount !== null
+    ? pendingClaims.length + moderationQueueCount + correctionQueue.count
+    : '—';
   const radarControlCount =
     radarAdminSnapshot.candidates.length + radarAdminSnapshot.articles.length + radarAdminSnapshot.sources.length;
 
@@ -91,8 +98,19 @@ export async function AdminPageView({ locale }: { locale: Locale }) {
               <p className="mt-2 text-3xl font-bold text-slate-900">{totalTrustItems}</p>
               <p className="mt-1 text-sm leading-6 text-slate-600">
                 {locale === 'zh'
-                  ? '認領、檢舉與待處理內容'
-                  : 'Claims, reports, and flagged content'}
+                  ? '認領、資料更正、檢舉與待處理內容'
+                  : 'Claims, corrections, reports, and flagged content'}
+              </p>
+            </a>
+            <a
+              href={withLocale(locale, '/admin/inbox')}
+              className="rounded-2xl border border-slate-200 bg-slate-50 p-4 transition-colors hover:border-brand-300 hover:bg-white"
+            >
+              <p className="font-semibold text-slate-900">{locale === 'zh' ? '管理員收件匣' : 'Staff inbox'}</p>
+              <p className="mt-2 text-sm leading-6 text-slate-600">
+                {locale === 'zh'
+                  ? '查看聯絡留言、廣告詢問和商家詢價，並追蹤未確認的郵件通知。'
+                  : 'Find older messages, advertising requests and listing inquiries. Check for missing email notifications.'}
               </p>
             </a>
             <a
@@ -150,14 +168,14 @@ export async function AdminPageView({ locale }: { locale: Locale }) {
               <FileWarning className="h-4 w-4" />
               <span className="text-sm font-semibold">{locale === 'zh' ? '檢舉案件' : 'Reports'}</span>
             </div>
-            <p className="mt-3 text-4xl font-bold text-slate-900">{moderationReports.length}</p>
+            <p className="mt-3 text-4xl font-bold text-slate-900">{moderationReports?.length ?? '—'}</p>
           </div>
           <div className="rounded-2xl bg-slate-50 p-4">
             <div className="flex items-center gap-2 text-slate-500">
               <ShieldAlert className="h-4 w-4" />
               <span className="text-sm font-semibold">{locale === 'zh' ? '待處理認領' : 'Pending claims'}</span>
             </div>
-            <p className="mt-3 text-4xl font-bold text-slate-900">{pendingClaims.length}</p>
+            <p className="mt-3 text-4xl font-bold text-slate-900">{pendingClaims?.length ?? '—'}</p>
           </div>
           <div className="rounded-2xl bg-slate-50 p-4">
             <div className="flex items-center gap-2 text-slate-500">
@@ -181,6 +199,7 @@ export async function AdminPageView({ locale }: { locale: Locale }) {
           </p>
         </div>
 
+        <BusinessCorrectionsPanel queue={correctionQueue} locale={locale} />
         <div className="grid gap-8 xl:grid-cols-[0.9fr,1.1fr]">
           <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
             <div className="flex items-center justify-between gap-3">
@@ -188,11 +207,13 @@ export async function AdminPageView({ locale }: { locale: Locale }) {
                 {locale === 'zh' ? '待處理認領' : 'Pending claims'}
               </h3>
               <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
-                {pendingClaims.length}
+                {pendingClaims?.length ?? '—'}
               </span>
             </div>
             <div className="mt-5">
-              {pendingClaims.length === 0 ? (
+              {pendingClaims === null ? (
+                <p role="status">{locale === 'zh' ? '目前無法載入認領申請。' : 'The claim queue is unavailable.'}</p>
+              ) : pendingClaims.length === 0 ? (
                 <EmptyState
                   title={locale === 'zh' ? '目前沒有新的認領申請' : 'No pending claims right now'}
                   description={
@@ -234,11 +255,14 @@ export async function AdminPageView({ locale }: { locale: Locale }) {
                 {locale === 'zh' ? '檢舉與內容佇列' : 'Reports and content queue'}
               </h3>
               <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
-                {moderationQueueCount}
+                {moderationQueueCount ?? '—'}
               </span>
             </div>
             <div className="mt-5">
-              {moderationReports.length === 0 && snapshot.flaggedPosts.length === 0 ? (
+              {moderationReports === null ? (
+                <p role="status">{locale === 'zh' ? '目前無法載入檢舉。' : 'The report queue is unavailable.'}</p>
+              ) : null}
+              {moderationReports?.length === 0 && snapshot.flaggedPosts.length === 0 ? (
                 <EmptyState
                   title={locale === 'zh' ? '目前沒有待審核內容' : 'No moderation items at the moment'}
                   description={
@@ -260,7 +284,7 @@ export async function AdminPageView({ locale }: { locale: Locale }) {
                       <p className="mt-2 text-sm text-slate-600">{t(post.excerpt, locale)}</p>
                     </div>
                   ))}
-                  {moderationReports.map((report) => (
+                  {moderationReports?.map((report) => (
                     <div key={report.id} className="rounded-2xl border border-slate-200 bg-slate-50 p-5">
                       <p className="font-semibold text-slate-900">{report.entitySlug}</p>
                       <p className="mt-2 text-sm text-slate-600">{reportReasonLabel(report.reason, locale)}</p>

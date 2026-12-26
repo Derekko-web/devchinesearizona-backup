@@ -53,14 +53,22 @@ describe('business directory overrides', () => {
     expect(updated.website).toBe('https://greatwallaz.kwickmenu.com/');
   });
 
-  it('marks listings as stale when public sources show they are closed', () => {
+  it('does not surface disputed claims or vendor phone numbers', () => {
+    for (const slug of ['bido-cafe', '81-hong-kong-cafe-tucson', 'china-magic-noodle-house-chandler']) {
+      expect(applyBusinessDirectoryOverride(businessFixture(slug)).status).toBe('suppressed');
+    }
+    expect(applyBusinessDirectoryOverride(businessFixture('great-wall-cuisine-phoenix', { status: 'suppressed' })).status)
+      .toBe('suppressed');
+  });
+
+  it('suppresses closed listings on every public surface', () => {
     const updated = applyBusinessDirectoryOverride(
       businessFixture('china-village-phoenix', {
         website: 'https://chinavillagerestaurantaz.business.site/',
       })
     );
 
-    expect(updated.status).toBe('stale');
+    expect(updated.status).toBe('suppressed');
     expect(updated.website).toBeUndefined();
     expect(updated.description.en).toContain('closed');
   });

@@ -2,11 +2,11 @@ import { createClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
 
 import { buildAuthPath, buildPostAuthRedirectUrl, sanitizeAuthRedirect } from '@/lib/auth';
+import { authLoginOptions } from '@/lib/auth-login-options';
 import { resolveLocale } from '@/lib/i18n';
 import { getRequestBaseUrl } from '@/lib/request-url';
 import { writeSessionCookies } from '@/lib/server-auth';
 import {
-  getSupabaseAuthErrorMessage,
   getSupabasePublicKey,
   hasSupabaseAuthErrorMessage,
   isSupabaseConfigured,
@@ -108,18 +108,11 @@ export async function POST(request: NextRequest) {
     return redirectToAuth(
       buildAuthRedirectUrl(baseUrl, locale, {
         nextPath,
-        message:
-          hasSupabaseAuthErrorMessage(error, 'Invalid login credentials')
-            ? locale === 'zh'
-              ? '登入資訊不正確。請確認 email 與密碼，或改用 Google 登入。'
-              : 'Your login details are incorrect. Check your email and password, or use Google login instead.'
-            : getSupabaseAuthErrorMessage(
-                error,
-                locale,
-                locale === 'zh'
-                  ? '目前無法登入。請稍後再試。'
-                  : 'Unable to log in right now. Please try again shortly.'
-              ),
+        message: hasSupabaseAuthErrorMessage(error, 'Email not confirmed')
+          ? (locale === 'zh' ? '請先確認 Email。' : 'Please confirm your email first.')
+          : authLoginOptions().googleLogin
+            ? (locale === 'zh' ? '無法登入，請確認帳號和密碼，或改用 Google 登入。' : 'Could not sign in. Check your email and password or use Google.')
+            : (locale === 'zh' ? '無法登入，請確認帳號和密碼。' : 'Could not sign in. Check your email and password.'),
         tone: 'error',
       })
     );

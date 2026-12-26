@@ -12,8 +12,8 @@ const INQUIRY_WINDOW_MS = 10 * 60_000;
 
 function successMessage(locale: Locale) {
   return locale === 'zh'
-    ? '已送出。商家會直接以 Email 或電話回覆你。'
-    : 'Sent. The business will reply to you by email or phone.';
+    ? '訊息已存入目錄收件匣。如需立即回覆，請直接聯絡商家。'
+    : 'Sent to the directory inbox. For an urgent reply, contact the business directly.';
 }
 
 export async function POST(request: NextRequest) {

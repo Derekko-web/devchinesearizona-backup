@@ -27,9 +27,9 @@ async function startFakeSupabase(mode: FakeMode): Promise<string> {
     }
 
     const url = new URL(request.url ?? '/', 'http://localhost');
-    if (url.pathname === '/rest/v1/business_categories') {
+    if (url.pathname === '/rest/v1/businesses' && url.searchParams.get('status') === 'eq.live') {
       response.writeHead(200, { 'content-type': 'application/json' });
-      response.end(JSON.stringify([{ id: '0b0f6d43-2f69-4c0e-9d4e-8f0f8f2b9a11' }]));
+      response.end(JSON.stringify([{ slug: 'reader-visible' }]));
       return;
     }
 

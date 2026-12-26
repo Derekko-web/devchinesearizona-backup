@@ -138,8 +138,9 @@ describe('lead panels', () => {
     expect(html).toContain('href="/business/elite-az-realty-team"');
     expect(html).toContain('Unclaimed');
     expect(html).toContain('>12<');
-    expect(html).toContain('Not emailed. Forward it by hand');
-    expect(html).toContain('email_not_configured');
+    expect(html).toContain('Check whether the business needs a copy.');
+    expect(html).toContain('Email notifications are off');
+    expect(html).not.toContain('email_not_configured');
   });
 
   it('shows an empty state to admins before any leads arrive', async () => {

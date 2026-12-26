@@ -3,12 +3,16 @@ import 'server-only';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { MAX_PUBLIC_BYTES, validatePublicSnapshot } from '../../scripts/arizona_radar/public_snapshot.cjs';
+
 import austinRadarSourceManifestData from '@/data/austin-radar-source-manifest.json';
 import losAngelesRadarSourceManifestData from '@/data/los-angeles-radar-source-manifest.json';
 import radarSourceManifestData from '@/data/radar-source-manifest.json';
 import sfBayRadarSourceManifestData from '@/data/sf-bay-radar-source-manifest.json';
-import { defaultSiteProfile, siteProfiles, type SiteKey, type SiteProfile } from '@/lib/site-config';
-import { getSupabaseServiceClient, isSupabaseServiceConfigured } from '@/lib/supabase';
+import { isReadOnlyDirectory } from '@/lib/directory-mode';
+import { cachedRadarQuery, clearPublicRadarCache, RadarUnavailableError } from '@/lib/radar-public-cache';
+import { defaultSiteProfile, hasLiveNewsData, siteProfiles, type SiteKey, type SiteProfile } from '@/lib/site-config';
+import { getSupabaseClient, getSupabaseServiceClient, isSupabaseServiceConfigured } from '@/lib/supabase';
 import type {
   Article,
   LocalizedText,
@@ -268,7 +272,7 @@ function shouldUseSupabaseRadarStore(site?: RadarSiteInput): boolean {
   }
 
   const mode = normalizeMode(process.env.RADAR_STORAGE_MODE);
-  if (mode === 'file') {
+  if (mode === 'file' || isReadOnlyDirectory()) {
     return false;
   }
 
@@ -579,7 +583,7 @@ function mapArticleRow(row: Record<string, unknown>): RadarArticle {
     publishedAt: String(row.published_at ?? row.publishedAt ?? ''),
     updatedAt: String(row.updated_at ?? row.updatedAt ?? ''),
     lastCheckedAt: String(row.last_checked_at ?? row.lastCheckedAt ?? ''),
-    isPublished: Boolean(row.is_published ?? row.isPublished),
+    isPublished: (row.is_published ?? row.isPublished) === true,
     aiGeneratedSummary: Boolean(row.ai_generated_summary ?? row.aiGeneratedSummary),
   };
 }
@@ -878,44 +882,165 @@ export async function getRadarCandidatesAsync(options?: {
     : candidates;
 }
 
-export function getRadarArticles(options?: {
-  lane?: RadarLane;
-  includeUnpublished?: boolean;
-  limit?: number;
-  site?: RadarSiteInput;
-}): RadarArticle[] {
-  const articles = sortArticles(readRadarStore(options?.site).articles)
-    .filter((article) => (options?.includeUnpublished ? true : article.isPublished))
-    .filter((article) => (options?.lane ? article.lane === options.lane : true));
+// Anonymous readers need the card fields for a feed, and one article's full
+// content on detail pages. Never load or rewrite the worker store on this path.
+const FEED_FIELDS =
+  'id,slug,lane,title_en,title_zh,excerpt_en,excerpt_zh,hero_image,category,freshness_tier,source_policy,source_name,published_at,updated_at,is_published';
+const DETAIL_FIELDS =
+  `${FEED_FIELDS},body_en,body_zh,source_url,source_links,source_type,related_category_slugs,cta_business_slugs,persona_targets,last_checked_at,ai_generated_summary` as const;
 
-  return typeof options?.limit === 'number' ? articles.slice(0, options.limit) : articles;
+// The old API returned at most 1,000 rows. The header and guide pages normally
+// need only the first batch. All consumers share each batch including in-flight reads.
+const MAX_FEED_ROWS = 1000;
+const FIRST_BATCH = 32;
+const NEXT_BATCH = 256;
+
+function hasPublicRadar(site?: RadarSiteInput) {
+  if (typeof site === 'object' && site.key === 'unconfigured') return false;
+  return hasLiveNewsData(typeof site === 'object' ? site : resolveRadarSite(site));
 }
 
-export async function getRadarArticlesAsync(options?: {
+function isPublishedNow(article: RadarArticle) {
+  return (
+    article.isPublished === true && article.sourcePolicy !== 'signal_only' &&
+    Boolean(article.slug && article.heroImage && article.title?.en) &&
+    !REMOVED_PLACEHOLDER_ARTICLE_SLUGS.has(article.slug) &&
+    Date.parse(article.publishedAt) <= Date.now()
+  );
+}
+
+function publishedQuery<Fields extends string>(fields: Fields) {
+  const client = getSupabaseClient() ?? getSupabaseServiceClient();
+  if (!client) throw new RadarUnavailableError();
+  return client
+    .from('radar_articles')
+    .select(fields)
+    .eq('is_published', true)
+    .neq('source_policy', 'signal_only')
+    .lte('published_at', nowIso());
+}
+
+async function readPublishedFeed(limit?: number, lane?: RadarLane) {
+  const articles: RadarArticle[] = [];
+  for (let offset = 0; offset < MAX_FEED_ROWS;) {
+    const count = Math.min(offset === 0 ? FIRST_BATCH : NEXT_BATCH, MAX_FEED_ROWS - offset);
+    const page = await cachedRadarQuery('pages', String(offset), async () => {
+      const { data, error } = await publishedQuery(FEED_FIELDS)
+        .order('published_at', { ascending: false })
+        .order('id', { ascending: true })
+        .range(offset, offset + count - 1)
+        .abortSignal(AbortSignal.timeout(5000));
+      if (error || !data) throw new RadarUnavailableError();
+      return data.map(mapArticleRow);
+    });
+    articles.push(...page.filter((article) => isPublishedNow(article) && (!lane || article.lane === lane)));
+    if (page.length < count || (limit !== undefined && articles.length >= limit)) break;
+    offset += count;
+  }
+  return articles;
+}
+
+let nextFileWarning = 0;
+const localFeeds = new Map<SiteProfile['key'], { signature: string; articles: RadarArticle[] }>();
+
+function readPublicRadarFile(input?: RadarSiteInput): RadarArticle[] {
+  const site = resolveRadarSite(input);
+  const snapshot = site.key === 'arizona' && process.env.RADAR_PUBLIC_STORE_PATH_ARIZONA;
+  const file = snapshot || getRadarStorePath(site);
+  try {
+    const stat = fs.statSync(file, { bigint: true });
+    const signature = [Boolean(snapshot), file, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':');
+    let feed = localFeeds.get(site.key);
+    if (!feed || feed.signature !== signature) {
+      if (snapshot && (!path.isAbsolute(snapshot) || stat.size > MAX_PUBLIC_BYTES)) {
+        throw new RadarUnavailableError();
+      }
+      const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (!Array.isArray(data?.articles)) throw new RadarUnavailableError();
+      if (snapshot) validatePublicSnapshot(data);
+      const store = normalizeStore(data);
+      const hidden = new Set(store.candidates
+        .filter((candidate) => candidate.moderationState !== 'published')
+        .map((candidate) => candidate.id));
+      feed = {
+        signature,
+        articles: sortArticles(store.articles.filter((article) =>
+          article.isPublished === true && !hidden.has(article.candidateId)
+        )),
+      };
+      localFeeds.set(site.key, feed);
+    }
+    // A locally scheduled item can become visible without a file rewrite.
+    return feed.articles.filter(isPublishedNow);
+  } catch (error) {
+    localFeeds.delete(site.key);
+    // A new installation has no optional worker store. An explicitly selected
+    // public snapshot, on the other hand, must never fall back to private data.
+    if (!snapshot && (error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    if (Date.now() >= nextFileWarning) {
+      nextFileWarning = Date.now() + 30_000;
+      console.warn('Published news file is unavailable or invalid.');
+    }
+    throw new RadarUnavailableError();
+  }
+}
+
+type RadarArticleOptions = RadarStoreOptions & {
   lane?: RadarLane;
   includeUnpublished?: boolean;
   limit?: number;
-  site?: RadarSiteInput;
-}): Promise<RadarArticle[]> {
-  const articles = sortArticles((await readRadarStoreAsync({ site: options?.site })).articles)
-    .filter((article) => (options?.includeUnpublished ? true : article.isPublished))
-    .filter((article) => (options?.lane ? article.lane === options.lane : true));
+};
 
-  return typeof options?.limit === 'number' ? articles.slice(0, options.limit) : articles;
+export function getRadarArticles(options: RadarArticleOptions = {}): RadarArticle[] {
+  const { site, includeUnpublished, lane, limit } = options;
+  if (!includeUnpublished && !hasPublicRadar(site)) return [];
+  const articles = includeUnpublished
+    ? sortArticles(readRadarStore(site).articles)
+    : readPublicRadarFile(site);
+  return articles.filter((article) => !lane || article.lane === lane).slice(0, limit);
+}
+
+export async function getRadarArticlesAsync(options: RadarArticleOptions = {}): Promise<RadarArticle[]> {
+  const { site, includeUnpublished, lane, limit } = options;
+  if (includeUnpublished) {
+    const store = await readRadarStoreAsync({ site });
+    return sortArticles(store.articles).filter((article) => !lane || article.lane === lane).slice(0, limit);
+  }
+  if (!hasPublicRadar(site) || limit === 0) return [];
+  try {
+    if (!shouldUseSupabaseRadarStore(site)) return getRadarArticles(options);
+    const feed = await readPublishedFeed(limit, lane);
+    return feed.slice(0, limit);
+  } catch (error) {
+    if (!(error instanceof RadarUnavailableError)) throw error;
+    // Let the independently maintained editorial archive remain available.
+    return [];
+  }
 }
 
 export function getRadarArticleBySlug(
   slug: string,
   options: RadarStoreOptions = {}
 ): RadarArticle | undefined {
-  return readRadarStore(options.site).articles.find((article) => article.slug === slug);
+  if (!hasPublicRadar(options.site)) return undefined;
+  return readPublicRadarFile(options.site).find((article) => article.slug === slug);
 }
 
 export async function getRadarArticleBySlugAsync(
   slug: string,
   options: RadarStoreOptions = {}
 ): Promise<RadarArticle | undefined> {
-  return (await readRadarStoreAsync(options)).articles.find((article) => article.slug === slug);
+  if (!slug || slug.length > 512 || !hasPublicRadar(options.site)) return undefined;
+  if (!shouldUseSupabaseRadarStore(options.site)) return getRadarArticleBySlug(slug, options);
+  const articles = await cachedRadarQuery('details', slug, async () => {
+    const { data, error } = await publishedQuery(DETAIL_FIELDS)
+      .eq('slug', slug)
+      .limit(1)
+      .abortSignal(AbortSignal.timeout(5000));
+    if (error || !data) throw new RadarUnavailableError();
+    return data.map(mapArticleRow);
+  });
+  return articles.find((article) => article.slug === slug && isPublishedNow(article));
 }
 
 export function radarArticleToArticle(
@@ -964,10 +1089,9 @@ export async function getPublishedRadarArticlesAsArticlesAsync(
   limit?: number,
   options: RadarStoreOptions = {}
 ): Promise<Article[]> {
-  const articles = (await getRadarArticlesAsync({ site: options.site })).map((article) =>
+  return (await getRadarArticlesAsync({ site: options.site, limit })).map((article) =>
     radarArticleToArticle(article, options)
   );
-  return typeof limit === 'number' ? articles.slice(0, limit) : articles;
 }
 
 export function getRadarOverview(options: RadarStoreOptions = {}): RadarOverview {
@@ -1148,6 +1272,7 @@ export async function blockRadarCandidateAsync(candidateId: string): Promise<voi
   if (articleError) {
     throw articleError;
   }
+  clearPublicRadarCache();
 }
 
 export function unpublishRadarArticle(articleId: string) {
@@ -1202,6 +1327,7 @@ export async function unpublishRadarArticleAsync(articleId: string): Promise<voi
     throw error;
   }
 
+  clearPublicRadarCache();
   if (data?.candidate_id) {
     const { error: candidateError } = await supabase
       .from('radar_candidates')
@@ -1311,6 +1437,7 @@ export async function backfillRadarStoreToSupabase(
     if (articlesError) {
       throw articlesError;
     }
+    clearPublicRadarCache();
   }
 
   if (snapshot.runs.length > 0) {

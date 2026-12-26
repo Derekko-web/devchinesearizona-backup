@@ -14,6 +14,7 @@ import { getLocalizedNewsArticlePath, getLocalizedNewsPath } from '@/lib/arizona
 import { canServeArizonaOnlyContent } from '@/lib/arizona-only-routes';
 import { publicContactEmail } from '@/lib/contact-email';
 import { getBusinessCategories, getCurrentArticlesAsync } from '@/lib/content';
+import { isReadOnlyDirectory } from '@/lib/directory-mode';
 import { getDirectoryBusinesses } from '@/lib/directory';
 import { isIllustrationImageUrl } from '@/lib/directory-ai-replacements';
 import { localeLangAttribute, t } from '@/lib/i18n';
@@ -471,7 +472,15 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
     .map((card, index) => {
       const listing = listingBySlug.get(card.slug);
       const photo = featuredCardPhoto(card, listing);
-      return { card, listing, photo, score: featuredCardScore(listing, photo), index };
+      const category = listing && categoryBySlug.get(listing.categorySlug);
+      const place = listing?.address || listing?.serviceAreaText || listing?.city || '';
+      const current = listing && site.key === 'arizona' ? {
+        ...card,
+        nameEn: listing.name.en, nameZh: listing.name.zh || listing.name.en,
+        categoryEn: category?.name.en || card.categoryEn, categoryZh: category?.name.zh || card.categoryZh,
+        line1En: place, line1Zh: place, line2En: '', line2Zh: '',
+      } : card;
+      return { card: current, listing, photo, score: featuredCardScore(listing, photo), index };
     })
     .sort((a, b) => b.score - a.score || a.index - b.index);
   const popularCategories = popularSearchSlugs
@@ -613,7 +622,9 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
                     <p className="text-[13px] font-medium text-[#3a2b23]">{copy(locale, 'Listed businesses', '收錄商家')}</p>
                     {/* Break only between words, never leaving 領 alone on a line (#603). */}
                     <p className="text-xs text-[#8b786c] [word-break:keep-all] [overflow-wrap:anywhere]">
-                      {locale === 'zh' ? (
+                      {site.key === 'arizona' && isReadOnlyDirectory()
+                        ? copy(locale, 'Browse by city', '可依城市瀏覽')
+                        : locale === 'zh' ? (
                         <>
                           業主可<wbr />免費<wbr />認領
                         </>

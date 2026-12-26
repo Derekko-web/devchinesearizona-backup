@@ -1,8 +1,9 @@
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 
+import { directoryUnavailable } from '@/lib/directory-availability';
 import { localeFromPath, PAGE_LOCALE_HEADER } from '@/lib/routing';
-import { resolveSiteProfileFromHost, shouldNoIndexSiteProfile } from '@/lib/site-config';
+import { resolveSiteProfileFromHost, resolveSiteProfileFromRequestHosts, shouldNoIndexSiteProfile } from '@/lib/site-config';
 
 const apexHost = 'chinesearizona.com';
 const redirectHosts = new Set(['www.chinesearizona.com']);
@@ -77,7 +78,7 @@ function withNoIndexHeader(response: NextResponse, host?: string | null): NextRe
   return response;
 }
 
-export function proxy(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   if (shouldRejectServerActionRequest(request)) {
     return new NextResponse(null, { status: 400 });
   }
@@ -92,6 +93,13 @@ export function proxy(request: NextRequest) {
       return withNoIndexHeader(NextResponse.redirect(targetUrl, 308), requestHost);
     }
 
+    const site = resolveSiteProfileFromRequestHosts({
+      host: requestHost, forwardedHost: request.headers.get('x-forwarded-host'),
+    });
+    if (site.key === 'arizona') {
+      const unavailable = await directoryUnavailable(request.nextUrl.pathname, request.method);
+      if (unavailable) return withNoIndexHeader(unavailable, requestHost);
+    }
     return withNoIndexHeader(nextWithPageLocale(request), requestHost);
   }
 
