@@ -30,9 +30,9 @@ import {
 } from '@/lib/city-site-business-images';
 import { defaultSiteProfile, hasLiveDirectoryData, type SiteProfile } from '@/lib/site-config';
 import { cachedDirectoryRead } from '@/lib/directory-cache';
-import { matchesDirectorySearch, parseDirectorySearch, type DirectorySearchContext } from '@/lib/directory-search';
+import { matchesDirectorySearch, parseDirectorySearch, rankDirectoryMatches, type DirectorySearchContext } from '@/lib/directory-search';
 import { getSupabaseClient, getSupabaseServiceClient } from '@/lib/supabase';
-import { isReadOnlyDirectory, useDirectoryFixtures } from '@/lib/directory-mode';
+import { isReadOnlyDirectory, directoryFixturesEnabled } from '@/lib/directory-mode';
 import { readDirectorySnapshot } from '@/lib/directory-snapshot';
 import { getBusinessHoursState, normalize } from '@/lib/directory-hours';
 import { compareFeaturedSignals, compareListingsByOwnerAndDetail } from '@/lib/directory-ranking';
@@ -488,7 +488,10 @@ function mapFixtureBusiness(business: Business, site?: SiteProfile): Business {
     phone: formatPhoneNumber(business.phone),
     heroImage,
     gallery,
-    status: business.status ?? 'live',
+    // Static imports in other metros have their own review process. Preserve
+    // their pre-existing phone filter until their publishers review those rows.
+    status: site && site.key !== 'arizona' && business.phone?.replace(/\D/g, '').includes('555')
+      ? 'suppressed' : business.status ?? 'live',
     verificationState: business.verificationState ?? (business.verified ? 'editor_verified' : 'unverified'),
   });
 }
@@ -802,8 +805,10 @@ async function runSupabaseBusinessQuery(
 // Retry only an older schema. In particular a quota rejection or timeout
 // should never fan out into three identical failing requests.
 function canTryOlderFields(error: unknown) {
-  return Boolean(error && typeof error === 'object' && 'code' in error &&
-    (error.code === '42703' || error.code === 'PGRST204'));
+  if (!error || typeof error !== 'object') return false;
+  if ('code' in error) return error.code === '42703' || error.code === 'PGRST204';
+  return 'message' in error && typeof error.message === 'string' &&
+    /^column (?:businesses\.)?[a-z_]+ does not exist$/i.test(error.message);
 }
 
 async function runSupabaseBusinessQueryWithFallback(
@@ -969,7 +974,9 @@ function queryStaticBusinesses(
   const ordered = options.unsorted
     ? filtered
     : filtered.sort((left, right) => sortBusinesses(left, right, sort, referencePoint, options));
-  return ordered.slice(0, options.limit);
+  return (search && !options.unsorted && sort === 'featured'
+    ? rankDirectoryMatches(ordered, search, searchContext)
+    : ordered).slice(0, options.limit);
 }
 
 function directorySearchContext(site?: SiteProfile): DirectorySearchContext {
@@ -1014,7 +1021,7 @@ export async function getDirectoryBusinesses(
     return queryStaticBusinesses(getSnapshotBusinesses(), filters, options, false);
   }
 
-  if (useDirectoryFixtures()) {
+  if (directoryFixturesEnabled()) {
     return queryFixtureBusinesses(filters, options);
   }
 
@@ -1028,9 +1035,11 @@ export async function getDirectoryBusinesses(
     search ? { ...options, limit: DIRECTORY_PAGE_FETCH_LIMIT } : options
   );
   if (results) {
-    return search
-      ? results.filter((business) => matchesDirectorySearch(business, search, searchContext)).slice(0, options.limit)
-      : results;
+    if (!search) return results;
+    const matches = results.filter((business) => matchesDirectorySearch(business, search, searchContext));
+    return (!filters.sort || filters.sort === 'featured'
+      ? rankDirectoryMatches(matches, search, searchContext)
+      : matches).slice(0, options.limit);
   }
 
   // No network failure is permission to republish withdrawn fixture rows.
@@ -1113,7 +1122,7 @@ export async function getDirectoryBusinessBySlug(slug: string, options: Director
     return getSnapshotBusinesses().find((business) => business.slug === slug);
   }
 
-  if (useDirectoryFixtures()) {
+  if (directoryFixturesEnabled()) {
     const business = queryFixtureBusinesses({}, { includeNonPublic: true, unsorted: true }).find((item) => item.slug === slug);
     if (!business) {
       return undefined;
@@ -1151,7 +1160,7 @@ export async function getDirectoryCategories(site: SiteProfile = defaultSiteProf
     return businessCategories.filter((category) => allowedSlugs.has(category.slug));
   }
 
-  if (isReadOnlyDirectory() || useDirectoryFixtures()) {
+  if (isReadOnlyDirectory() || directoryFixturesEnabled()) {
     return businessCategories;
   }
 

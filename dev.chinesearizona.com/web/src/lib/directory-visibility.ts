@@ -60,7 +60,7 @@ export function hasPublicLocation(business: Business): boolean {
 }
 
 export function isPublicDirectoryBusiness(business: Business): boolean {
-  if (!['live', 'stale'].includes(business.status ?? 'pending_review')) {
+  if (business.status !== 'live') {
     return false;
   }
 

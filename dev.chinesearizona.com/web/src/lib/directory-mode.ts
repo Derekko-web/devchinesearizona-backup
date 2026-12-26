@@ -11,7 +11,7 @@ export function isReadOnlyDirectory(): boolean {
 // Local development and the explicit Playwright test server may use fixtures.
 // Missing production credentials are a configuration error, not permission
 // to publish test listings.
-export function useDirectoryFixtures() {
+export function directoryFixturesEnabled() {
   if (process.env.DIRECTORY_SOURCE) return false;
   return process.env.NODE_ENV === 'test' ||
     process.env.PLAYWRIGHT_E2E === '1' ||

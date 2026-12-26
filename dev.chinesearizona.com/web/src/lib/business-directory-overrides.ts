@@ -41,7 +41,8 @@ function resolveLocalizedOverrideText(
 }
 
 export function getBusinessDirectoryOverride(slug: string): BusinessDirectoryOverride | undefined {
-  return businessDirectoryOverrides[slug];
+  const override = businessDirectoryOverrides[slug];
+  return editorialHolds.has(slug) ? { ...override, status: 'suppressed' } : override;
 }
 
 // Time-independent holds survive an outdated import or backup. Remove a hold

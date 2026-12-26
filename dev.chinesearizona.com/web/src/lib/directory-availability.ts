@@ -1,7 +1,7 @@
 import 'server-only';
 import { NextResponse } from 'next/server';
 
-import { isReadOnlyDirectory, useDirectoryFixtures } from '@/lib/directory-mode';
+import { isReadOnlyDirectory, directoryFixturesEnabled } from '@/lib/directory-mode';
 import { readDirectorySnapshot } from '@/lib/directory-snapshot';
 import { probeSupabase } from '@/lib/supabase';
 
@@ -34,7 +34,7 @@ export async function directoryUnavailable(pathname: string, method: string): Pr
   const path = pathname.replace(/^\/zh(?=\/|$)/, '') || '/';
   const readOnly = isReadOnlyDirectory();
   const paused = readOnly && (ownerRoute.test(path) || writeRoute.test(path));
-  if (!paused && (!publicRoute.test(path) || useDirectoryFixtures())) return;
+  if (!paused && (!publicRoute.test(path) || directoryFixturesEnabled())) return;
   if (!paused && (readOnly ? getSnapshotInfo() : await databaseReady())) return;
 
   const zh = path !== pathname;
