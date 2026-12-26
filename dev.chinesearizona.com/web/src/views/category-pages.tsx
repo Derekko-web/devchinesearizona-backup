@@ -3,6 +3,7 @@ import Link from 'next/link';
 
 import { EmptyState } from '@/components/EmptyState';
 import { TrackedLink } from '@/components/TrackedLink';
+import { isReadOnlyDirectory } from '@/lib/directory-mode';
 import { advertisePath } from '@/lib/advertise';
 import {
   allListingsChineseSpeaking,
@@ -87,7 +88,7 @@ function CategoryCityFilters({
         ? 'bg-brand-600 text-white shadow-[0_14px_28px_-22px_rgba(187,61,41,0.9)]'
         : 'bg-[#f2e6d9] text-[#5f4b3f] hover:bg-[#ecdbc9] hover:text-brand-700'
     }`;
-  const countClassName = (active: boolean) => `text-xs font-medium ${active ? 'text-white/80' : 'text-[#9a8575]'}`;
+  const countClassName = (active: boolean) => `text-xs font-medium ${active ? 'text-white' : 'text-[#705e52]'}`;
   const slug = summary.category.slug;
 
   return (
@@ -141,7 +142,7 @@ function SponsoredCategorySpots({
         <span className="text-xs font-bold uppercase tracking-[0.2em] text-brand-700">
           {locale === 'zh' ? '贊助' : 'Sponsored'}
         </span>
-        <span className="text-xs font-semibold text-[#a3826f]" lang={locale === 'zh' ? 'en' : 'zh-Hant'}>
+        <span className="text-xs font-semibold text-[#705e52]" lang={locale === 'zh' ? 'en' : 'zh-Hant'}>
           {locale === 'zh' ? 'Sponsored' : '贊助'}
         </span>
       </h2>
@@ -308,7 +309,7 @@ function ListingPager({
             {previousLabel}
           </Link>
         ) : (
-          <span className="inline-flex items-center rounded-[14px] border border-[#eadfd4] bg-[#fffaf3] px-4 py-2 text-sm font-semibold text-[#c0ab9a]">
+          <span className="inline-flex items-center rounded-[14px] border border-[#eadfd4] bg-[#fffaf3] px-4 py-2 text-sm font-semibold text-[#705e52]">
             {previousLabel}
           </span>
         )}
@@ -342,6 +343,7 @@ export async function MetroCategoryPageView({
   // From ?page=; 24 listings per page (#619).
   page?: number;
 }) {
+  const readOnly = site.key === 'arizona' && isReadOnlyDirectory();
   if (!hasLiveDirectoryData(site)) {
     return null;
   }
@@ -429,7 +431,7 @@ export async function MetroCategoryPageView({
           <CategoryCityFilters locale={locale} site={site} summary={summary} />
           {professionLinks.length > 0 ? (
             <nav aria-labelledby="category-professions" className="space-y-2" data-testid="category-professions">
-              <h2 id="category-professions" className="text-sm font-semibold uppercase tracking-[0.16em] text-[#8a7566]">
+              <h2 id="category-professions" className="text-sm font-semibold uppercase tracking-[0.16em] text-[#705e52]">
                 {locale === 'zh' ? '依專業瀏覽' : 'Browse by profession'}
               </h2>
               <div className="flex flex-wrap gap-2">
@@ -440,7 +442,7 @@ export async function MetroCategoryPageView({
                     className="inline-flex items-center gap-1.5 rounded-full border border-[#e3d3c2] bg-white px-3.5 py-2 text-sm font-semibold text-[#5f4b3f] transition-colors hover:border-brand-200 hover:text-brand-700"
                   >
                     {t(item.definition.label, locale)}
-                    <span className="text-xs font-medium text-[#9a8575]">{item.count}</span>
+                    <span className="text-xs font-medium text-[#705e52]">{item.count}</span>
                   </Link>
                 ))}
               </div>
@@ -501,11 +503,11 @@ export async function MetroCategoryPageView({
           <ListingPager locale={locale} page={listingPage} basePath={pagePath} />
 
           <div className="flex flex-wrap items-center justify-between gap-4 rounded-[22px] border border-[#e1d0bd] bg-[#fffaf3] px-4 py-4 text-sm text-[#6d584c]">
-            <p>
+            {!readOnly && <p>
               {locale === 'zh'
                 ? '知道這裡還少了哪家商家？歡迎新增或認領。'
                 : 'Know a business that belongs here? Add or claim it.'}
-            </p>
+            </p>}
             <div className="flex flex-wrap gap-3">
               <Link
                 href={buildDirectoryHref(locale, { category: categoryRecord.slug })}
@@ -513,14 +515,14 @@ export async function MetroCategoryPageView({
               >
                 {locale === 'zh' ? '依城市與語言篩選' : 'Filter by city and language'}
               </Link>
-              <TrackedLink
+              {!readOnly && <TrackedLink
                 href={withLocale(locale, '/add-business')}
                 eventType="claim_click"
                 className="inline-flex items-center gap-2 rounded-[14px] bg-brand-600 px-4 py-2 font-semibold text-white transition-colors hover:bg-brand-700"
               >
                 <Building2 className="h-4 w-4" aria-hidden="true" />
                 {locale === 'zh' ? '新增／認領商家' : 'Add or claim a business'}
-              </TrackedLink>
+              </TrackedLink>}
             </div>
           </div>
 
@@ -537,14 +539,14 @@ export async function MetroCategoryPageView({
                     className="inline-flex items-center gap-1.5 rounded-full border border-[#e3d3c2] bg-white px-3.5 py-2 text-sm font-semibold text-[#5f4b3f] transition-colors hover:border-brand-200 hover:text-brand-700"
                   >
                     {getMetroCategoryHeading(item.category, locale)}
-                    <span className="text-xs font-medium text-[#9a8575]">{item.count}</span>
+                    <span className="text-xs font-medium text-[#705e52]">{item.count}</span>
                   </Link>
                 ))}
               </div>
             </nav>
           ) : null}
 
-          <AdvertiseInCategoryLink locale={locale} />
+          {!readOnly && <AdvertiseInCategoryLink locale={locale} />}
         </div>
       </section>
     </div>
@@ -565,6 +567,7 @@ export async function CityCategoryPageView({
   // From ?page=; 24 listings per page (#619).
   page?: number;
 }) {
+  const readOnly = site.key === 'arizona' && isReadOnlyDirectory();
   if (!hasLiveDirectoryData(site)) {
     return null;
   }
@@ -698,7 +701,7 @@ export async function CityCategoryPageView({
 
       <ListingPager locale={locale} page={listingPage} basePath={cityCategoryPagePath} />
 
-      <AdvertiseInCategoryLink locale={locale} />
+      {!readOnly && <AdvertiseInCategoryLink locale={locale} />}
     </div>
   );
 }
@@ -721,6 +724,7 @@ export async function ProfessionPageView({
   // From ?page=; 24 listings per page (#619).
   page?: number;
 }) {
+  const readOnly = site.key === 'arizona' && isReadOnlyDirectory();
   const data = await getProfessionPageData(category, profession, site);
   if (!data) {
     return null;
@@ -837,11 +841,11 @@ export async function ProfessionPageView({
           <ListingPager locale={locale} page={listingPage} basePath={pagePath} />
 
           <div className="flex flex-wrap items-center justify-between gap-4 rounded-[22px] border border-[#e1d0bd] bg-[#fffaf3] px-4 py-4 text-sm text-[#6d584c]">
-            <p>
+            {!readOnly && <p>
               {locale === 'zh'
                 ? '是這裡的業者，或知道還少了哪一家？歡迎新增或免費認領。'
                 : 'Run one of these practices, or know one that is missing? Add or claim it free.'}
-            </p>
+            </p>}
             <div className="flex flex-wrap gap-3">
               <Link
                 href={withLocale(locale, metroCategoryPath(categoryRecord.slug))}
@@ -849,18 +853,18 @@ export async function ProfessionPageView({
               >
                 {locale === 'zh' ? `所有${categoryHeading}` : `All ${categoryHeading}`}
               </Link>
-              <TrackedLink
+              {!readOnly && <TrackedLink
                 href={withLocale(locale, '/add-business')}
                 eventType="claim_click"
                 className="inline-flex items-center gap-2 rounded-[14px] bg-brand-600 px-4 py-2 font-semibold text-white transition-colors hover:bg-brand-700"
               >
                 <Building2 className="h-4 w-4" aria-hidden="true" />
                 {locale === 'zh' ? '新增／認領商家' : 'Add or claim a business'}
-              </TrackedLink>
+              </TrackedLink>}
             </div>
           </div>
 
-          <AdvertiseInCategoryLink locale={locale} />
+          {!readOnly && <AdvertiseInCategoryLink locale={locale} />}
         </div>
       </section>
     </div>

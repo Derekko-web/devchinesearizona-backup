@@ -35,11 +35,29 @@ function createProfile(role: ProfileRole): ProfileRow {
   };
 }
 
-function mockSupabaseService(existingProfile: ProfileRow, authProfileRole: ProfileRole) {
+function mockSupabaseService(
+  existingProfile: ProfileRow,
+  authProfileRole: ProfileRole,
+  ownerId: string | null = null
+) {
   const updates: Array<{ table: string; values: Record<string, unknown> }> = [];
 
   const serviceClient = {
     from: vi.fn((table: string) => {
+      if (table === 'businesses') {
+        return {
+          select: () => ({
+            eq: (key: string, value: string) => ({
+              limit: async (limit: number) => {
+                expect([key, value, limit]).toEqual(['owner_profile_id', existingProfile.id, 1]);
+                if (ownerId === 'unavailable') return { error: new Error('Offline'), data: null };
+                return { data: value === ownerId ? [{ id: 'listing-1' }] : [], error: null };
+              },
+            }),
+          }),
+        };
+      }
+
       if (table === 'profiles') {
         return {
           select: vi.fn(() => ({
@@ -50,13 +68,22 @@ function mockSupabaseService(existingProfile: ProfileRow, authProfileRole: Profi
           update: vi.fn((values: Record<string, unknown>) => {
             updates.push({ table, values });
             const updatedProfile = { ...existingProfile, ...values };
-            return {
-              eq: vi.fn(() => ({
-                select: vi.fn(() => ({
-                  maybeSingle: vi.fn(async () => ({ data: updatedProfile, error: null })),
-                })),
-              })),
+            const filters: Record<string, unknown> = {};
+            const query = {
+              eq: (column: string, value: unknown) => {
+                filters[column] = value;
+                return query;
+              },
+              select: () => ({
+                maybeSingle: async () => {
+                  expect(filters).toEqual({
+                    id: existingProfile.id, auth_user_id: 'user-1', role: existingProfile.role,
+                  });
+                  return { data: updatedProfile, error: null };
+                },
+              }),
             };
+            return query;
           }),
         };
       }
@@ -90,6 +117,40 @@ function mockSupabaseService(existingProfile: ProfileRow, authProfileRole: Profi
 }
 
 describe('ensureProfileForAuthUser role handling', () => {
+  it.each([
+    ['business_owner', 'member'],
+    ['member', 'member'],
+    [undefined, 'member'],
+    ['moderator', 'moderator'],
+  ] as const)('creates a new profile from signed %s as %s', async (signed, expected) => {
+    const insert = vi.fn((values: Record<string, unknown>) => ({
+      select: () => ({ maybeSingle: async () => ({ data: values, error: null }) }),
+    }));
+    vi.doMock('@/lib/supabase', () => ({
+      getSupabaseServiceClient: () => ({
+        from: (table: string) => ({
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({
+                data: table === 'auth_profiles' ? { full_name: 'Member One', role: 'admin' } : null,
+                error: null,
+              }),
+            }),
+          }),
+          insert,
+        }),
+      }),
+    }));
+    const { ensureProfileForAuthUser } = await import('@/lib/profile-auth');
+    const profile = await ensureProfileForAuthUser({
+      id: 'user-1',
+      app_metadata: { role: signed },
+      user_metadata: { role: 'admin', owner_profile_id: 'profile-1' },
+    } as never);
+    expect(profile?.role).toBe(expected);
+    expect(insert).toHaveBeenCalledWith(expect.objectContaining({ role: expected, auth_user_id: 'user-1' }));
+  });
+
   it('does not promote an existing profile from auth_profiles.role', async () => {
     const { updates } = mockSupabaseService(createProfile('member'), 'admin');
     const { ensureProfileForAuthUser } = await import('@/lib/profile-auth');
@@ -120,13 +181,13 @@ describe('ensureProfileForAuthUser role handling', () => {
     expect(updates).toEqual([
       {
         table: 'profiles',
-        values: { role: 'member', auth_user_id: 'user-1' },
+        values: { role: 'member' },
       },
     ]);
   });
 
   it('preserves business owner profiles that are managed by claim approval flows', async () => {
-    const { updates } = mockSupabaseService(createProfile('business_owner'), 'admin');
+    const { updates } = mockSupabaseService(createProfile('business_owner'), 'admin', 'profile-1');
     const { ensureProfileForAuthUser } = await import('@/lib/profile-auth');
 
     const profile = await ensureProfileForAuthUser({
@@ -155,8 +216,47 @@ describe('ensureProfileForAuthUser role handling', () => {
     expect(updates).toEqual([
       {
         table: 'profiles',
-        values: { role: 'moderator', auth_user_id: 'user-1' },
+        values: { role: 'moderator' },
       },
     ]);
   });
+
+  it.each([
+    ['business_owner', 'member', 'profile-1', 'business_owner'],
+    ['member', 'member', 'profile-1', 'business_owner'],
+    ['admin', 'member', 'profile-1', 'business_owner'],
+    ['moderator', undefined, 'profile-1', 'business_owner'],
+    ['business_owner', 'editor', 'profile-1', 'editor'],
+    ['member', 'member', 'someone-else', 'member'],
+    ['business_owner', 'business_owner', 'someone-else', 'member'],
+    ['business_owner', undefined, null, 'member'],
+    ['editor', 'member', null, 'member'],
+    ['member', ' admin ', null, 'member'],
+  ] as const)('syncs %s with signed %s and listing owner %s to %s',
+    async (existing, signed, ownerId, expected) => {
+      const { updates } = mockSupabaseService(createProfile(existing), 'admin', ownerId);
+      const { ensureProfileForAuthUser } = await import('@/lib/profile-auth');
+      const profile = await ensureProfileForAuthUser({
+        id: 'user-1',
+        app_metadata: { role: signed },
+        user_metadata: { role: 'admin', owner_profile_id: 'profile-1' },
+      } as never);
+
+      expect(profile?.role).toBe(expected);
+      expect(updates).toEqual(existing === expected ? [] : [
+        { table: 'profiles', values: { role: expected } },
+      ]);
+    });
+
+  it.each(['admin', 'business_owner'] as const)(
+    'does not trust a cached %s or overwrite ownership when the lookup fails',
+    async (role) => {
+      const { updates } = mockSupabaseService(createProfile(role), role, 'unavailable');
+      const { ensureProfileForAuthUser } = await import('@/lib/profile-auth');
+      const profile = await ensureProfileForAuthUser({
+        id: 'user-1', app_metadata: { role: 'member' }, user_metadata: { role: 'admin' },
+      } as never);
+      expect(profile?.role).toBe('member');
+      expect(updates).toEqual([]);
+    });
 });

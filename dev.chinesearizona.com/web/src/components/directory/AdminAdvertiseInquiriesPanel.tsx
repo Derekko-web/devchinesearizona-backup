@@ -1,4 +1,5 @@
 import type { AdvertiseInquirySummary } from '@/lib/advertise-inquiries';
+import { notificationStatus } from '@/lib/inquiry-notifications';
 import type { Locale } from '@/lib/types';
 
 function formatDateTime(value: string, locale: Locale) {
@@ -16,7 +17,7 @@ export function AdminAdvertiseInquiriesPanel({
   inquiries,
   locale,
 }: {
-  inquiries: AdvertiseInquirySummary[];
+  inquiries: AdvertiseInquirySummary[] | null;
   locale: Locale;
 }) {
   const zh = locale === 'zh';
@@ -35,8 +36,10 @@ export function AdminAdvertiseInquiriesPanel({
       </div>
 
       <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-        {inquiries.length === 0 ? (
-          <p className="text-sm text-slate-500">{zh ? '目前還沒有詢問或留言。' : 'No inquiries or messages yet.'}</p>
+        {!inquiries ? (
+          <p role="status">{zh ? '目前無法載入訊息。' : 'Messages are unavailable.'}</p>
+        ) : inquiries.length === 0 ? (
+          <p className="text-sm text-slate-500">{zh ? '此頁沒有符合的訊息。' : 'No matching messages on this page.'}</p>
         ) : (
           <ul className="divide-y divide-slate-100">
             {inquiries.map((inquiry) => (
@@ -67,14 +70,10 @@ export function AdminAdvertiseInquiriesPanel({
                 {inquiry.message ? (
                   <p className="whitespace-pre-line break-words text-sm leading-6 text-slate-700">{inquiry.message}</p>
                 ) : null}
-                <p className="text-xs text-slate-400">
+                <p className="text-xs font-semibold text-slate-600">
                   {inquiry.notifiedAt
-                    ? zh
-                      ? '已寄 Email 通知'
-                      : 'Emailed to the admin'
-                    : zh
-                      ? '未寄 Email 通知（Email 尚未設定）'
-                      : 'Not emailed (email is off)'}
+                    ? (zh ? '寄件服務已接受管理員通知' : 'Admin notification accepted by the email provider')
+                    : notificationStatus(inquiry.notifyError, locale)}
                 </p>
               </li>
             ))}

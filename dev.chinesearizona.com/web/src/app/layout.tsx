@@ -1,11 +1,16 @@
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
+import { Suspense } from 'react';
+import { DirectoryMetricsTracker } from '@/components/directory/DirectoryMetricsTracker';
+import { directoryMetricsEnabled } from '@/lib/directory-metrics.server';
 import '@fontsource-variable/inter/wght.css';
 import '@fontsource-variable/noto-sans-tc/wght.css';
 import '@fontsource-variable/cormorant-garamond/wght.css';
 import './globals.css';
 import { AppShell } from '@/components/AppShell';
 import { AuthProvider } from '@/components/auth/AuthProvider';
+import { getSnapshotInfo } from '@/lib/directory-availability';
+import { isReadOnlyDirectory } from '@/lib/directory-mode';
 import { getAdSenseClientId } from '@/lib/adsense';
 import { localeLangAttribute } from '@/lib/i18n';
 import { buildSiteVerification } from '@/lib/seo';
@@ -14,7 +19,7 @@ import { getLinkableCategorySlugs } from '@/lib/metro-categories';
 import { isSiteNewsFresh } from '@/lib/news-freshness.server';
 import { getCurrentSiteProfile } from '@/lib/site-config.server';
 
-const adSenseClientId = getAdSenseClientId();
+const configuredAdSenseClientId = getAdSenseClientId();
 const iconVersion = '20260423b';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -44,7 +49,12 @@ export default async function RootLayout({
   children: React.ReactNode;
 }) {
   const site = await getCurrentSiteProfile();
-  const pageLocale = (await headers()).get(PAGE_LOCALE_HEADER) === 'zh' ? 'zh' : 'en';
+  const sharedFormsPaused = isReadOnlyDirectory();
+  const readOnly = site.key === 'arizona' && sharedFormsPaused;
+  const snapshot = readOnly ? getSnapshotInfo() : null;
+  const requestHeaders = await headers();
+  const pageLocale = requestHeaders.get(PAGE_LOCALE_HEADER) === 'zh' ? 'zh' : 'en';
+  const adSenseClientId = requestHeaders.get('x-account-page') === '1' ? null : configuredAdSenseClientId;
   // News stays reachable by URL, but is linked only while it has a recent story.
   const newsIsFresh = await isSiteNewsFresh(site);
   // The footer links only categories with 3+ public listings (#562).
@@ -74,8 +84,11 @@ export default async function RootLayout({
         className="flex min-h-screen flex-col bg-[#f5eee2] font-sans text-slate-800 antialiased"
         suppressHydrationWarning
       >
-        <AuthProvider>
-          <AppShell site={site} newsIsFresh={newsIsFresh} linkedCategorySlugs={linkedCategorySlugs}>
+        {site.key === 'arizona' && requestHeaders.get('x-account-page') !== '1' && directoryMetricsEnabled() ? (
+          <Suspense fallback={null}><DirectoryMetricsTracker /></Suspense>
+        ) : null}
+        <AuthProvider disabled={readOnly}>
+          <AppShell readOnly={readOnly} sharedFormsPaused={sharedFormsPaused} snapshotDate={snapshot?.generatedAt} site={site} newsIsFresh={newsIsFresh} linkedCategorySlugs={linkedCategorySlugs}>
             {children}
           </AppShell>
         </AuthProvider>
