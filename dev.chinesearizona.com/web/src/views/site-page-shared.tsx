@@ -15,7 +15,7 @@ import { defaultSiteProfile, type SiteProfile } from '@/lib/site-config';
 import type { Article, Business, BusinessCategory, Locale, SortOption } from '@/lib/types';
 
 export function sectionContainer(children: React.ReactNode) {
-  return <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">{children}</div>;
+  return <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8">{children}</div>;
 }
 
 export function CityDataUnavailable({
