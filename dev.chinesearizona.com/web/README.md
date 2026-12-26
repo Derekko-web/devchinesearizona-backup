@@ -25,7 +25,18 @@ npm run verify
 ```
 
 This runs linting, tests with coverage, and the production build. Browser checks
-run separately with `npm run e2e`.
+run separately with `npm run e2e`. For the signed-out form checks, build and run the
+isolated browser suite with the same test-only configuration as the Playwright job.
+
+```sh
+export NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:3000
+export NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=local-browser-test
+export AUTH_EMAIL_DELIVERY=enabled AUTH_GOOGLE_LOGIN=enabled
+npm run build && npm run e2e
+```
+
+Run this in a separate shell with no live service credentials. The loopback key is
+a test label. The browser checks must never submit to an outside account service.
 
 ## Build dependencies
 
