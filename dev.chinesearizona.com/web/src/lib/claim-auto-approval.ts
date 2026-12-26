@@ -2,8 +2,9 @@ import 'server-only';
 
 import type { User } from '@supabase/supabase-js';
 
-import { approveBusinessClaim, recordClaimReviewNote } from '@/lib/directory-moderation';
-import { getSupabaseServiceClient } from '@/lib/supabase';
+import { approveBusinessClaim } from '@/lib/directory-moderation';
+import { normalizePhoneDigits } from '@/lib/phone';
+import { getDataServiceClient } from '@/lib/directory-database';
 
 // Instant claim approval (#537, CEO decision). A claim is approved the moment
 // it is submitted only when ALL of these hold:
@@ -12,7 +13,7 @@ import { getSupabaseServiceClient } from '@/lib/supabase';
 //   2. That verified email equals the listing's `email` on record, trimmed and
 //      case-insensitive. Exact address only, never a domain match.
 //   3. The listing has a non-empty email, no owner, is live, and has no other
-//      approved claim.
+//      approved claim. Shared addresses and ordering vendors require review.
 // Anything else stays in manual review. Missing or unreadable data always
 // means manual review.
 
@@ -78,9 +79,17 @@ export function googleVerifiedSessionEmail(user: User, accessToken: string | nul
 type ListingForAutoApproval = {
   id: string;
   email: string | null;
+  phone?: string | null;
   owner_profile_id: string | null;
   status: string | null;
 };
+
+// A marketplace account or support line can serve hundreds of stores.
+function isVendorContact(email: string, phone?: string | null): boolean {
+  const domain = email.split('@').at(-1) ?? '';
+  return /(^|\.)(menufy|doordash|grubhub|toasttab|ubereats)\.com\.?$/i.test(domain) ||
+    normalizePhoneDigits(phone) === '9137389399';
+}
 
 export async function decideClaimAutoApproval(input: {
   user: User;
@@ -96,14 +105,14 @@ export async function decideClaimAutoApproval(input: {
     return { approve: false, reason: 'no_google_verified_email' };
   }
 
-  const client = getSupabaseServiceClient();
+  const client = getDataServiceClient();
   if (!client) {
     return { approve: false, reason: 'no_database' };
   }
 
   const { data: listing, error } = await client
     .from('businesses')
-    .select('id, email, owner_profile_id, status')
+    .select('id, email, phone, owner_profile_id, status')
     .eq('slug', input.claim.businessSlug)
     .maybeSingle();
   if (error || !listing) {
@@ -125,6 +134,24 @@ export async function decideClaimAutoApproval(input: {
     return { approve: false, reason: 'email_does_not_match' };
   }
 
+  if (isVendorContact(listingEmail, row.phone)) {
+    return { approve: false, reason: 'vendor_contact' };
+  }
+
+  // Include stale and hidden imports. A second candidate is enough to require
+  // staff review. Don't interpret unusual emails as PostgREST wildcards.
+  if (!/^[a-z0-9.+_-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(listingEmail)) {
+    return { approve: false, reason: 'email_needs_review' };
+  }
+  const { data: matches, error: matchError } = await client
+    .from('businesses')
+    .select('id')
+    .ilike('email', '%' + listingEmail.replaceAll('_', '\\_') + '%')
+    .limit(2);
+  if (matchError || !Array.isArray(matches) || matches.length !== 1 || matches[0]?.id !== row.id) {
+    return { approve: false, reason: 'email_not_unique' };
+  }
+
   const { data: approvedClaims, error: claimsError } = await client
     .from('business_claims')
     .select('id')
@@ -141,7 +168,7 @@ export async function decideClaimAutoApproval(input: {
   return { approve: true, reviewNote: AUTO_APPROVAL_REVIEW_NOTE };
 }
 
-// Approves through the same path an admin approval uses, then records why.
+// The claim decision and review note are committed together.
 // Returns the listing slug, or null when the claim stays in manual review
 // (including any error: a failed auto-approval is just a normal pending claim).
 export async function autoApproveClaimIfEligible(input: {
@@ -155,11 +182,18 @@ export async function autoApproveClaimIfEligible(input: {
       return null;
     }
 
-    const result = await approveBusinessClaim({ claimId: input.claim.id, actorRole: 'auto' });
-    await recordClaimReviewNote(input.claim.id, decision.reviewNote);
+    const verifiedEmail = googleVerifiedSessionEmail(input.user, input.accessToken);
+    if (!verifiedEmail) return null;
+    const result = await approveBusinessClaim({
+      claimId: input.claim.id,
+      actorRole: 'auto',
+      authUserId: input.user.id,
+      verifiedEmail,
+      reviewNote: decision.reviewNote,
+    });
     return result.businessSlug;
-  } catch (error) {
-    console.error('[claims] Automatic approval failed; the claim stays in manual review:', error);
+  } catch {
+    console.error('[claims] Could not confirm automatic approval. Review the saved claim.');
     return null;
   }
 }

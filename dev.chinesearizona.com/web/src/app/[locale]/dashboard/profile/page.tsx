@@ -37,6 +37,7 @@ export default async function Page({ params }: PageProps) {
 
   return (
     <ProfileSettingsPageClient
+      key={user.id}
       locale={locale}
       initialData={buildProfileSettingsInitialData(user, profile)}
     />

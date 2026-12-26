@@ -208,7 +208,7 @@ export function getPublisherPageCopy(
         `This policy explains what information ${brandName} collects, how it is used, and how advertising and analytics partners may process data.`,
         `本政策說明 ${brandName} 收集哪些資訊、如何使用，以及廣告與分析合作夥伴可能如何處理資料。`
       ),
-      updatedLabel,
+      updatedLabel: site.key === 'arizona' ? copy(locale, 'Last updated December 25, 2026', '最後更新於 2026 年 12 月 25 日') : updatedLabel,
       sections: [
         {
           heading: copy(locale, 'Information We Collect', '我們收集的資訊'),
@@ -223,6 +223,11 @@ export function getPublisherPageCopy(
               'We may also collect basic technical information such as browser type, device information, IP-derived request data, pages visited, and interaction events needed for security, analytics, moderation, and site improvement.',
               '我們也可能收集基本技術資訊，例如瀏覽器類型、裝置資訊、由 IP 衍生的請求資料、瀏覽頁面與互動事件，用於安全、分析、審核與網站改善。'
             ),
+            ...(site.key === 'arizona' ? [copy(
+              locale,
+              'Our directory counts searches with and without results, listing and contact button taps, and messages saved in the inbox. These counters omit your search words and message text. We use a daily code derived from the network address, listing and button to count repeat taps once. When you use a tagged link, this tab may remember its source and campaign labels for 30 minutes.',
+              '商家目錄統計查詢是否有結果、商家與聯絡按鈕的點擊，以及存入收件匣的訊息數量。這些統計不含搜尋字詞和訊息內容。我們根據網路位址、商家和按鈕產生每日代碼，讓重複點擊只計一次。若你使用帶有標記的連結，這個分頁可能會記住來源和活動標籤 30 分鐘。'
+            )] : []),
           ],
         },
         {

@@ -145,3 +145,18 @@ describe('listing page clean-up (#598)', () => {
     expect(zh).not.toContain('href="#overview"');
   });
 });
+
+describe('listing corrections (#684)', () => {
+  it('offers a private report without signing in on thin and full Arizona listings', async () => {
+    const english = await renderListing('en', FULL_SLUG);
+    expect(english).toContain('Report a change');
+    expect(english).toContain('No sign-in needed');
+    expect(english).toContain('Permanently closed');
+    expect(english).toContain('Send for review');
+    const chinese = await renderListing('zh', THIN_SLUG);
+    expect(chinese).toContain('回報資料異動');
+    expect(chinese).toContain('不需登入');
+    expect(chinese).toContain('永久停業');
+    expect(chinese).toContain('送交審核');
+  });
+});

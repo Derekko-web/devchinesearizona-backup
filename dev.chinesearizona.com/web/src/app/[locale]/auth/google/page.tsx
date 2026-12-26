@@ -1,7 +1,9 @@
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 
 import { GoogleAuthStartClient } from '@/components/auth/GoogleAuthStartClient';
 import { isLocale } from '@/lib/i18n';
+import { buildAuthPath } from '@/lib/auth';
+import { authLoginOptions } from '@/lib/auth-login-options';
 import { authMetadata } from '@/lib/page-metadata';
 
 type PageProps = {
@@ -33,5 +35,6 @@ export default async function Page({ params, searchParams }: PageProps) {
   }
 
   const { next } = await searchParams;
+  if (!authLoginOptions().googleLogin) redirect(buildAuthPath(locale, next));
   return <GoogleAuthStartClient locale={locale} initialNext={next} />;
 }

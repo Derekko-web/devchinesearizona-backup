@@ -3,6 +3,7 @@ import Link from 'next/link';
 
 import { EmptyState } from '@/components/EmptyState';
 import { TrackedLink } from '@/components/TrackedLink';
+import { isReadOnlyDirectory } from '@/lib/directory-mode';
 import { advertisePath } from '@/lib/advertise';
 import {
   allListingsChineseSpeaking,
@@ -342,6 +343,7 @@ export async function MetroCategoryPageView({
   // From ?page=; 24 listings per page (#619).
   page?: number;
 }) {
+  const readOnly = site.key === 'arizona' && isReadOnlyDirectory();
   if (!hasLiveDirectoryData(site)) {
     return null;
   }
@@ -501,11 +503,11 @@ export async function MetroCategoryPageView({
           <ListingPager locale={locale} page={listingPage} basePath={pagePath} />
 
           <div className="flex flex-wrap items-center justify-between gap-4 rounded-[22px] border border-[#e1d0bd] bg-[#fffaf3] px-4 py-4 text-sm text-[#6d584c]">
-            <p>
+            {!readOnly && <p>
               {locale === 'zh'
                 ? '知道這裡還少了哪家商家？歡迎新增或認領。'
                 : 'Know a business that belongs here? Add or claim it.'}
-            </p>
+            </p>}
             <div className="flex flex-wrap gap-3">
               <Link
                 href={buildDirectoryHref(locale, { category: categoryRecord.slug })}
@@ -513,14 +515,14 @@ export async function MetroCategoryPageView({
               >
                 {locale === 'zh' ? '依城市與語言篩選' : 'Filter by city and language'}
               </Link>
-              <TrackedLink
+              {!readOnly && <TrackedLink
                 href={withLocale(locale, '/add-business')}
                 eventType="claim_click"
                 className="inline-flex items-center gap-2 rounded-[14px] bg-brand-600 px-4 py-2 font-semibold text-white transition-colors hover:bg-brand-700"
               >
                 <Building2 className="h-4 w-4" aria-hidden="true" />
                 {locale === 'zh' ? '新增／認領商家' : 'Add or claim a business'}
-              </TrackedLink>
+              </TrackedLink>}
             </div>
           </div>
 
@@ -544,7 +546,7 @@ export async function MetroCategoryPageView({
             </nav>
           ) : null}
 
-          <AdvertiseInCategoryLink locale={locale} />
+          {!readOnly && <AdvertiseInCategoryLink locale={locale} />}
         </div>
       </section>
     </div>
@@ -565,6 +567,7 @@ export async function CityCategoryPageView({
   // From ?page=; 24 listings per page (#619).
   page?: number;
 }) {
+  const readOnly = site.key === 'arizona' && isReadOnlyDirectory();
   if (!hasLiveDirectoryData(site)) {
     return null;
   }
@@ -698,7 +701,7 @@ export async function CityCategoryPageView({
 
       <ListingPager locale={locale} page={listingPage} basePath={cityCategoryPagePath} />
 
-      <AdvertiseInCategoryLink locale={locale} />
+      {!readOnly && <AdvertiseInCategoryLink locale={locale} />}
     </div>
   );
 }
@@ -721,6 +724,7 @@ export async function ProfessionPageView({
   // From ?page=; 24 listings per page (#619).
   page?: number;
 }) {
+  const readOnly = site.key === 'arizona' && isReadOnlyDirectory();
   const data = await getProfessionPageData(category, profession, site);
   if (!data) {
     return null;
@@ -837,11 +841,11 @@ export async function ProfessionPageView({
           <ListingPager locale={locale} page={listingPage} basePath={pagePath} />
 
           <div className="flex flex-wrap items-center justify-between gap-4 rounded-[22px] border border-[#e1d0bd] bg-[#fffaf3] px-4 py-4 text-sm text-[#6d584c]">
-            <p>
+            {!readOnly && <p>
               {locale === 'zh'
                 ? '是這裡的業者，或知道還少了哪一家？歡迎新增或免費認領。'
                 : 'Run one of these practices, or know one that is missing? Add or claim it free.'}
-            </p>
+            </p>}
             <div className="flex flex-wrap gap-3">
               <Link
                 href={withLocale(locale, metroCategoryPath(categoryRecord.slug))}
@@ -849,18 +853,18 @@ export async function ProfessionPageView({
               >
                 {locale === 'zh' ? `所有${categoryHeading}` : `All ${categoryHeading}`}
               </Link>
-              <TrackedLink
+              {!readOnly && <TrackedLink
                 href={withLocale(locale, '/add-business')}
                 eventType="claim_click"
                 className="inline-flex items-center gap-2 rounded-[14px] bg-brand-600 px-4 py-2 font-semibold text-white transition-colors hover:bg-brand-700"
               >
                 <Building2 className="h-4 w-4" aria-hidden="true" />
                 {locale === 'zh' ? '新增／認領商家' : 'Add or claim a business'}
-              </TrackedLink>
+              </TrackedLink>}
             </div>
           </div>
 
-          <AdvertiseInCategoryLink locale={locale} />
+          {!readOnly && <AdvertiseInCategoryLink locale={locale} />}
         </div>
       </section>
     </div>
