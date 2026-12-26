@@ -20,7 +20,7 @@ export type ListingTrustLevel = 'owner_verified' | 'public_sources' | 'unverifie
 type TrustFields = Pick<Business, 'ownerProfileSlug' | 'verificationState'>;
 
 export function hasOwnerClaim(business: TrustFields): boolean {
-  return Boolean(business.ownerProfileSlug) || business.verificationState === 'claimed';
+  return Boolean(business.ownerProfileSlug?.trim()) || business.verificationState === 'claimed';
 }
 
 export function getListingTrustLevel(business: TrustFields): ListingTrustLevel {

@@ -5,7 +5,7 @@ import type Stripe from 'stripe';
 import { siteUrl } from '@/lib/seo';
 import { withLocale } from '@/lib/routing';
 import { getStripeClient, getStripeWebhookSecret, isStripeConfigured } from '@/lib/stripe';
-import { getSupabaseServiceClient, isSupabaseServiceConfigured } from '@/lib/supabase';
+import { getDataServiceClient, isDataServiceConfigured, visitorDigestKey } from '@/lib/directory-database';
 import type {
   Business,
   DirectoryAdCampaign,
@@ -96,7 +96,7 @@ let stripeFallbackCampaignCache:
   | undefined;
 
 function requireDirectoryAdServiceClient() {
-  const client = getSupabaseServiceClient();
+  const client = getDataServiceClient();
   if (!client) {
     throw new Error('Supabase service role is required for directory ad campaigns.');
   }
@@ -175,7 +175,7 @@ export function isDirectoryAdsMockModeEnabled() {
 }
 
 export function getDirectoryAdsRuntimeMode(): DirectoryAdsRuntimeMode {
-  if (!isSupabaseServiceConfigured()) {
+  if (!isDataServiceConfigured()) {
     return 'read_only';
   }
 
@@ -202,7 +202,7 @@ function isMissingDirectoryAdsSchemaError(error?: {
 }
 
 async function isDirectoryAdsSchemaReady() {
-  if (!isSupabaseServiceConfigured()) {
+  if (!isDataServiceConfigured()) {
     return false;
   }
 
@@ -402,7 +402,7 @@ export function buildDirectoryAdClickDedupeKey(
   visitorAddress: string,
   now = new Date()
 ) {
-  const visitor = createHmac('sha256', process.env.SUPABASE_SERVICE_ROLE_KEY ?? '')
+  const visitor = createHmac('sha256', visitorDigestKey())
     .update(visitorAddress.trim())
     .digest('hex')
     .slice(0, 32);
@@ -640,7 +640,7 @@ async function syncResolvedCampaignStatuses(rows: DirectoryAdCampaignRow[]) {
     return rows;
   }
 
-  const client = getSupabaseServiceClient();
+  const client = getDataServiceClient();
   if (!client) {
     return rows.map((row) => ({
       ...row,
@@ -693,7 +693,7 @@ function pickDashboardCampaign(rows: DirectoryAdCampaignRow[]) {
 }
 
 async function listCampaignRowsForBusinessIds(businessIds: string[]) {
-  if (businessIds.length === 0 || !isSupabaseServiceConfigured()) {
+  if (businessIds.length === 0 || !isDataServiceConfigured()) {
     return [] as DirectoryAdCampaignRow[];
   }
 
@@ -712,7 +712,7 @@ async function listCampaignRowsForBusinessIds(businessIds: string[]) {
 }
 
 async function listEventRowsForCampaignIds(campaignIds: string[]) {
-  if (campaignIds.length === 0 || !isSupabaseServiceConfigured()) {
+  if (campaignIds.length === 0 || !isDataServiceConfigured()) {
     return [] as DirectoryAdEventRow[];
   }
 
@@ -755,7 +755,7 @@ export async function attachActiveDirectoryAdCampaigns(
     return applyCampaignsToBusinesses(legacyNormalized, activeByBusinessId);
   }
 
-  if (!isSupabaseServiceConfigured()) {
+  if (!isDataServiceConfigured()) {
     return legacyNormalized;
   }
 
@@ -792,7 +792,7 @@ export async function getDirectoryAdCampaignsForOwnerBusinesses(
     }, new Map());
   }
 
-  if (!isSupabaseServiceConfigured()) {
+  if (!isDataServiceConfigured()) {
     return new Map<string, DirectoryAdCampaign>();
   }
 
@@ -884,7 +884,7 @@ async function getOwnedBusinessRow(profileId: string, businessSlug: string) {
 }
 
 async function getLatestCampaignForBusiness(businessId: string) {
-  if (!isSupabaseServiceConfigured()) {
+  if (!isDataServiceConfigured()) {
     return undefined;
   }
 
@@ -1268,7 +1268,7 @@ export async function recordDirectoryAdEvent(input: {
   sessionId: string;
   visitorAddress: string;
 }): Promise<DirectoryAdEventResult> {
-  if (!isSupabaseServiceConfigured() || !isDirectoryAdEligiblePath(input.pagePath)) {
+  if (!isDataServiceConfigured() || !isDirectoryAdEligiblePath(input.pagePath)) {
     return {
       billed: false,
       recorded: false,

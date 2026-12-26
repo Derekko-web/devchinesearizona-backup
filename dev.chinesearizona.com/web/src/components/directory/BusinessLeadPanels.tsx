@@ -1,6 +1,7 @@
 import { Globe2, MessageCircle, Phone, Route } from 'lucide-react';
 import Link from 'next/link';
 
+import { notificationStatus } from '@/lib/inquiry-notifications';
 import type { BusinessInquirySummary, BusinessLeadCounts } from '@/lib/business-leads';
 import { withLocale } from '@/lib/routing';
 import type { Locale, LocalizedText } from '@/lib/types';
@@ -141,15 +142,15 @@ function DeliveryNote({ inquiry, locale }: { inquiry: BusinessInquirySummary; lo
       inquiry.notifiedTo === 'owner' ? (locale === 'zh' ? '商家' : 'owner') : locale === 'zh' ? '管理員' : 'admin';
     return (
       <p className="mt-2 text-xs font-semibold text-emerald-700">
-        {locale === 'zh' ? `已寄給${target}` : `Emailed to ${target}`}
+        {locale === 'zh' ? `已提交寄給${target}的通知` : `Email provider accepted the ${target} notification`}
       </p>
     );
   }
 
   return (
     <p className="mt-2 text-xs font-semibold text-amber-700">
-      {locale === 'zh' ? '尚未寄出，請手動轉給商家' : 'Not emailed. Forward it by hand'}
-      {inquiry.notifyError ? <span className="ml-1 font-mono font-normal">({inquiry.notifyError})</span> : null}
+      {locale === 'zh' ? '請確認是否要轉交商家。' : 'Check whether the business needs a copy.'}
+      <span className="ml-1">{notificationStatus(inquiry.notifyError, locale)}</span>
     </p>
   );
 }
@@ -160,7 +161,7 @@ export function AdminLeadOverview({
   locale,
 }: {
   counts: BusinessLeadCounts[];
-  inquiries: BusinessInquirySummary[];
+  inquiries: BusinessInquirySummary[] | null;
   locale: Locale;
 }) {
   const labels = countLabels(locale);
@@ -241,10 +242,12 @@ export function AdminLeadOverview({
           <div className="flex items-center justify-between gap-3">
             <h3 className="text-xl font-bold text-slate-900">{locale === 'zh' ? '最近的詢價' : 'Recent inquiries'}</h3>
             <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
-              {inquiries.length}
+              {inquiries?.length ?? '—'}
             </span>
           </div>
-          {inquiries.length === 0 ? (
+          {!inquiries ? (
+            <p role="status">{locale === 'zh' ? '目前無法載入詢價。' : 'Inquiries are unavailable.'}</p>
+          ) : inquiries.length === 0 ? (
             <p className="mt-5 text-sm text-slate-500">
               {locale === 'zh' ? '還沒有詢價。' : 'No inquiries yet.'}
             </p>

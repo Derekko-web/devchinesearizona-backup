@@ -5,12 +5,13 @@ import { canServeArizonaOnlyContent } from '@/lib/arizona-only-routes';
 import {
   getCommunityPosts,
   getCurrentArticlesAsync,
-  getEvents,
+  getUpcomingEvents,
   getGuides,
   shouldNoIndexCommunityPost,
 } from '@/lib/content';
 import { getPublishedDiscoverArticles, discoveryCategories } from '@/lib/discover-arizona';
 import { getDirectoryBusinesses, shouldNoIndexDirectoryBusiness } from '@/lib/directory';
+import { isReadOnlyDirectory } from '@/lib/directory-mode';
 import { getHiddenArizonaEntries, getHiddenArizonaEntryPath } from '@/lib/hidden-arizona';
 import { advertisePath } from '@/lib/advertise';
 import {
@@ -74,8 +75,7 @@ export async function buildSitemap(site: SiteProfile = defaultSiteProfile): Prom
     site.news.routePath,
     site.news.archivePath,
     '/community',
-    '/add-business',
-    advertisePath,
+    ...(site.key === 'arizona' && isReadOnlyDirectory() ? [] : ['/add-business', advertisePath]),
     ...publisherPageSlugs.map((slug) => `/${slug}`),
   ];
   const [directoryBusinesses, articles, discoverArticles] = await Promise.all([
@@ -88,7 +88,7 @@ export async function buildSitemap(site: SiteProfile = defaultSiteProfile): Prom
       entry.body.reduce((total, block) => total + (block?.en?.length ?? 0), 0) >= MIN_HIDDEN_ARIZONA_BODY_CHARACTERS
   );
   const guides = canShowArizonaOnlyContent ? getGuides() : [];
-  const events = canShowArizonaOnlyContent ? getEvents() : [];
+  const events = canShowArizonaOnlyContent ? getUpcomingEvents() : [];
   const communityPosts = canShowArizonaOnlyContent
     ? getCommunityPosts().filter((post) => !shouldNoIndexCommunityPost(post))
     : [];
