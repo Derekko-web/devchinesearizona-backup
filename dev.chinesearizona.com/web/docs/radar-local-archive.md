@@ -2,6 +2,8 @@
 
 Run the commands below from `dev.chinesearizona.com/web`. They use local files only. A static news archive needs neither a database connection nor an active AI worker. Leave scheduled publishing off when maintaining this archive without a provider account. File storage alone does not stop a scheduled worker from fetching feeds or invoking its configured model.
 
+To test one manually written bilingual story in isolation, use [private Arizona editorial staging](radar-manual-staging.md).
+
 ## Prepare a reviewed export
 
 1. Identify the Arizona private worker mirror. Its usual location is `$CHINESEARIZONA_RUNTIME_DATA_ROOT/data/radar-runtime/store.json`, unless `RADAR_STORE_PATH_ARIZONA` or `RADAR_STORE_PATH` overrides it. Keep this file outside the repository and the public web root. The generated editorial article list is separate.
