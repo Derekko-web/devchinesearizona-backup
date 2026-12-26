@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
+  authMailUnavailable,
   buildAuthCompleteUrl,
   buildAuthPath,
   buildGoogleAuthPath,
@@ -19,6 +20,7 @@ import {
 } from '@/lib/auth';
 import { persistServerSession } from '@/lib/client-auth';
 import { getSupabaseBrowserClient, localizeSupabaseAuthMessage } from '@/lib/supabase';
+import { withLocale } from '@/lib/routing';
 import type { Locale } from '@/lib/types';
 import { useAuth } from './AuthProvider';
 
@@ -33,6 +35,8 @@ type FieldErrors = Partial<Record<FieldName, string>>;
 
 type AuthPageClientProps = {
   locale: Locale;
+  emailDelivery?: boolean;
+  googleLogin?: boolean;
   page?: AuthPageKind;
   initialNext?: string;
   initialMode?: string;
@@ -132,6 +136,8 @@ function getProviders(user: { app_metadata?: { providers?: unknown; provider?: u
 
 export function AuthPageClient({
   locale,
+  emailDelivery = true,
+  googleLogin = true,
   page,
   initialNext,
   initialMode,
@@ -195,6 +201,8 @@ export function AuthPageClient({
   const authPage: AuthPageKind = page ?? (initialMode === 'signup' ? 'join' : 'login');
   const mode: AuthMode = authPage === 'join' ? 'signup' : 'signin';
   const isJoinPage = authPage === 'join';
+  const showGoogle = googleLogin && isConfigured;
+  const showEmailForm = isConfigured && (!isJoinPage || emailDelivery);
   const userProviders = useMemo(() => getProviders(user), [user]);
   const canAddPassword = Boolean(user && !userProviders.includes('email'));
   const signInHref = useMemo(() => {
@@ -291,8 +299,8 @@ export function AuthPageClient({
           setStatus({
             message:
               locale === 'zh'
-                ? '尚未設定 Supabase Auth 環境值。請先加入 NEXT_PUBLIC_SUPABASE_URL，以及 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY 或 NEXT_PUBLIC_SUPABASE_ANON_KEY。'
-                : 'Supabase Auth env vars are missing. Add NEXT_PUBLIC_SUPABASE_URL plus NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY or NEXT_PUBLIC_SUPABASE_ANON_KEY first.',
+                ? '登入服務暫時無法使用，請稍後再試。'
+                : 'Sign-in is unavailable. Please try again later.',
             tone: 'error',
           });
         }
@@ -442,8 +450,8 @@ export function AuthPageClient({
       setStatus({
         message:
           locale === 'zh'
-            ? '尚未設定 Supabase Auth 環境值。請先加入 NEXT_PUBLIC_SUPABASE_URL，以及 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY 或 NEXT_PUBLIC_SUPABASE_ANON_KEY。'
-            : 'Supabase Auth env vars are missing. Add NEXT_PUBLIC_SUPABASE_URL plus NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY or NEXT_PUBLIC_SUPABASE_ANON_KEY first.',
+            ? '登入服務暫時無法使用，請稍後再試。'
+            : 'Sign-in is unavailable. Please try again later.',
         tone: 'error',
       });
       return null;
@@ -453,6 +461,7 @@ export function AuthPageClient({
   }
 
   async function handleEmailSubmit(formData: FormData) {
+    if (!showEmailForm) return;
     const email = String(formData.get('email') ?? '').trim();
     const password = String(formData.get('password') ?? '');
     const fullName = String(formData.get('fullName') ?? '').trim();
@@ -501,9 +510,11 @@ export function AuthPageClient({
           },
         });
 
-        if (error) {
+        if (error || !data?.user) {
           setStatus({
-            message: localizeSupabaseAuthMessage(error.message, locale),
+            message: locale === 'zh'
+              ? '無法確認註冊申請，請檢查信箱和密碼後再試。'
+              : 'Could not confirm your sign-up request. Check your email and password and try again.',
             tone: 'error',
           });
           return;
@@ -516,7 +527,7 @@ export function AuthPageClient({
         }
 
         setStatus({
-          message: pendingSignupMessage(locale),
+          message: pendingSignupMessage(locale, showGoogle),
           tone: 'success',
         });
         return;
@@ -530,18 +541,24 @@ export function AuthPageClient({
       if (error) {
         setStatus({
           message:
-            error.message === 'Invalid login credentials'
+            error.message === 'Invalid login credentials' && showGoogle
               ? passwordLoginHint(locale)
-              : localizeSupabaseAuthMessage(error.message, locale),
+              : error.message === 'Email not confirmed'
+                ? (locale === 'zh' ? '請先確認 Email。' : 'Please confirm your email first.')
+                : (locale === 'zh' ? '無法登入，請確認帳號和密碼。' : 'Could not sign in. Check your email and password.'),
           tone: 'error',
         });
         return;
       }
 
-      if (data.session) {
-        await persistServerSession(data.session);
-      }
+      if (!data.session) throw new Error('No session');
+      await persistServerSession(data.session);
       hardRedirect(redirectPath);
+    } catch {
+      setStatus({
+        message: locale === 'zh' ? '登入服務暫時無法使用，請稍後再試。' : 'Sign-in is unavailable. Please try again later.',
+        tone: 'error',
+      });
     } finally {
       setIsBusy(false);
     }
@@ -674,6 +691,11 @@ export function AuthPageClient({
       }
 
       window.location.replace(data.url);
+    } catch {
+      setStatus({
+        message: locale === 'zh' ? '目前無法啟動 Google 登入。' : 'Unable to start Google sign-in.',
+        tone: 'error',
+      });
     } finally {
       setIsBusy(false);
     }
@@ -791,7 +813,7 @@ export function AuthPageClient({
           </button>
         </div>
         {status ? (
-          <p className={`mt-4 rounded-2xl border px-4 py-3 text-sm font-medium ${statusClasses(status.tone)}`}>{status.message}</p>
+          <p role="status" className={`mt-4 rounded-2xl border px-4 py-3 text-sm font-medium ${statusClasses(status.tone)}`}>{status.message}</p>
         ) : null}
       </div>
     );
@@ -858,226 +880,251 @@ export function AuthPageClient({
                 {locale === 'zh' ? '登入' : 'Sign in'}
               </Link>
             </>
-          ) : (
+          ) : (showGoogle || emailDelivery) ? (
             <>
               {locale === 'zh' ? '還沒有帳號？' : "Don't have an account?"}{' '}
               <Link href={signUpHref} className="font-semibold text-brand-700 underline underline-offset-4 transition-colors hover:text-brand-900">
                 {locale === 'zh' ? '加入' : 'Join'}
               </Link>
             </>
-          )}
+          ) : null}
         </p>
       </div>
 
       {!isConfigured ? (
         <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-800">
           {locale === 'zh'
-            ? '目前這個環境尚未設定 Supabase Auth 公開環境值，所以表單會保持為安全的展示模式。'
-            : 'This environment does not have Supabase Auth public env vars yet, so the form stays in a safe scaffolded mode.'}
+            ? '登入服務暫時無法使用，請稍後再試。'
+            : 'Sign-in is unavailable. Please try again later.'}
         </div>
       ) : null}
 
-      {/* Google comes first on both pages: it needs no confirmation email (#471). */}
-      <a
-        href={googleAuthHref}
-        onClick={handleGoogleSignIn}
-        aria-disabled={isBusy}
-        data-testid="google-auth-first"
-        className={`mt-6 inline-flex w-full items-center justify-center rounded-[16px] border border-[#d6c2af] bg-white px-5 py-3 text-base font-semibold text-[#2f241d] transition-colors hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700 ${
-          isBusy ? 'pointer-events-none cursor-not-allowed opacity-60' : ''
-        }`}
-      >
-        {locale === 'zh' ? '使用 Google 繼續' : 'Continue with Google'}
-      </a>
-      {isJoinPage ? (
-        <p className="mt-2 text-center text-xs leading-5 text-[#7a6a5b]">
-          {locale === 'zh'
-            ? '商家主理人最快的方式：不必等確認信，馬上就能認領商家。'
-            : 'Fastest for business owners: no confirmation email to wait for, so you can claim your business right away.'}
-        </p>
-      ) : null}
-
-      <div className="mt-6 flex items-center gap-3 text-xs font-semibold uppercase tracking-[0.24em] text-[#c2b5a7]">
-        <span className="h-px flex-1 bg-[#eadfd1]" />
-        <span>{locale === 'zh' ? '或' : 'OR'}</span>
-        <span className="h-px flex-1 bg-[#eadfd1]" />
-      </div>
-
-      <form
-        action={mode === 'signup' ? signupFallbackAction : loginFallbackAction}
-        method="post"
-        noValidate
-        onSubmit={handleFormSubmit}
-        className="mt-6 space-y-4"
-      >
-        <input type="hidden" name="locale" value={locale} />
-        <input type="hidden" name="next" value={redirectPath} />
-        {isJoinPage ? (
-          <div>
-            <label htmlFor="fullName" className="mb-2 block text-sm font-semibold text-[#4b3a2a]">
-              {locale === 'zh' ? '姓名' : 'Full name'}
-            </label>
-            <input
-              id="fullName"
-              name="fullName"
-              type="text"
-              placeholder={locale === 'zh' ? '王小明' : 'Grace Lin'}
-              disabled={isBusy}
-              className="w-full rounded-[16px] border border-[#d6c2af] bg-white px-4 py-3 text-base text-[#33251d] outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-100 disabled:cursor-not-allowed disabled:bg-[#f5eee5]"
-            />
-          </div>
-        ) : null}
-
-        <div>
-          <label htmlFor="email" className="mb-2 block text-sm font-semibold text-[#35271f]">
-            {locale === 'zh' ? 'Email 地址' : 'Email address'}
-          </label>
-          <input
-            id="email"
-            name="email"
-            type="email"
-            required
-            autoComplete="email"
-            placeholder="you@example.com"
-            disabled={isBusy}
-            aria-invalid={Boolean(fieldErrors.email)}
-            aria-describedby={fieldErrors.email ? 'auth-email-error' : undefined}
-            onInput={(event) => {
-              const emailError = validateEmailField(event.currentTarget, locale);
-              setFieldErrors((current) => updateFieldErrorState(current, 'email', emailError));
-            }}
-            onBlur={(event) => {
-              const emailError = validateEmailField(event.currentTarget, locale);
-              setFieldErrors((current) => updateFieldErrorState(current, 'email', emailError));
-            }}
-            className={`w-full rounded-[16px] border bg-white px-4 py-3 text-base text-[#33251d] outline-none transition focus:ring-2 focus:ring-brand-100 disabled:cursor-not-allowed disabled:bg-[#f5eee5] ${
-              fieldErrors.email
-                ? 'border-rose-500 focus:border-rose-500'
-                : 'border-[#d6c2af] focus:border-brand-500'
+      {showGoogle ? (
+        <>
+          <a
+            href={googleAuthHref}
+            onClick={handleGoogleSignIn}
+            aria-disabled={isBusy}
+            data-testid="google-auth-first"
+            className={`mt-6 inline-flex w-full items-center justify-center rounded-[16px] border border-[#d6c2af] bg-white px-5 py-3 text-base font-semibold text-[#2f241d] transition-colors hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700 ${
+              isBusy ? 'pointer-events-none cursor-not-allowed opacity-60' : ''
             }`}
-            style={inputErrorStyle(Boolean(fieldErrors.email))}
-          />
-          {fieldErrors.email ? (
-            <p id="auth-email-error" aria-live="polite" className="mt-1.5 pl-1 text-sm font-semibold text-rose-700">
-              {fieldErrors.email}
+          >
+            {locale === 'zh' ? '使用 Google 繼續' : 'Continue with Google'}
+          </a>
+          {isJoinPage ? (
+            <p className="mt-2 text-center text-xs leading-5 text-[#7a6a5b]">
+              {locale === 'zh'
+                ? '商家主理人最快的方式：不必等確認信，馬上就能認領商家。'
+                : 'Fastest for business owners: no confirmation email to wait for, so you can claim your business right away.'}
             </p>
           ) : null}
+        </>
+      ) : null}
+      {showGoogle && showEmailForm ? (
+        <div className="mt-6 flex items-center gap-3 text-xs font-semibold uppercase tracking-[0.24em] text-[#c2b5a7]">
+          <span className="h-px flex-1 bg-[#eadfd1]" />
+          <span>{locale === 'zh' ? '或' : 'OR'}</span>
+          <span className="h-px flex-1 bg-[#eadfd1]" />
         </div>
-
-        <div>
-          <label htmlFor="password" className="mb-2 block text-sm font-semibold text-[#35271f]">
-            {locale === 'zh' ? '密碼' : 'Password'}
-          </label>
-          <div className="relative" data-auth-password-toggle-root data-auth-client-ready={isClientReady ? 'true' : 'false'}>
-            <input
-              ref={passwordInputRef}
-              id="password"
-              name="password"
-              data-auth-password-field
-              type={showPassword ? 'text' : 'password'}
-              value={passwordValue}
-              required
-              minLength={6}
-              autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-              placeholder={locale === 'zh' ? '至少 6 個字元' : 'At least 6 characters'}
-              disabled={isBusy}
-              aria-invalid={Boolean(fieldErrors.password)}
-              aria-describedby={fieldErrors.password ? 'auth-password-error' : undefined}
-              onInput={(event) => {
-                const passwordError = validatePasswordField(event.currentTarget, locale);
-                setPasswordValue(event.currentTarget.value);
-                setFieldErrors((current) => updateFieldErrorState(current, 'password', passwordError));
-              }}
-              onBlur={(event) => {
-                const passwordError = validatePasswordField(event.currentTarget, locale);
-                setFieldErrors((current) => updateFieldErrorState(current, 'password', passwordError));
-              }}
-              className={`w-full rounded-[16px] border bg-white px-4 py-3 pr-20 text-base text-[#33251d] outline-none transition focus:ring-2 focus:ring-brand-100 disabled:cursor-not-allowed disabled:bg-[#f5eee5] ${
-                fieldErrors.password
-                  ? 'border-rose-500 focus:border-rose-500'
-                  : 'border-[#d6c2af] focus:border-brand-500'
-              }`}
-              style={inputErrorStyle(Boolean(fieldErrors.password))}
-            />
-            <button
-              type="button"
-              disabled={isBusy}
-              data-auth-password-toggle
-              data-show-text={locale === 'zh' ? '顯示' : 'Show'}
-              data-hide-text={locale === 'zh' ? '隱藏' : 'Hide'}
-              data-show-label={locale === 'zh' ? '顯示密碼' : 'Show password'}
-              data-hide-label={locale === 'zh' ? '隱藏密碼' : 'Hide password'}
-              aria-controls="password"
-              aria-pressed={showPassword}
-              aria-label={
-                showPassword
-                  ? locale === 'zh'
-                    ? '隱藏密碼'
-                    : 'Hide password'
-                  : locale === 'zh'
-                    ? '顯示密碼'
-                    : 'Show password'
-              }
-              onClick={handlePasswordToggle}
-              className="absolute inset-y-0 right-0 z-10 cursor-pointer px-4 text-sm font-semibold text-brand-700 transition-colors hover:text-brand-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-200 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {showPassword
-                ? locale === 'zh'
-                  ? '隱藏'
-                  : 'Hide'
-                : locale === 'zh'
-                  ? '顯示'
-                  : 'Show'}
-            </button>
-          </div>
-          {fieldErrors.password ? (
-            <p id="auth-password-error" aria-live="polite" className="mt-1.5 pl-1 text-sm font-semibold text-rose-700">
-              {fieldErrors.password}
-            </p>
-          ) : null}
-        </div>
-
-        <button
-          type="submit"
-          disabled={isBusy}
-          className="inline-flex w-full items-center justify-center rounded-[16px] bg-brand-600 px-5 py-3 text-base font-semibold text-white shadow-[0_20px_40px_-28px_rgba(187,61,41,0.9)] transition-colors hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          {isJoinPage
-            ? locale === 'zh'
-              ? '建立帳號'
-              : 'Create account'
-            : locale === 'zh'
-              ? '以 Email 登入'
-              : 'Sign in with email'}
-        </button>
-      </form>
-
-      {isJoinPage ? (
-        <p className="mt-4 text-xs leading-5 text-[#7a6a5b]">
-          {locale === 'zh'
-            ? '建立帳號後，你就能認領商家、發佈社群內容與儲存搜尋。'
-            : 'Creating an account lets you claim listings, publish in the community, and save searches.'}
+      ) : null}
+      {isConfigured && !emailDelivery ? (
+        <p role="status" className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          {authMailUnavailable(locale)}
         </p>
+      ) : null}
+      {showEmailForm ? (
+        <>
+          <form
+            action={mode === 'signup' ? signupFallbackAction : loginFallbackAction}
+            method="post"
+            noValidate
+            onSubmit={handleFormSubmit}
+            className="mt-6 space-y-4"
+          >
+            <input type="hidden" name="locale" value={locale} />
+            <input type="hidden" name="next" value={redirectPath} />
+            {isJoinPage ? (
+              <div>
+                <label htmlFor="fullName" className="mb-2 block text-sm font-semibold text-[#4b3a2a]">
+                  {locale === 'zh' ? '姓名' : 'Full name'}
+                </label>
+                <input
+                  id="fullName"
+                  name="fullName"
+                  type="text"
+                  placeholder={locale === 'zh' ? '王小明' : 'Grace Lin'}
+                  disabled={isBusy}
+                  className="w-full rounded-[16px] border border-[#d6c2af] bg-white px-4 py-3 text-base text-[#33251d] outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-100 disabled:cursor-not-allowed disabled:bg-[#f5eee5]"
+                />
+              </div>
+            ) : null}
+
+            <div>
+              <label htmlFor="email" className="mb-2 block text-sm font-semibold text-[#35271f]">
+                {locale === 'zh' ? 'Email 地址' : 'Email address'}
+              </label>
+              <input
+                id="email"
+                name="email"
+                type="email"
+                required
+                autoComplete="email"
+                placeholder="you@example.com"
+                disabled={isBusy}
+                aria-invalid={Boolean(fieldErrors.email)}
+                aria-describedby={fieldErrors.email ? 'auth-email-error' : undefined}
+                onInput={(event) => {
+                  const emailError = validateEmailField(event.currentTarget, locale);
+                  setFieldErrors((current) => updateFieldErrorState(current, 'email', emailError));
+                }}
+                onBlur={(event) => {
+                  const emailError = validateEmailField(event.currentTarget, locale);
+                  setFieldErrors((current) => updateFieldErrorState(current, 'email', emailError));
+                }}
+                className={`w-full rounded-[16px] border bg-white px-4 py-3 text-base text-[#33251d] outline-none transition focus:ring-2 focus:ring-brand-100 disabled:cursor-not-allowed disabled:bg-[#f5eee5] ${
+                  fieldErrors.email
+                    ? 'border-rose-500 focus:border-rose-500'
+                    : 'border-[#d6c2af] focus:border-brand-500'
+                }`}
+                style={inputErrorStyle(Boolean(fieldErrors.email))}
+              />
+              {fieldErrors.email ? (
+                <p id="auth-email-error" aria-live="polite" className="mt-1.5 pl-1 text-sm font-semibold text-rose-700">
+                  {fieldErrors.email}
+                </p>
+              ) : null}
+            </div>
+
+            <div>
+              <label htmlFor="password" className="mb-2 block text-sm font-semibold text-[#35271f]">
+                {locale === 'zh' ? '密碼' : 'Password'}
+              </label>
+              <div className="relative" data-auth-password-toggle-root data-auth-client-ready={isClientReady ? 'true' : 'false'}>
+                <input
+                  ref={passwordInputRef}
+                  id="password"
+                  name="password"
+                  data-auth-password-field
+                  type={showPassword ? 'text' : 'password'}
+                  value={passwordValue}
+                  required
+                  minLength={6}
+                  autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                  placeholder={locale === 'zh' ? '至少 6 個字元' : 'At least 6 characters'}
+                  disabled={isBusy}
+                  aria-invalid={Boolean(fieldErrors.password)}
+                  aria-describedby={fieldErrors.password ? 'auth-password-error' : undefined}
+                  onInput={(event) => {
+                    const passwordError = validatePasswordField(event.currentTarget, locale);
+                    setPasswordValue(event.currentTarget.value);
+                    setFieldErrors((current) => updateFieldErrorState(current, 'password', passwordError));
+                  }}
+                  onBlur={(event) => {
+                    const passwordError = validatePasswordField(event.currentTarget, locale);
+                    setFieldErrors((current) => updateFieldErrorState(current, 'password', passwordError));
+                  }}
+                  className={`w-full rounded-[16px] border bg-white px-4 py-3 pr-20 text-base text-[#33251d] outline-none transition focus:ring-2 focus:ring-brand-100 disabled:cursor-not-allowed disabled:bg-[#f5eee5] ${
+                    fieldErrors.password
+                      ? 'border-rose-500 focus:border-rose-500'
+                      : 'border-[#d6c2af] focus:border-brand-500'
+                  }`}
+                  style={inputErrorStyle(Boolean(fieldErrors.password))}
+                />
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  data-auth-password-toggle
+                  data-show-text={locale === 'zh' ? '顯示' : 'Show'}
+                  data-hide-text={locale === 'zh' ? '隱藏' : 'Hide'}
+                  data-show-label={locale === 'zh' ? '顯示密碼' : 'Show password'}
+                  data-hide-label={locale === 'zh' ? '隱藏密碼' : 'Hide password'}
+                  aria-controls="password"
+                  aria-pressed={showPassword}
+                  aria-label={
+                    showPassword
+                      ? locale === 'zh'
+                        ? '隱藏密碼'
+                        : 'Hide password'
+                      : locale === 'zh'
+                        ? '顯示密碼'
+                        : 'Show password'
+                  }
+                  onClick={handlePasswordToggle}
+                  className="absolute inset-y-0 right-0 z-10 cursor-pointer px-4 text-sm font-semibold text-brand-700 transition-colors hover:text-brand-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-200 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {showPassword
+                    ? locale === 'zh'
+                      ? '隱藏'
+                      : 'Hide'
+                    : locale === 'zh'
+                      ? '顯示'
+                      : 'Show'}
+                </button>
+              </div>
+              {fieldErrors.password ? (
+                <p id="auth-password-error" aria-live="polite" className="mt-1.5 pl-1 text-sm font-semibold text-rose-700">
+                  {fieldErrors.password}
+                </p>
+              ) : null}
+            </div>
+
+            <button
+              type="submit"
+              disabled={isBusy}
+              className="inline-flex w-full items-center justify-center rounded-[16px] bg-brand-600 px-5 py-3 text-base font-semibold text-white shadow-[0_20px_40px_-28px_rgba(187,61,41,0.9)] transition-colors hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {isJoinPage
+                ? locale === 'zh'
+                  ? '建立帳號'
+                  : 'Create account'
+                : locale === 'zh'
+                  ? '以 Email 登入'
+                  : 'Sign in with email'}
+            </button>
+          </form>
+
+          {isJoinPage ? (
+            <p className="mt-4 text-xs leading-5 text-[#7a6a5b]">
+              {locale === 'zh'
+                ? '建立帳號後，你就能認領商家、發佈社群內容與儲存搜尋。'
+                : 'Creating an account lets you claim listings, publish in the community, and save searches.'}
+            </p>
+          ) : null}
+        </>
       ) : null}
 
       {status ? (
-        <p className={`mt-4 rounded-2xl border px-4 py-3 text-sm font-medium ${statusClasses(status.tone)}`}>{status.message}</p>
+        <p role="status" className={`mt-4 rounded-2xl border px-4 py-3 text-sm font-medium ${statusClasses(status.tone)}`}>{status.message}</p>
       ) : null}
 
-      {isJoinPage && status?.tone === 'success' ? (
+      {isConfigured && emailDelivery && (isJoinPage || status?.tone === 'error') ? (
+        <details className="mt-4 text-sm text-[#6f5e4e]">
+          <summary className="cursor-pointer font-semibold">{locale === 'zh' ? '沒有收到確認信？' : 'Missing a confirmation email?'}</summary>
+          <form action={signupFallbackAction} method="post" className="mt-3 space-y-3">
+            <input type="hidden" name="intent" value="resend" />
+            <input type="hidden" name="locale" value={locale} />
+            <input type="hidden" name="next" value={redirectPath} />
+            <label className="block">
+              {locale === 'zh' ? '註冊信箱' : 'Sign-up email'}
+              <input className="mt-1 w-full rounded-lg border border-[#ccb49a] bg-white px-3 py-2.5 text-base"
+                name="email" type="email" autoComplete="email" maxLength={254} required />
+            </label>
+            <button className="min-h-11 rounded-lg border border-[#ccb49a] bg-white px-4 font-semibold" type="submit">
+              {locale === 'zh' ? '重新申請確認信' : 'Request another confirmation link'}
+            </button>
+          </form>
+        </details>
+      ) : null}
+      {isJoinPage || !emailDelivery || status ? (
         <p className="mt-3 text-sm leading-6 text-[#6f5e4e]" data-testid="signup-help">
-          {locale === 'zh' ? '還是卡住了？' : 'Still stuck? '}
-          <Link
-            href={`/${locale}/advertise#contact`}
-            className="font-semibold text-brand-700 underline underline-offset-4 transition-colors hover:text-brand-900"
-          >
-            {locale === 'zh' ? '用這個表單留言給我們' : 'Send us a message with this form'}
+          <Link href={withLocale(locale, '/contact')} className="font-semibold text-brand-700 underline underline-offset-4">
+            {locale === 'zh' ? '需要協助？請留言給我們' : 'Need help? Contact support'}
           </Link>
-          {locale === 'zh' ? '，我們會在一個工作天內回覆。' : ' and we will reply within one business day.'}
         </p>
       ) : null}
 
-      {!isJoinPage ? (
+      {!isJoinPage && isConfigured && emailDelivery ? (
         <div className="mt-6 text-center">
           <Link
             href={resetPasswordHref}
