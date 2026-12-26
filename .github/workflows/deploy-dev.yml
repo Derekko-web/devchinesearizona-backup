@@ -236,94 +236,110 @@ jobs:
             node -e '
           const fs = require("node:fs");
           const file = process.argv[1];
-
           try {
+            if (fs.realpathSync(file) !== file || !fs.statSync(file).isFile()) throw Error();
             const data = JSON.parse(fs.readFileSync(file, "utf8"));
-            const articles = Array.isArray(data)
-              ? data
-              : data && Array.isArray(data.articles)
-                ? data.articles
-                : null;
-
-            if (articles) {
-              console.log(articles.length);
+            if (file.endsWith("/store.json")) {
+              if (!Array.isArray(data?.articles)) throw Error();
+              console.log(data.articles.length);
+            } else if (file.endsWith("-articles.json")) {
+              if (!Array.isArray(data)) throw Error();
+              console.log(data.length);
+            } else {
+              if (!data || typeof data !== "object" || Array.isArray(data)) throw Error();
+              console.log(Object.keys(data).length);
             }
           } catch {
-            process.exit(0);
+            console.error("Invalid generated data. Reconcile both copies before retrying.");
+            process.exit(1);
           }
           ' "$1"
           }
 
-          should_preserve_external_runtime_data() {
-            local source_path="$1"
-            local external_path="$2"
-            local source_count=""
-            local external_count=""
-
-            if [ ! -f "$source_path" ] || [ ! -f "$external_path" ]; then
+          # No replacement, even on a replay after an interrupted copy. A failed
+          # write cannot leave a partial file at the published runtime path.
+          seed_runtime_file() {
+            local source="$1" external="$2" temporary
+            mkdir -p "$(dirname "$external")" || return 1
+            temporary="$(mktemp "$external.tmp.XXXXXXXX")" || return 1
+            if ! cp "$source" "$temporary" || ! ln "$temporary" "$external"; then
+              rm -f "$temporary"
               return 1
             fi
-
-            source_count="$(runtime_article_count "$source_path")"
-            external_count="$(runtime_article_count "$external_path")"
-
-            if [[ "$source_count" =~ ^[0-9]+$ ]] && \
-              [[ "$external_count" =~ ^[0-9]+$ ]] && \
-              [ "$source_count" -eq 0 ] && \
-              [ "$external_count" -gt 0 ]; then
-              return 0
-            fi
-
-            return 1
+            rm "$temporary"
           }
 
-          dirty_status="$(git status --porcelain --untracked-files=all)"
-          if [ -n "$dirty_status" ]; then
-            unsafe_dirty=""
+          should_preserve_external_runtime_data() {
+            local source_path="$1" external_path="$2" source_count="$3" external_count="$4"
+            if cmp -s "$source_path" "$external_path"; then return 1; fi
+            if [ "$source_count" -eq 0 ] && [ "$external_count" -gt 0 ]; then
+              echo "Preserving non-empty runtime data fixture $external_path; checked-out source has no articles." >&2
+            fi
+            echo "Conflicting generated data. Preserve both copies and follow docs/dev-recovery.md." >&2
+            return 0
+          }
+
+          require_clean_checkout() {
+            local changes
+            changes="$(git status --porcelain --untracked-files=all)" || return 1
+            if [ -n "$changes" ]; then
+              echo "Refusing to deploy over a dirty VPS working tree. See docs/dev-recovery.md." >&2
+              return 1
+            fi
+          }
+
+          migrate_generated_data() {
+            # Scope both preservation and reset to the actual unstaged changes.
+            local generated_data_paths=("$@") generated_path external_path source_count external_count
+            for generated_path in "${generated_data_paths[@]}"; do
+              external_path="$runtime_data_root/${generated_path#dev.chinesearizona.com/web/}"
+              source_count="$(runtime_article_count "$PWD/$generated_path")" || return 1
+              if [ -e "$external_path" ] || [ -L "$external_path" ]; then
+                external_count="$(runtime_article_count "$external_path")" || return 1
+                if should_preserve_external_runtime_data "$generated_path" "$external_path" "$source_count" "$external_count"; then
+                  return 1
+                fi
+              elif [ "$source_count" -eq 0 ]; then
+                echo "Refusing to migrate an unexplained empty generated file." >&2
+                return 1
+              fi
+            done
+            for generated_path in "${generated_data_paths[@]}"; do
+              external_path="$runtime_data_root/${generated_path#dev.chinesearizona.com/web/}"
+              if [ ! -e "$external_path" ]; then
+                seed_runtime_file "$generated_path" "$external_path" || return 1
+              fi
+              cmp -s "$generated_path" "$external_path" || return 1
+            done
+            git checkout -- "${generated_data_paths[@]}"
+          }
+
+          check_generated_changes() {
+            local dirty_status status_line unsafe_dirty="" dirty_path generated_path allowed
+            local metadata
+            dirty_status="$(git status --porcelain --untracked-files=all)" || return 1
+            [ -n "$dirty_status" ] || return 0
             while IFS= read -r status_line; do
-              [ -z "$status_line" ] && continue
               dirty_path="${status_line:3}"
               allowed=false
               for generated_path in "${generated_data_paths[@]}"; do
-                if [ "$dirty_path" = "$generated_path" ]; then
+                if [ "$status_line" = " M $generated_path" ]; then
                   allowed=true
+                  changed+=("$dirty_path")
                   break
                 fi
               done
-
               if [ "$allowed" != true ]; then
-                unsafe_dirty="${unsafe_dirty}${status_line}"$'\n'
+                unsafe_dirty=yes
               fi
             done <<< "$dirty_status"
-
             if [ -n "$unsafe_dirty" ]; then
-              printf '%s\n' "$dirty_status"
-              echo "Refusing to deploy over a dirty VPS working tree. Commit or stash direct edits first." >&2
-              exit 1
+              echo "Refusing to deploy over a dirty VPS working tree. See docs/dev-recovery.md." >&2
+              return 1
             fi
-
-            echo "Migrating generated runtime data out of the Git checkout before deploy:"
-            for generated_path in "${generated_data_paths[@]}"; do
-              if [ -f "$generated_path" ]; then
-                external_path="$runtime_data_root/${generated_path#dev.chinesearizona.com/web/}"
-                if should_preserve_external_runtime_data "$generated_path" "$external_path"; then
-                  echo "Preserving non-empty runtime data fixture $external_path; checked-out source has no articles."
-                  continue
-                fi
-
-                mkdir -p "$(dirname "$external_path")"
-                cp "$generated_path" "$external_path"
-                echo "  $generated_path -> $external_path"
-              fi
-            done
-            git checkout -- "${generated_data_paths[@]}"
-          fi
-
-          if [ -n "$(git status --porcelain --untracked-files=all)" ]; then
-            git status --short
-            echo "Refusing to deploy over a dirty VPS working tree. Commit or stash direct edits first." >&2
-            exit 1
-          fi
+            metadata="$(git diff --summary -- "${changed[@]}")" || return 1
+            [ -z "$metadata" ] || return 1
+          }
 
           directory_release_settings() {
             local action="$1" record="$runtime_data_root/directory-releases/$2.json" values
@@ -343,33 +359,122 @@ jobs:
             export DIRECTORY_SOURCE SMOKE_EXPECTED_DIRECTORY_MODE SMOKE_MIN_DIRECTORY_COUNT
           }
 
-          # Confirm the old record is usable while the previous selector is still
-          # checked out. A release before that selector has only the hosted default.
-          (
-            cd dev.chinesearizona.com/web
-            directory_release_settings restore "$previous_sha"
-          )
+          # HEAD changes before the in-place build is running. Preserve the old
+          # identity and bind it to the immutable selector file before checkout.
+          records="$runtime_data_root/directory-releases"
+          pending="$records/.dev-activation"
+          app_health_url="http://127.0.0.1:3002/api/health"
+          selector_proof() {
+            local sha="$1" file="$records/$1.json" selector
+            selector="$(git ls-tree --name-only "$sha" -- dev.chinesearizona.com/web/scripts/directory/release-settings.mjs)" || return 1
+            [ ! -L "$file" ] || return 1
+            if [ -z "$selector" ]; then
+              [ ! -e "$file" ] || return 1
+              echo legacy
+            else
+              [ -s "$file" ] && [ -f "$file" ] || return 1
+              sha256sum < "$file" | cut -d ' ' -f 1
+            fi
+          }
 
-          git fetch origin main
-          git fetch origin "$DEPLOY_SHA"
-          latest_main_sha="$(git rev-parse origin/main)"
-          if [ "$DEPLOY_SHA" = "$latest_main_sha" ]; then
-            git checkout --force -B main "$DEPLOY_SHA"
-            git branch --set-upstream-to=origin/main main
+          save_attempt() {
+            local temporary
+            mkdir -p "$records" || return 1
+            temporary="$(mktemp "$pending.XXXXXXXX")" || return 1
+            printf '%s %s %s %s %s\n' "$1" "$previous_sha" "$DEPLOY_SHA" "$prior_proof" "$candidate_proof" > "$temporary" || return 1
+            mv -f "$temporary" "$pending"
+          }
+
+          stop_recovery() {
+            echo "Cannot establish the development release state. Preserve the checkout and records. See docs/dev-recovery.md." >&2
+            exit 1
+          }
+
+          # A hosted backend outage can give a legitimate 503 with the old SHA.
+          # This establishes identity only. Activation still requires full smoke.
+          serving_sha="$(node -e '
+          const url = process.argv[1];
+          fetch(url, { signal: AbortSignal.timeout(10000), redirect: "error" })
+            .then(async response => {
+              if (![200, 503].includes(response.status)) throw Error();
+              const { gitSha } = await response.json();
+              if (typeof gitSha !== "string" || !/^[0-9a-f]{40}$/.test(gitSha)) throw Error();
+              console.log(gitSha);
+            })
+            .catch(() => process.exit(1));
+          ' "$app_health_url")" || stop_recovery
+
+          checkout_sha="$previous_sha"
+          phase=fresh
+          candidate_proof=-
+          if [ -e "$pending" ] || [ -L "$pending" ]; then
+            [ -f "$pending" ] && [ ! -L "$pending" ] || stop_recovery
+            read -r phase previous_sha target_sha prior_proof candidate_proof < "$pending" || stop_recovery
+            printf '%s %s %s %s %s\n' "$phase" "$previous_sha" "$target_sha" "$prior_proof" "$candidate_proof" |
+              cmp -s - "$pending" || stop_recovery
+            [ "$target_sha" = "$DEPLOY_SHA" ] && [ "$previous_sha" != "$DEPLOY_SHA" ] || stop_recovery
+            [ "$checkout_sha" = "$previous_sha" ] || [ "$checkout_sha" = "$DEPLOY_SHA" ] || stop_recovery
+            case "$phase" in
+              building|restoring)
+                [ "$serving_sha" = "$previous_sha" ] && [ "$candidate_proof" = - ] || stop_recovery
+                ;;
+              activating|rollback)
+                [ "$serving_sha" = "$previous_sha" ] || [ "$serving_sha" = "$DEPLOY_SHA" ] || stop_recovery
+                [ "$phase" = rollback ] || [ "$checkout_sha" = "$DEPLOY_SHA" ] || stop_recovery
+                [[ "$candidate_proof" =~ ^(legacy|[0-9a-f]{64})$ ]] || stop_recovery
+                [ "$(selector_proof "$DEPLOY_SHA")" = "$candidate_proof" ] || stop_recovery
+                ;;
+              *) stop_recovery ;;
+            esac
           else
-            git checkout --force --detach "$DEPLOY_SHA"
+            [ "$serving_sha" = "$previous_sha" ] || stop_recovery
+            prior_proof="$(selector_proof "$previous_sha")" || stop_recovery
+          fi
+          [[ "$previous_sha" =~ ^[0-9a-f]{40}$ && "$DEPLOY_SHA" =~ ^[0-9a-f]{40}$ ]] || stop_recovery
+          [[ "$prior_proof" =~ ^(legacy|[0-9a-f]{64})$ ]] || stop_recovery
+          [ "$(selector_proof "$previous_sha")" = "$prior_proof" ] || stop_recovery
+
+          changed=()
+          if [ "$phase" = fresh ] && [ "$previous_sha" != "$DEPLOY_SHA" ]; then
+            check_generated_changes
+          else
+            require_clean_checkout
+          fi
+          if [ "$checkout_sha" = "$previous_sha" ]; then
+            (cd dev.chinesearizona.com/web && directory_release_settings restore "$previous_sha") || stop_recovery
+          fi
+          if [ "$previous_sha" != "$DEPLOY_SHA" ] && { [ "$phase" = fresh ] || [ "$phase" = building ]; }; then
+            git fetch origin main
+            git fetch origin "$DEPLOY_SHA"
+            latest_main_sha="$(git rev-parse origin/main)"
+            if [ "${#changed[@]}" -gt 0 ]; then
+              migrate_generated_data "${changed[@]}"
+            fi
+            require_clean_checkout
+            save_attempt building
+            if [ "$DEPLOY_SHA" = "$latest_main_sha" ]; then
+              git checkout --force -B main "$DEPLOY_SHA"
+              git branch --set-upstream-to=origin/main main
+            else
+              git checkout --force --detach "$DEPLOY_SHA"
+            fi
+            [ "$(git rev-parse HEAD)" = "$DEPLOY_SHA" ] || stop_recovery
           fi
 
-          [ "$(git rev-parse HEAD)" = "$DEPLOY_SHA" ] || exit 1
-
-          for generated_path in "${generated_data_paths[@]}"; do
-            external_path="$runtime_data_root/${generated_path#dev.chinesearizona.com/web/}"
-            if [ ! -f "$external_path" ] && [ -f "$generated_path" ]; then
-              mkdir -p "$(dirname "$external_path")"
-              cp "$generated_path" "$external_path"
-              echo "Seeded runtime data fixture $external_path"
-            fi
-          done
+          # Never seed from a retry of an already-built candidate. Check that its
+          # external data still exists and remains readable before activating.
+          if [ "$previous_sha" != "$DEPLOY_SHA" ] && [ "$phase" != restoring ] && [ "$phase" != rollback ]; then
+            for generated_path in "${generated_data_paths[@]}"; do
+              external_path="$runtime_data_root/${generated_path#dev.chinesearizona.com/web/}"
+              if [ "$phase" != activating ] && [ ! -e "$external_path" ] &&
+                 [ ! -L "$external_path" ] && [ -f "$generated_path" ]; then
+                runtime_article_count "$PWD/$generated_path" >/dev/null
+                seed_runtime_file "$generated_path" "$external_path"
+                echo "Seeded runtime data fixture $external_path"
+              fi
+              runtime_article_count "$external_path" >/dev/null || stop_recovery
+            done
+          fi
 
           cd /var/www/dev.chinesearizona.com/web
           export CHINESEARIZONA_RUNTIME_DATA_ROOT="$runtime_data_root"
@@ -391,6 +496,7 @@ jobs:
 
           check_release() {
             local actual
+            require_clean_checkout || return 1
             actual="$(git rev-parse HEAD)" || return 1
             [ "$actual" = "$GIT_SHA" ] && [ -s .next/BUILD_ID ] &&
               [ -f node_modules/next/dist/bin/next ] && [ -f ecosystem.config.cjs ] || return 1
@@ -409,8 +515,6 @@ jobs:
             npm run smoke:dev
             exit 0
           fi
-
-          app_health_url="http://127.0.0.1:3002/api/health"
 
           # PM2 runs the app in fork mode, so a reload stops the old process
           # before the new one is listening and nginx answers 502 meanwhile.
@@ -439,6 +543,8 @@ jobs:
           # Bash disables errexit inside functions used as conditions. Test each
           # prerequisite explicitly and never persist a process before smoke passes.
           build_started=false
+          # An interrupted build may already have replaced node_modules or .next.
+          if [ "$phase" = building ]; then build_started=true; fi
           prepare_candidate() {
             directory_release_settings prepare "$DEPLOY_SHA" || return 1
             build_started=true
@@ -454,6 +560,14 @@ jobs:
           rollback_to_previous_sha() {
             local restart="$1" actual
             cd /var/www || return 1
+            require_clean_checkout || return 1
+            [ "$(selector_proof "$previous_sha")" = "$prior_proof" ] || return 1
+            if [ "$restart" = yes ]; then
+              save_attempt rollback || return 1
+            else
+              candidate_proof=-
+              save_attempt restoring || return 1
+            fi
             latest_main_sha="$(git rev-parse origin/main)" || return 1
             if [ "$previous_sha" = "$latest_main_sha" ]; then
               git checkout --force -B main "$previous_sha" || return 1
@@ -486,16 +600,70 @@ jobs:
             fi
           }
 
-          if ! prepare_candidate; then
-            echo "Candidate build or directory readiness failed before restart. Restoring the checkout." >&2
-            if ! rollback_to_previous_sha no; then
-              echo "Could not restore the previous checkout and build. Operator recovery required." >&2
+          # Older collectors ignore public-only monitoring and can open or close
+          # incorrect production issues after rollback. Never source a settings file.
+          legacy_collector_shared() {
+            local file="${CLOSED_LOOP_ENV:-../../ops/closed-loop/.env}"
+            if [ "${CLOSED_LOOP_PROD_SCOPE+x}" = x ]; then
+              [ "$CLOSED_LOOP_PROD_SCOPE" = shared ]
+              return
             fi
+            if [ -e "$file" ] || [ -L "$file" ]; then
+              [ -f "$file" ] && awk '
+                /^[[:space:]]*CLOSED_LOOP_PROD_SCOPE[[:space:]]*=/ {
+                  sub(/^[^=]*=[[:space:]]*/, "")
+                  sub(/[[:space:]]*$/, "")
+                  if ($0 !~ /^["\047]?shared["\047]?$/) exit 1
+                }
+              ' "$file"
+            fi
+          }
+
+          collect_dev_signals() {
+            local loop=../../ops/closed-loop
+            if ! legacy_collector_shared &&
+               ! { grep -qF 'prodScope()' "$loop/collect-dev-signals.mjs" &&
+                   grep -qF 'CLOSED_LOOP_PROD_SCOPE' "$loop/prod-signals.mjs"; }; then
+              echo "Incompatible collector. No issues synchronized. Public production smoke is still required with a compatible collector." >&2
+              return
+            fi
+            npm run loop:collect || echo "Signal collection failed. Verify public production smoke separately." >&2
+          }
+
+          if [ "$phase" = restoring ] || [ "$phase" = rollback ]; then
+            # An interrupted rollback takes precedence over the requested deploy.
+            build_started=true
+            restart=no
+            if [ "$phase" = rollback ]; then restart=yes; fi
+            rollback_to_previous_sha "$restart" || stop_recovery
+            rm "$pending"
+            if [ "$restart" = yes ]; then collect_dev_signals; fi
+            echo "Recovered the previous checkout. Retry the verified candidate separately." >&2
             exit 1
           fi
 
+          if [ "$phase" = activating ]; then
+            directory_release_settings activate "$DEPLOY_SHA" || stop_recovery
+            check_release || stop_recovery
+            build_started=true
+          elif ! prepare_candidate; then
+            echo "Candidate build or directory readiness failed before restart. Restoring the checkout." >&2
+            if rollback_to_previous_sha no; then
+              rm "$pending"
+            else
+              echo "Could not restore the previous checkout and build. Operator recovery required." >&2
+            fi
+            exit 1
+          else
+            candidate_proof="$(cd /var/www && selector_proof "$DEPLOY_SHA")" || stop_recovery
+            [ "$(cd /var/www && selector_proof "$previous_sha")" = "$prior_proof" ] || stop_recovery
+            save_attempt activating
+          fi
+
           activate_candidate() {
-            pm2 startOrReload ecosystem.config.cjs --only dev-chinesearizona --update-env 9>&- || return 1
+            if [ "$serving_sha" != "$DEPLOY_SHA" ]; then
+              pm2 startOrReload ecosystem.config.cjs --only dev-chinesearizona --update-env 9>&- || return 1
+            fi
             wait_for_app_ready "$DEPLOY_SHA" || return 1
             # Repair only once the old server cannot overwrite the list again.
             node scripts/arizona_radar/restore_local_articles_runtime.cjs || echo "Could not check the runtime local article list." >&2
@@ -505,14 +673,16 @@ jobs:
 
           if ! activate_candidate; then
             echo "Activation or smoke failed. Rolling back to previous SHA $previous_sha." >&2
-            npm run loop:collect || true
+            collect_dev_signals
             if ! rollback_to_previous_sha yes; then
               echo "Rollback failed. Check the serving release before retrying." >&2
               exit 1
             fi
-            npm run loop:collect || true
+            rm "$pending"
+            collect_dev_signals
             exit 1
           fi
 
-          npm run loop:collect || true
+          rm "$pending"
+          collect_dev_signals
           REMOTE
