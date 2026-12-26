@@ -55,7 +55,7 @@ export function ContactMessageForm({ locale }: { locale: Locale }) {
       });
       const result = (await response.json().catch(() => ({}))) as { message?: string };
 
-      if (!response.ok) {
+      if (!response.ok || typeof result.message !== 'string' || !result.message.trim()) {
         setState({
           kind: 'error',
           message:

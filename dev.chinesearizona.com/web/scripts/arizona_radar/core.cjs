@@ -1385,6 +1385,7 @@ module.exports = {
   normalizeDraft,
   normalizeRadarHeroImageUrl,
   generatedCopyHasSourceProvenance,
+  inferSourceTypeFromUrl,
   normalizeStore,
   normalizeTopicFingerprint,
   readStore,

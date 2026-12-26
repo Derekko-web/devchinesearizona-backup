@@ -19,14 +19,14 @@ const LEGACY = 'legacy-20260517';
 // Stand-ins for the VPS tools. pm2 "start" records which folder `current`
 // resolves to and the GIT_SHA it was given; curl answers from that record.
 const stubs: Record<string, string> = {
-  flock: '#!/usr/bin/env bash\nexit 0\n',
+  flock: '#!/usr/bin/env bash\nexit "${FLOCK_STATUS:-0}"\n',
   npm: `#!/usr/bin/env bash
-echo "npm $* sha=\${SMOKE_EXPECTED_GIT_SHA:-\${GIT_SHA:-}} base=\${SMOKE_BASE_URL:-} skip=\${SMOKE_SKIP_PUBLIC_DOMAINS:-} storage=\${RADAR_STORAGE_MODE:-unset}" >> "$STUB_LOG"
+echo "npm $* sha=\${SMOKE_EXPECTED_GIT_SHA:-\${GIT_SHA:-}} base=\${SMOKE_BASE_URL:-} skip=\${SMOKE_SKIP_PUBLIC_DOMAINS:-} storage=\${RADAR_STORAGE_MODE:-unset} source=\${DIRECTORY_SOURCE:-default} mode=\${SMOKE_EXPECTED_DIRECTORY_MODE:-default} floor=\${SMOKE_MIN_DIRECTORY_COUNT:-default}" >> "$STUB_LOG"
 case "$1 \${2:-}" in
-  "ci "*) mkdir -p node_modules ;;
+  "ci "*) mkdir -p node_modules/next/dist/bin; touch node_modules/next/dist/bin/next ;;
   "run build")
     if [ "$(basename "$PWD")" = "\${FAIL_BUILD_SHA:-none}" ]; then exit 1; fi
-    mkdir -p .next ;;
+    mkdir -p .next; echo synthetic > .next/BUILD_ID ;;
   "run smoke:dev")
     if [ "$SMOKE_EXPECTED_GIT_SHA" = "\${FAIL_SMOKE_SHA:-none}" ]; then exit 1; fi ;;
 esac
@@ -37,7 +37,9 @@ echo "pm2 $*" >> "$STUB_LOG"
 case "$1" in
   describe) [ -f "$PM2_STATE" ]; exit $? ;;
   delete) rm -f "$PM2_STATE" ;;
-  start) printf '%s %s\\n' "$(cd -P "$PROD_ROOT/current" && pwd -P)" "\${GIT_SHA:-}" > "$PM2_STATE" ;;
+  start)
+    echo "running source=\${DIRECTORY_SOURCE:-default} id=\${NEXT_DEPLOYMENT_ID:-none}" >> "$STUB_LOG"
+    printf '%s %s\\n' "$(cd -P "$PROD_ROOT/current" && pwd -P)" "\${GIT_SHA:-}" > "$PM2_STATE" ;;
 esac
 exit 0
 `,
@@ -95,6 +97,19 @@ function commit(label: string) {
   git(['add', '-A']);
   git(['commit', '-q', '-m', label]);
   return git(['rev-parse', 'HEAD']);
+}
+
+function releaseWithSettings(label: string) {
+  const selector = 'scripts/directory/release-settings.mjs';
+  writeFile(path.join(repoDir, 'dev.chinesearizona.com', 'web', selector),
+    fs.readFileSync(path.join(process.cwd(), selector), 'utf8'));
+  writeFile(path.join(repoDir, 'dev.chinesearizona.com', 'web', 'scripts/directory/check-release.mjs'), `
+    import { appendFileSync } from 'node:fs';
+    const { STUB_LOG, DIRECTORY_SOURCE, GIT_SHA, FAIL_CHECK_SHA } = process.env;
+    appendFileSync(STUB_LOG, 'check ' + GIT_SHA + ' ' + DIRECTORY_SOURCE + '\\n');
+    if (FAIL_CHECK_SHA === GIT_SHA) process.exit(1);
+  `);
+  return commit(label);
 }
 
 function run(args: string[], extraEnv: Record<string, string> = {}) {
@@ -269,8 +284,21 @@ describe('deploy-prod.sh deploy', () => {
     deploy(shas[0]);
 
     expect(stubLog().match(/^npm ci/gm)).toHaveLength(1);
+    expect(stubLog().match(/^pm2 start/gm)).toHaveLength(1);
+    expect(stubLog().match(/^npm run smoke:dev/gm)).toHaveLength(2);
     expect(link('current')).toBe(`releases/${shas[0]}`);
     expect(link('previous')).toBe(`releases/${LEGACY}`);
+  });
+
+  it('never clears an incomplete folder that is still serving', () => {
+    deploy(shas[0]);
+    const before = stubLog();
+    fs.unlinkSync(path.join(release(shas[0]), '.deploy-complete'));
+    const result = run(['deploy', shas[0]]);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('lacks its build marker');
+    expect(stubLog()).toBe(before);
+    expect(fs.existsSync(path.join(release(shas[0]), '.next', 'BUILD_ID'))).toBe(true);
   });
 
   it('keeps the three newest releases plus current and previous', () => {
@@ -295,7 +323,148 @@ describe('deploy-prod.sh deploy', () => {
   });
 });
 
+describe('production directory release settings', () => {
+  function approve(settings: string) {
+    writeFile(path.join(prodRoot, 'shared', '.env.local'), settings);
+  }
+
+  function smokes() {
+    return stubLog().split('\n').filter((line) => line.startsWith('npm run smoke:dev'));
+  }
+
+  it('keeps pre-gate releases compatible only when no new settings are requested', () => {
+    deploy(shas[0]);
+    approve('DIRECTORY_SOURCE=local\nSMOKE_MIN_DIRECTORY_COUNT=200\n');
+    expect(run(['deploy', shas[1]]).status).not.toBe(0);
+    expect(link('current')).toBe('releases/' + shas[0]);
+    const qualified = releaseWithSettings('qualified');
+    deploy(qualified);
+    expect(run(['rollback']).status).toBe(0);
+    expect(smokes().at(-1)).toContain('source=default mode=default floor=default');
+  });
+
+  it('uses the production release files, ignoring stale SSH settings and dev files', () => {
+    const sha = releaseWithSettings('configured');
+    writeFile(path.join(repoDir, 'dev.chinesearizona.com', 'web', '.env.local'), 'DIRECTORY_SOURCE=snapshot\n');
+    approve('DIRECTORY_SOURCE=local\nSMOKE_MIN_DIRECTORY_COUNT=200\n');
+    deploy(sha, { DIRECTORY_SOURCE: 'snapshot', SMOKE_EXPECTED_DIRECTORY_MODE: 'snapshot', SMOKE_MIN_DIRECTORY_COUNT: '1' });
+    expect(smokes()[0]).toContain('source=local mode=local floor=200');
+    expect(stubLog()).toContain('running source=local id=' + sha);
+    expect(stubLog()).toMatch(/npm run build .*source=local mode=local floor=200/);
+    expect(JSON.parse(fs.readFileSync(path.join(runtimeRoot, 'directory-releases', sha + '.json'), 'utf8')))
+      .toEqual({ source: 'local', mode: 'local', minimum: '200' });
+  });
+
+  it('refuses to activate a cached SHA after the approved configuration changes', () => {
+    const sha = releaseWithSettings('cached');
+    approve('DIRECTORY_SOURCE=local\nSMOKE_MIN_DIRECTORY_COUNT=200\n');
+    deploy(sha);
+    const before = stubLog();
+    approve('DIRECTORY_SOURCE=local\nSMOKE_MIN_DIRECTORY_COUNT=150\n');
+    const result = run(['deploy', sha]);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('The live site was not touched');
+    expect(stubLog()).toBe(before);
+    expect(link('current')).toBe('releases/' + sha);
+  });
+
+  it('uses the previous mode and floor on automatic recovery and manual rollback', () => {
+    const first = releaseWithSettings('read-only');
+    const second = releaseWithSettings('writable');
+    approve('DIRECTORY_SOURCE=snapshot\nSMOKE_MIN_DIRECTORY_COUNT=175\n');
+    deploy(first);
+    approve('DIRECTORY_SOURCE=local\nSMOKE_MIN_DIRECTORY_COUNT=200\n');
+    const result = run(['deploy', second], { FAIL_SMOKE_SHA: second });
+    expect(result.status).not.toBe(0);
+    expect(link('current')).toBe('releases/' + first);
+    expect(smokes()[1]).toContain('source=local mode=local floor=200');
+    expect(smokes()[2]).toContain('source=snapshot mode=snapshot floor=175');
+    expect(stubLog()).toContain('running source=snapshot id=' + first);
+
+    deploy(second);
+    expect(run(['rollback']).status).toBe(0);
+    expect(smokes().at(-1)).toContain('source=snapshot mode=snapshot floor=175');
+    expect(run(['rollback']).status).toBe(0);
+    expect(smokes().at(-1)).toContain('source=local mode=local floor=200');
+    expect(stubLog().match(/^npm run build/gm)).toHaveLength(2);
+  });
+
+  it.each(['snapshot', 'local'])('checks %s before switching a new or cached release', (mode) => {
+    const sha = releaseWithSettings('candidate');
+    approve('DIRECTORY_SOURCE=' + mode);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const result = run(['deploy', sha], { FAIL_CHECK_SHA: sha });
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain('readiness failed');
+      expect(link('current')).toBe('releases/' + LEGACY);
+      expect(stubLog()).not.toContain('pm2 delete');
+      expect(stubLog()).not.toContain('pm2 start');
+    }
+    expect(stubLog().match(/^check /gm)).toHaveLength(2);
+    expect(stubLog().match(/^npm run build/gm)).toHaveLength(1);
+  });
+
+  it('leaves the current release untouched when the rollback target fails its probe or lacks a build', () => {
+    const first = releaseWithSettings('first');
+    const second = releaseWithSettings('second');
+    approve('DIRECTORY_SOURCE=snapshot');
+    deploy(first);
+    deploy(second);
+    const before = pm2State();
+    expect(run(['rollback'], { FAIL_CHECK_SHA: first }).status).not.toBe(0);
+    fs.unlinkSync(path.join(release(first), '.next', 'BUILD_ID'));
+    expect(run(['rollback']).status).not.toBe(0);
+    expect(pm2State()).toEqual(before);
+    expect(link('current')).toBe('releases/' + second);
+    expect(stubLog().match(/^pm2 start/gm)).toHaveLength(2);
+  });
+
+  it('does not restart an unhealthy recovery target or persist the failed deployment', () => {
+    const first = releaseWithSettings('first');
+    const second = releaseWithSettings('second');
+    approve('DIRECTORY_SOURCE=snapshot');
+    deploy(first);
+    approve('DIRECTORY_SOURCE=local');
+    const result = run(['deploy', second], { FAIL_CHECK_SHA: first, FAIL_SMOKE_SHA: second });
+    expect(result.status).not.toBe(0);
+    expect(result.stdout).toContain('also failed its checks');
+    expect(stubLog().match(/^pm2 start/gm)).toHaveLength(2);
+    expect(stubLog().match(/^pm2 save/gm)).toHaveLength(1);
+    expect(stubLog().trim().split('\n').at(-1)).toBe('check ' + first + ' snapshot');
+  });
+
+  it('does not switch to a release with a missing rollback record', () => {
+    const first = releaseWithSettings('first');
+    const second = releaseWithSettings('second');
+    deploy(first);
+    deploy(second);
+    fs.unlinkSync(path.join(runtimeRoot, 'directory-releases', first + '.json'));
+    expect(run(['rollback']).status).not.toBe(0);
+    expect(link('current')).toBe('releases/' + second);
+    expect(smokes()).toHaveLength(2);
+    fs.unlinkSync(path.join(runtimeRoot, 'directory-releases', second + '.json'));
+    expect(run(['deploy', releaseWithSettings('third')]).status).not.toBe(0);
+    expect(link('current')).toBe('releases/' + second);
+    expect(smokes()).toHaveLength(2);
+  });
+});
+
 describe('deploy-prod.sh rollback', () => {
+  it('leaves both releases and the running process untouched if another build holds the lock', () => {
+    deploy(shas[0]);
+    deploy(shas[1]);
+    const before = stubLog();
+    const current = pm2State();
+    const result = run(['rollback'], { FLOCK_STATUS: '1' });
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('Another VPS build held the lock');
+    expect(stubLog()).toEqual(before);
+    expect(pm2State()).toEqual(current);
+    expect(link('current')).toBe(`releases/${shas[1]}`);
+    expect(link('previous')).toBe(`releases/${shas[0]}`);
+  });
+
   it('swaps current and previous without rebuilding', () => {
     deploy(shas[0]);
     deploy(shas[1]);
@@ -395,7 +564,8 @@ describe('VPS build lock', () => {
     const devWorkflow = fs.readFileSync(devWorkflowPath, 'utf8');
     const script = fs.readFileSync(scriptPath, 'utf8');
 
-    expect(devWorkflow).toContain('exec 9>"$HOME/.chinesearizona-vps-build.lock"');
+    expect(devWorkflow).toContain('exec 9>>"${VPS_BUILD_LOCK_FILE:-$HOME/.chinesearizona-vps-build.lock}"');
+    expect(script).toContain('exec 9>>"$LOCK_FILE"');
     expect(devWorkflow).toContain('flock -w 1800 9');
     expect(devWorkflow.indexOf('flock -w 1800 9')).toBeLessThan(devWorkflow.indexOf('npm run build'));
     expect(script).toContain('LOCK_FILE="${VPS_BUILD_LOCK_FILE:-$HOME/.chinesearizona-vps-build.lock}"');

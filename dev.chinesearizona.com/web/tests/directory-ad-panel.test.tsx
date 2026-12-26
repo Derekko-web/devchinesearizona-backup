@@ -46,7 +46,7 @@ describe('DirectoryAdCampaignPanel', () => {
       />
     );
 
-    expect(html).toContain('sponsorship stays read-only for now');
+    expect(html).toContain('New sponsorship payments are paused');
     expect(html).toMatch(/<input[^>]*id="directory-ad-budget-lotus-market"[^>]*disabled=""[^>]*\/>/);
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Top up and checkout<\/button>/);
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Pause<\/button>/);
@@ -68,7 +68,7 @@ describe('DirectoryAdCampaignPanel', () => {
     expect(html).not.toContain('disabled=""');
   });
 
-  it('explains when Stripe is configured but the directory ad schema is not deployed yet', () => {
+  it('asks owners to confirm an existing placement before paying again during a storage outage', () => {
     const html = renderToStaticMarkup(
       <DirectoryAdCampaignPanel
         adsAvailable={false}
@@ -79,6 +79,7 @@ describe('DirectoryAdCampaignPanel', () => {
       />
     );
 
-    expect(html).toContain('directory sponsorship tables are not deployed yet');
+    expect(html).toContain('contact us to check your placement before paying again');
+    expect(html).not.toContain('Supabase');
   });
 });
