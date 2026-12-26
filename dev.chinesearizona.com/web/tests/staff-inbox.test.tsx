@@ -13,7 +13,7 @@ const { staff, service, email } = vi.hoisted(() => ({
 }));
 vi.mock('@/lib/page-auth', () => ({ requireStaffPageContext: staff }));
 vi.mock('@/lib/page-metadata', () => ({ adminMetadata: () => ({}) }));
-vi.mock('@/lib/supabase', () => ({ getSupabaseServiceClient: service, isSupabaseServiceConfigured: () => true }));
+vi.mock('@/lib/directory-database', () => ({ getDataServiceClient: service, isDataServiceConfigured: () => true }));
 vi.mock('@/lib/email', () => ({
   isEmailConfigured: () => false, getAdminNotificationEmail: () => null, sendEmail: email,
 }));

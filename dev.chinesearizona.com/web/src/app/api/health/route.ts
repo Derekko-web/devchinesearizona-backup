@@ -5,6 +5,7 @@ import { isReadOnlyDirectory } from '@/lib/directory-mode';
 import { getAdminNotificationEmail, isEmailConfigured } from '@/lib/email';
 import { isStripeConfigured, getStripeWebhookSecret } from '@/lib/stripe';
 import { isSupabaseConfigured, isSupabaseServiceConfigured } from '@/lib/supabase';
+import { localImageStorageReady } from '@/lib/local-business-images';
 import { probeLocalAuth } from '@/lib/local-auth';
 import { authLoginOptions } from '@/lib/auth-login-options';
 import { isLocalDirectory, probeDirectoryDatabase } from '@/lib/directory-database';
@@ -49,6 +50,7 @@ export async function GET() {
       writes: check('Account and listing changes are paused.', false, false),
     } : {}),
     ...(local ? {
+      localImages: check('Local business image storage is available.', await localImageStorageReady(), false),
       accountService: check(authReady ? 'Local account service answered.' : 'Local accounts are disabled or unavailable.', authReady, authRequired),
       postgres: check(supabaseProbe.message, supabaseProbe.ok),
       stableAnalyticsKey: check('A separate visitor digest key is set.', Boolean(envValue('DIRECTORY_VISITOR_KEY')), false),
