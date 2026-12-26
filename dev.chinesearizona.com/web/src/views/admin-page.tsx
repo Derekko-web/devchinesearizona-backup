@@ -1,6 +1,8 @@
 import { CalendarDays, FileWarning, ShieldAlert } from 'lucide-react';
 
 import { EmptyState } from '@/components/EmptyState';
+import { BusinessCorrectionsPanel } from '@/components/admin/BusinessCorrectionsPanel';
+import { getCorrectionQueue } from '@/lib/directory-correction-store';
 import { BusinessClaimApprovalCard } from '@/components/admin/BusinessClaimApprovalCard';
 import { DiscoverArizonaAdminPanel } from '@/components/admin/DiscoverArizonaAdminPanel';
 import { RadarAdminPanel } from '@/components/admin/RadarAdminPanel';
@@ -30,6 +32,7 @@ export async function AdminPageView({ locale }: { locale: Locale }) {
   const [
     snapshot,
     pendingClaims,
+    correctionQueue,
     directoryCategories,
     moderationReports,
     discoverAdminQueue,
@@ -43,6 +46,7 @@ export async function AdminPageView({ locale }: { locale: Locale }) {
   ] = await Promise.all([
     Promise.resolve(getAdminSnapshot()),
     getPendingBusinessClaimsSnapshot().catch(() => null),
+    getCorrectionQueue().catch(() => null),
     getDirectoryCategories(),
     getModerationReportsSnapshot().catch(() => null),
     getDiscoverAdminQueue(),
@@ -56,8 +60,8 @@ export async function AdminPageView({ locale }: { locale: Locale }) {
   ]);
   const discoverWriteEnabled = isSupabaseServiceConfigured();
   const moderationQueueCount = moderationReports ? moderationReports.length + snapshot.flaggedPosts.length : null;
-  const totalTrustItems = pendingClaims && moderationQueueCount !== null
-    ? pendingClaims.length + moderationQueueCount
+  const totalTrustItems = pendingClaims && correctionQueue && moderationQueueCount !== null
+    ? pendingClaims.length + moderationQueueCount + correctionQueue.count
     : '—';
   const radarControlCount =
     radarAdminSnapshot.candidates.length + radarAdminSnapshot.articles.length + radarAdminSnapshot.sources.length;
@@ -93,8 +97,8 @@ export async function AdminPageView({ locale }: { locale: Locale }) {
               <p className="mt-2 text-3xl font-bold text-slate-900">{totalTrustItems}</p>
               <p className="mt-1 text-sm leading-6 text-slate-600">
                 {locale === 'zh'
-                  ? '認領、檢舉與待處理內容'
-                  : 'Claims, reports, and flagged content'}
+                  ? '認領、資料更正、檢舉與待處理內容'
+                  : 'Claims, corrections, reports, and flagged content'}
               </p>
             </a>
             <a
@@ -183,6 +187,7 @@ export async function AdminPageView({ locale }: { locale: Locale }) {
           </p>
         </div>
 
+        <BusinessCorrectionsPanel queue={correctionQueue} locale={locale} />
         <div className="grid gap-8 xl:grid-cols-[0.9fr,1.1fr]">
           <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
             <div className="flex items-center justify-between gap-3">
