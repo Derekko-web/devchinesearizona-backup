@@ -8,6 +8,10 @@ advertising features, and automated directory and article ingestion.
 The interface uses Next.js and React; background ingestion tools use Node.js
 and Python.
 
+For an Arizona installation without a hosted plan, see [Local PostgreSQL and accounts](docs/local-directory.md).
+The [public export](docs/directory-export.md) provides temporary read-only service during a database outage.
+[Staff alerts](docs/notification-delivery.md) and real account email each require their own delivery test.
+
 ## Local development
 
 ```sh
@@ -25,7 +29,18 @@ npm run verify
 ```
 
 This runs linting, tests with coverage, and the production build. Browser checks
-run separately with `npm run e2e`.
+run separately with `npm run e2e`. For the signed-out form checks, build and run the
+isolated browser suite with the same test-only configuration as the Playwright job.
+
+```sh
+export NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:3000
+export NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=local-browser-test
+export AUTH_EMAIL_DELIVERY=enabled AUTH_GOOGLE_LOGIN=enabled
+npm run build && npm run e2e
+```
+
+Run this in a separate shell with no live service credentials. The loopback key is
+a test label. The browser checks must never submit to an outside account service.
 
 ## Build dependencies
 
@@ -48,13 +63,10 @@ counts in `/dashboard`; staff see counts per listing and recent inquiries in
 `/admin`. Tables: `business_inquiries` and `business_contact_clicks`
 (`supabase/migrations/20261125_setup_business_leads.sql`).
 
-Inquiries are saved even when email is off. To email each one to the listing
-owner (or to the admin while the listing is unclaimed), set these in the
-server's `.env.local`:
-
-- `RESEND_API_KEY`: a Resend API key with a verified sending domain.
-- `EMAIL_FROM`: the sender, for example `ChineseArizona <leads@chinesearizona.com>`.
-- `ADMIN_NOTIFICATION_EMAIL`: where leads for unclaimed listings go.
+Inquiries are saved even when email is off. Staff can review saved forms at
+`/admin/inbox` and claims at `/admin`. Optional alerts use a configured SMTP
+relay or the existing Resend integration. See [Notification delivery and local
+tests](docs/notification-delivery.md) for server settings and a loopback-only check.
 
 Leads are free. Never bill per inquiry or per closed deal: for real estate and
 mortgage that is required by RESPA section 8, so sponsors there pay flat

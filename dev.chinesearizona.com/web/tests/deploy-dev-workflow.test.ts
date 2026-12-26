@@ -28,6 +28,62 @@ describe('Deploy Dev SSH setup', () => {
 });
 
 describe('Deploy Dev rollback', () => {
+  it('uses each approved dev source, floor and SHA during build, PM2 and smoke after a failed deployment', () => {
+    const workflow = fs.readFileSync(workflowPath, 'utf8');
+    const start = workflow.indexOf('cd /var/www/dev.chinesearizona.com/web');
+    const finish = workflow.indexOf('\n          REMOTE', start);
+    expect(start).toBeGreaterThan(0);
+    expect(finish).toBeGreaterThan(start);
+    const script = workflow.slice(start, finish).replace(/^ {10}/gm, '').replaceAll('/var/www', '"$TEST_ROOT"');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'deploy-dev-settings-'));
+    try {
+      const web = path.join(root, 'dev.chinesearizona.com', 'web');
+      const settings = 'scripts/directory/release-settings.mjs';
+      fs.mkdirSync(path.dirname(path.join(web, settings)), { recursive: true });
+      fs.copyFileSync(path.join(process.cwd(), settings), path.join(web, settings));
+      fs.writeFileSync(path.join(web, '.env.local'), 'DIRECTORY_SOURCE=local\nSMOKE_MIN_DIRECTORY_COUNT=200\n');
+      const records = path.join(root, 'runtime', 'directory-releases');
+      fs.mkdirSync(records, { recursive: true });
+      fs.writeFileSync(path.join(records, 'old.json'), JSON.stringify({
+        source: 'snapshot', mode: 'snapshot', minimum: '85',
+      }));
+
+      // Execute the workflow's actual build-to-rollback shell, with all service
+      // and Git commands stubbed. The first smoke fails deliberately.
+      const stubs = `
+        set -euo pipefail
+        previous_sha=old
+        DEPLOY_SHA=new
+        runtime_data_root="$TEST_ROOT/runtime"
+        git() { return 0; }
+        node() { if [ "$1" = scripts/directory/release-settings.mjs ]; then command node "$@"; fi; }
+        log_settings() {
+          echo "$1 $GIT_SHA $NEXT_DEPLOYMENT_ID $SMOKE_EXPECTED_GIT_SHA $DIRECTORY_SOURCE $SMOKE_EXPECTED_DIRECTORY_MODE $SMOKE_MIN_DIRECTORY_COUNT" >> "$TEST_ROOT/log"
+        }
+        pm2() { if [ "$1" = startOrReload ]; then log_settings pm2; fi; }
+        npm() {
+          if [ "$1" = run ] && [ "$2" = build ]; then log_settings build; fi
+          if [ "$1" = run ] && [ "$2" = smoke:dev ]; then
+            log_settings smoke
+            if [ "$GIT_SHA" = new ]; then return 1; fi
+          fi
+          return 0
+        }
+      `;
+      const result = spawnSync('bash', ['-c', stubs + '\n' + script], {
+        cwd: root, encoding: 'utf8', env: { NODE_ENV: 'production', PATH: process.env.PATH, TEST_ROOT: root,
+          DIRECTORY_SOURCE: 'database', SMOKE_EXPECTED_DIRECTORY_MODE: 'database', SMOKE_MIN_DIRECTORY_COUNT: '1' },
+      });
+      expect(result.status, result.stderr).toBe(1);
+      expect(fs.readFileSync(path.join(root, 'log'), 'utf8').trim().split('\n')).toEqual([
+        'build new new new local local 200', 'pm2 new new new local local 200', 'smoke new new new local local 200',
+        'build old old old snapshot snapshot 85', 'pm2 old old old snapshot snapshot 85', 'smoke old old old snapshot snapshot 85',
+      ]);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('restores the previous checkout if post-reload smoke fails', () => {
     const workflow = fs.readFileSync(workflowPath, 'utf8');
 

@@ -62,7 +62,6 @@ export function CommunityCard({ post, locale }: CommunityCardProps) {
         <TrackedLink
           href={withLocale(locale, `/community/${section}/${post.slug}`)}
           eventType="community_click"
-          entitySlug={post.slug}
           className="text-sm font-semibold text-brand-600 hover:text-brand-700"
         >
           {locale === 'zh' ? '查看貼文' : 'View post'}

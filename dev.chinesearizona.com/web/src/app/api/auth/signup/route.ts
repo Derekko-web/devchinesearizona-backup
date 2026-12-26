@@ -1,11 +1,13 @@
 import { createClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
 
-import { buildJoinPath, buildPostAuthRedirectUrl, pendingSignupMessage, sanitizeAuthRedirect } from '@/lib/auth';
+import { authMailUnavailable, buildAuthCompleteUrl, buildJoinPath, buildPostAuthRedirectUrl, pendingSignupMessage, sanitizeAuthRedirect } from '@/lib/auth';
+import { authLoginOptions } from '@/lib/auth-login-options';
 import { resolveLocale } from '@/lib/i18n';
-import { getRequestBaseUrl } from '@/lib/request-url';
+import { checkRateLimit } from '@/lib/rate-limit';
+import { getClientAddress, getRequestBaseUrl } from '@/lib/request-url';
 import { writeSessionCookies } from '@/lib/server-auth';
-import { getSupabaseAuthErrorMessage, getSupabasePublicKey, isSupabaseConfigured } from '@/lib/supabase';
+import { getSupabasePublicKey, isSupabaseConfigured } from '@/lib/supabase';
 
 function buildAuthRedirectUrl(
   baseUrl: string,
@@ -57,31 +59,32 @@ export async function POST(request: NextRequest) {
   const password = String(formData.get('password') ?? '');
   const fullName = String(formData.get('fullName') ?? '').trim();
 
-  if (!isSupabaseConfigured()) {
-    return redirectToAuth(
-      buildAuthRedirectUrl(baseUrl, locale, {
-        nextPath,
-        message:
-          locale === 'zh'
-            ? '尚未設定 Supabase Auth 環境值。'
-            : 'Supabase Auth env vars are missing.',
-        tone: 'error',
-      })
-    );
+  const options = authLoginOptions();
+  const fail = (message: string) => redirectToAuth(
+    buildAuthRedirectUrl(baseUrl, locale, { nextPath, message, tone: 'error' })
+  );
+  if (!options.emailDelivery || !isSupabaseConfigured()) return fail(authMailUnavailable(locale));
+  if (!checkRateLimit('auth-mail-signup:' + getClientAddress(request), 5, 600_000)) {
+    return fail(locale === 'zh' ? '請稍等幾分鐘再試。' : 'Wait a few minutes before trying again.');
   }
 
-  if (!email || !password) {
+  const resend = formData.get('intent') === 'resend';
+  if (!email || (!password && !resend)) {
     return redirectToAuth(
       buildAuthRedirectUrl(baseUrl, locale, {
         nextPath,
         emailError: !email ? (locale === 'zh' ? '請輸入 email。' : 'Enter an email.') : undefined,
-        passwordError: !password ? (locale === 'zh' ? '請輸入密碼。' : 'Enter a password.') : undefined,
+        passwordError: !password && !resend ? (locale === 'zh' ? '請輸入密碼。' : 'Enter a password.') : undefined,
       })
     );
   }
 
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+    return fail(locale === 'zh' ? '請輸入有效的 Email。' : 'Enter a valid email.');
+  }
+
   const supabase = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL as string,
+    process.env.NEXT_PUBLIC_AUTH_ORIGIN ?? process.env.NEXT_PUBLIC_SUPABASE_URL as string,
     getSupabasePublicKey() as string,
     {
       auth: {
@@ -92,7 +95,20 @@ export async function POST(request: NextRequest) {
     }
   );
 
-  const emailRedirectTo = buildPostAuthRedirectUrl(baseUrl, locale, nextPath);
+  const emailRedirectTo = buildAuthCompleteUrl(baseUrl, locale, 'join', nextPath);
+
+  if (resend) {
+    const { error } = await supabase.auth.resend({
+      type: 'signup', email, options: { emailRedirectTo },
+    }).catch(() => ({ error: { status: 503 } }));
+    // Do not reveal whether this address already has an account.
+    if (error && (!error.status || error.status >= 500 || error.status === 429)) {
+      return fail(locale === 'zh' ? '無法確認重新寄送，請稍後再試。' : 'Could not confirm the resend request. Try again shortly.');
+    }
+    return redirectToAuth(buildAuthRedirectUrl(baseUrl, locale, {
+      nextPath, message: pendingSignupMessage(locale, options.googleLogin), tone: 'info',
+    }));
+  }
 
   const result = await supabase.auth
     .signUp({
@@ -106,20 +122,10 @@ export async function POST(request: NextRequest) {
     .catch((error: unknown) => ({ data: { session: null, user: null }, error }));
   const { data, error } = result;
 
-  if (error) {
-    return redirectToAuth(
-      buildAuthRedirectUrl(baseUrl, locale, {
-        nextPath,
-        message: getSupabaseAuthErrorMessage(
-          error,
-          locale,
-          locale === 'zh'
-            ? '目前無法建立帳號。請稍後再試。'
-            : 'Unable to create an account right now. Please try again shortly.'
-        ),
-        tone: 'error',
-      })
-    );
+  if (error || !data?.user) {
+    return fail(locale === 'zh'
+      ? '無法確認註冊申請，請檢查信箱和密碼後再試。'
+      : 'Could not confirm your sign-up request. Check your email and password and try again.');
   }
 
   if (data.session) {
@@ -135,11 +141,11 @@ export async function POST(request: NextRequest) {
     buildAuthRedirectUrl(baseUrl, locale, {
       nextPath,
       message:
-        data.session || data.user?.email_confirmed_at
+        data.user.email_confirmed_at
           ? locale === 'zh'
             ? '帳號已建立。請用同一組 email 與密碼登入。'
             : 'Account created. Log in with the same email and password to continue.'
-          : pendingSignupMessage(locale),
+          : pendingSignupMessage(locale, options.googleLogin),
       tone: 'success',
     })
   );
