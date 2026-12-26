@@ -9,6 +9,7 @@ import {
   findListingPlanOffer,
   isListingPlanId,
   isListingPlanInterval,
+  isUnresolvedPlanPayment,
   listingPlanIds,
   listingPlanNames,
   listingPlanPriceCents,
@@ -26,7 +27,8 @@ import { getDataServiceClient, isDataServiceConfigured } from '@/lib/directory-d
 import type { Business, Locale } from '@/lib/types';
 import {
   checkoutOrigin, checkoutOwnerEligible, directoryCheckoutReady, mockDirectoryCheckout,
-  reserveDirectoryCheckout, settleDirectoryCheckout, stripeKeyMode,
+  createReservedDirectoryCheckout, DirectoryCheckoutInProgress, directoryContractMode,
+  isCurrentDirectoryContract, settleDirectoryCheckout, stripeKeyMode,
 } from '@/lib/directory-checkout';
 
 export type ListingPlanRow = {
@@ -210,10 +212,10 @@ async function listUnexpiredPlanRows(
       business: { slug: string; owner_profile_id: string | null; status: string; verification_state: string };
     };
     return ((data ?? []) as unknown as CurrentPlan[]).filter((row) =>
-      row.business?.owner_profile_id === row.owner_profile_id && checkoutOwnerEligible(row.business)
+      isCurrentDirectoryContract(row) && row.business?.owner_profile_id === row.owner_profile_id && checkoutOwnerEligible(row.business)
     );
   }
-  return (data ?? []) as ListingPlanRow[];
+  return ((data ?? []) as ListingPlanRow[]).filter(isCurrentDirectoryContract);
 }
 
 export async function attachActiveListingPlans(businesses: Business[]): Promise<Business[]> {
@@ -295,14 +297,15 @@ export function buildListingPlanOwnerStates(input: {
 async function listFoundingRows() {
   const { data, error } = await requireServiceClient()
     .from(LISTING_PLAN_TABLE)
-    .select('business_id, plan_id, founding')
+    .select('business_id, plan_id, founding, stripe_checkout_session_id')
     .eq('founding', true);
 
   if (error) {
     throw new ListingPlanError('Unable to check founding offers right now.', 503);
   }
 
-  return (data ?? []) as Pick<ListingPlanRow, 'business_id' | 'plan_id' | 'founding'>[];
+  return ((data ?? []) as Pick<ListingPlanRow,
+    'business_id' | 'plan_id' | 'founding' | 'stripe_checkout_session_id'>[]).filter(isCurrentDirectoryContract);
 }
 
 async function listRowsForBusinessIds(businessIds: string[]) {
@@ -320,7 +323,7 @@ async function listRowsForBusinessIds(businessIds: string[]) {
     throw new ListingPlanError('Unable to load listing plans right now.', 503);
   }
 
-  return (data ?? []) as ListingPlanRow[];
+  return ((data ?? []) as ListingPlanRow[]).filter(isCurrentDirectoryContract);
 }
 
 async function listOwnerPayments(profileId: string, businessIds: string[]) {
@@ -329,7 +332,7 @@ async function listOwnerPayments(profileId: string, businessIds: string[]) {
     .eq('kind', CHECKOUT_KIND)
     .eq('owner_profile_id', profileId)
     .in('business_id', businessIds)
-    .neq('state', 'created')
+    .eq('mode', directoryContractMode())
     .order('updated_at', { ascending: false });
   if (error || !data) return null;
 
@@ -338,8 +341,7 @@ async function listOwnerPayments(profileId: string, businessIds: string[]) {
     const key = `${row.business_id}/${row.plan_id}`;
     const existing = payments.get(key);
     // An unresolved order needs attention even if a later term was paid.
-    if (existing && (existing.state === 'pending' || existing.state === 'review' ||
-        (row.state !== 'pending' && row.state !== 'review'))) continue;
+    if (existing && (isUnresolvedPlanPayment(existing.state) || !isUnresolvedPlanPayment(row.state))) continue;
     payments.set(key, {
       state: row.state, amountCents: row.amount_cents, refundedCents: row.refunded_cents, test: row.mode !== 'live',
     });
@@ -553,7 +555,7 @@ export async function createListingPlanCheckoutForProfile(input: {
 
   const name = listingPlanNames[offer.planId].en;
   const term = offer.interval === 'year' ? '1 year' : '1 month';
-  const session = await stripe.checkout.sessions.create({
+  const url = await createReservedDirectoryCheckout(stripe, {
     mode: 'payment',
     success_url: stripeSuccessUrl(locale, business.slug, input.baseUrl),
     cancel_url: dashboardReturnUrl(locale, business.slug, 'cancelled', input.baseUrl),
@@ -579,19 +581,18 @@ export async function createListingPlanCheckoutForProfile(input: {
       },
     ],
     metadata,
-    payment_intent_data: { metadata: { checkout_ref: metadata.checkout_ref } },
     customer_email: input.userEmail ?? undefined,
     // Chinese-speaking owners pay on a Traditional Chinese checkout page.
     locale: locale === 'zh' ? 'zh-TW' : 'en',
-    expires_at: Math.floor(Date.now() / 1000) + 30 * 60,
+  }).catch((error) => {
+    if (error instanceof DirectoryCheckoutInProgress) {
+      throw new ListingPlanError(text(locale,
+        'A checkout for this plan is already open or awaiting confirmation. Check your dashboard before paying again.',
+        '這個方案已有結帳或等待確認的付款。請先查看商家帳戶，請勿重複付款。'), 409);
+    }
+    throw error;
   });
-
-  if (!session.url) {
-    throw new ListingPlanError('Stripe did not return a checkout URL.', 502);
-  }
-
-  await reserveDirectoryCheckout(session, metadata);
-  return { message: 'Plan checkout created.', mode: 'redirect', url: session.url };
+  return { message: 'Plan checkout created.', mode: 'redirect', url };
 }
 
 const CHECKOUT_SESSION_ID_PATTERN = /^cs_(?:test|live)_[A-Za-z0-9]{1,250}$/;
@@ -703,7 +704,7 @@ export async function getAdminListingPlans(limit = 50): Promise<AdminListingPlan
     return [];
   }
 
-  return (data as Array<ListingPlanRow & { business?: { slug: string; name_en: string } | null }>).map(
+  return (data as Array<ListingPlanRow & { business?: { slug: string; name_en: string } | null }>).filter(isCurrentDirectoryContract).map(
     (row) => ({
       id: row.id,
       businessSlug: row.business?.slug ?? '',

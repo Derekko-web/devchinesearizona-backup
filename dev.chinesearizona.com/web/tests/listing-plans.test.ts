@@ -72,7 +72,7 @@ function planRow(overrides: Record<string, unknown> = {}) {
     scope_category: 'restaurants',
     starts_at: '2026-11-20T00:00:00.000Z',
     ends_at: '2026-12-20T00:00:00.000Z',
-    stripe_checkout_session_id: 'cs_1',
+    stripe_checkout_session_id: 'cs_test_1',
     stripe_payment_intent_id: 'pi_1',
     created_at: '2026-11-20T00:00:00.000Z',
     updated_at: '2026-11-20T00:00:00.000Z',
@@ -133,9 +133,9 @@ function planResolver(fixture: Fixture): Resolver {
   return (call) => {
     if (call.table === 'apply_directory_checkout') {
       const event = opArgs(call, 'rpc')[0] as { action: string };
-      const defaults: Record<string, string> = { ready: 'ready', reserve: 'created', paid: 'saved', mock: 'saved' };
+      const defaults: Record<string, string> = { prepare: 'created', bind: 'created', paid: 'saved', mock: 'saved' };
       return {
-        data: event.action === 'ready' ? 'ready' : fixture.checkoutState ?? defaults[event.action] ?? event.action,
+        data: event.action === 'ready' ? 'ready_v2' : fixture.checkoutState ?? defaults[event.action] ?? event.action,
         error: event.action === 'ready' ? null : fixture.checkoutError ?? null,
       };
     }
@@ -153,7 +153,7 @@ function planResolver(fixture: Fixture): Resolver {
       return { data: [], error: null };
     }
     if (hasOp(call, 'eq', 'founding', true)) {
-      return { data: fixture.foundingRows ?? [], error: null };
+      return { data: (fixture.foundingRows as object[] ?? []).map((row) => ({ stripe_checkout_session_id: 'cs_test_1', ...row })), error: null };
     }
     if (hasOp(call, 'in')) {
       return { data: fixture.ownRows ?? [], error: null };
@@ -180,10 +180,11 @@ async function loadPlans(
   vi.stubEnv('DIRECTORY_ADS_DEV_MODE', mode === 'mock' ? '1' : '');
   vi.stubEnv('DIRECTORY_CHECKOUT_MODE', 'test');
   const createSession = vi.fn().mockImplementation(async (params) => ({
-    id: 'cs_test_new', livemode: false, url: sessionUrl, mode: 'payment', currency: 'usd',
+    id: 'cs_test_new', livemode: false, metadata: params.metadata, status: 'open', url: sessionUrl, mode: 'payment', currency: 'usd',
     amount_total: params.line_items[0].price_data.unit_amount, expires_at: params.expires_at,
   }));
   const retrieveSession = vi.fn().mockResolvedValue(retrievedSession ?? {});
+  const expireSession = vi.fn().mockResolvedValue({ status: 'expired' });
   vi.doMock('@/lib/supabase', () => ({
     getSupabaseServiceClient: () => fake.client,
     isSupabaseServiceConfigured: () => true,
@@ -192,12 +193,12 @@ async function loadPlans(
     getDirectoryAdsRuntimeMode: () => mode,
   }));
   vi.doMock('@/lib/stripe', () => ({
-    getStripeClient: () => ({ checkout: { sessions: { create: createSession, retrieve: retrieveSession } } }),
+    getStripeClient: () => ({ checkout: { sessions: { create: createSession, retrieve: retrieveSession, expire: expireSession } } }),
     isStripeConfigured: () => true,
   }));
   const plans = await import('@/lib/listing-plans');
   plans.resetListingPlanSchemaCache();
-  return { plans, createSession, retrieveSession, ...fake };
+  return { plans, createSession, retrieveSession, expireSession, ...fake };
 }
 
 beforeEach(() => {
@@ -295,6 +296,27 @@ describe('listing plan placement', () => {
     const result = await plans.attachActiveListingPlans(listings);
     expect(result.map(({ sponsored }) => sponsored)).toEqual([false, true, false]);
     expect(splitSponsoredListings(result).organic.map(({ id }) => id)).toEqual(['b-2', 'b-3']);
+  });
+
+  it('honors live and manual terms with new sales paused and isolates test and mock placements', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(now);
+    const sessions = ['cs_live_paid', null, 'cs_test_paid', 'mock_fixture', 'unknown'];
+    const listings = sessions.map((_, i) => business({ id: `b-${i}` }));
+    const rows = sessions.map((session, i) => planRow({
+      business: ownedBusinessRow, business_id: listings[i].id, stripe_checkout_session_id: session, founding: true,
+    }));
+    const { plans } = await loadPlans(planResolver({ unexpiredRows: rows, foundingRows: rows }));
+    const sponsors = async () => (await plans.attachActiveListingPlans(listings)).map(({ sponsored }) => sponsored);
+    expect(await sponsors()).toEqual([false, false, true, false, false]);
+    vi.stubEnv('DIRECTORY_CHECKOUT_MODE', '');
+    vi.stubEnv('STRIPE_SECRET_KEY', '');
+    expect(await sponsors()).toEqual([true, true, false, false, false]);
+    expect((await plans.getFoundingSpotsLeft())?.['sponsored-category']).toBe(8);
+    vi.stubEnv('DIRECTORY_ADS_DEV_MODE', 'true');
+    expect(await sponsors()).toEqual([false, false, false, true, false]);
+    vi.stubEnv('NODE_ENV', 'production');
+    expect(await sponsors()).toEqual([true, true, false, false, false]);
   });
 
   it('seats sponsored category plan holders before other sponsored listings', () => {
@@ -554,12 +576,28 @@ describe('owner payment status', () => {
       ownRows: [planRow({ owner_profile_id: 'other', ends_at: '2099-01-01T00:00:00Z' })],
       receipts: [{ ...record, state: 'paid' }, { ...record, state: 'pending' }],
     }));
+    vi.stubEnv('DIRECTORY_CHECKOUT_MODE', '');
     const states = await plans.getListingPlanStatesForOwnerBusinesses([business()], 'profile-1');
     const receiptQuery = calls.find((call) => call.table === 'directory_checkout_receipts')!;
     expect(hasOp(receiptQuery, 'eq', 'owner_profile_id', 'profile-1')).toBe(true);
+    expect(hasOp(receiptQuery, 'eq', 'mode', 'live')).toBe(true);
     const sponsor = states.get('b-1')!.find((state) => state.planId === 'sponsored-category');
     expect(sponsor?.activeUntil).toBeUndefined();
     expect(sponsor?.payment).toEqual({ state: 'pending', amountCents: 5900, refundedCents: 0, test: false });
+    expect(JSON.stringify(sponsor)).not.toContain('private');
+  });
+
+  it('preserves an open checkout after leaving the payment page and hides private identifiers', async () => {
+    const receipt = {
+      business_id: 'b-1', plan_id: 'sponsored-category', mode: 'test', amount_cents: 2950,
+      refunded_cents: 0, session_id: 'private-session',
+    };
+    const { plans } = await loadPlans(planResolver({
+      receipts: [{ ...receipt, state: 'paid' }, { ...receipt, state: 'created' }],
+    }));
+    const states = await plans.getListingPlanStatesForOwnerBusinesses([business()], 'profile-1');
+    const sponsor = states.get('b-1')!.find((state) => state.planId === 'sponsored-category');
+    expect(sponsor?.payment).toEqual({ state: 'created', amountCents: 2950, refundedCents: 0, test: true });
     expect(JSON.stringify(sponsor)).not.toContain('private');
   });
 
@@ -657,8 +695,12 @@ describe('createListingPlanCheckoutForProfile', () => {
       },
     });
     expect(params.payment_intent_data.metadata.checkout_ref).toBe(params.metadata.checkout_ref);
+    expect(createSession.mock.calls[0][1]).toEqual({ idempotencyKey: `directory-${params.metadata.checkout_ref}` });
+    expect(opArgs(calls.at(-2)!, 'rpc')[0]).toMatchObject({
+      action: 'prepare', checkout_ref: params.metadata.checkout_ref, amount_cents: 29_500,
+    });
     expect(opArgs(calls.at(-1)!, 'rpc')[0]).toMatchObject({
-      action: 'reserve', mode: 'test', checkout_ref: params.metadata.checkout_ref, amount_cents: 29_500,
+      action: 'bind', mode: 'test', checkout_ref: params.metadata.checkout_ref, amount_cents: 29_500,
       business_id: 'b-1', owner_profile_id: 'profile-1', session_id: 'cs_test_new',
     });
     expect(params.line_items[0].price_data).toMatchObject({
@@ -675,9 +717,60 @@ describe('createListingPlanCheckoutForProfile', () => {
   it('withholds checkout when the reservation fails or the owner is not eligible', async () => {
     const unavailable = await loadPlans(planResolver({ checkoutError: { code: 'P0001' } }));
     await expect(unavailable.plans.createListingPlanCheckoutForProfile(input)).rejects.toThrow('Unable to record');
+    expect(unavailable.createSession).not.toHaveBeenCalled();
     const hidden = await loadPlans(planResolver({ business: { ...ownedBusinessRow, verification_state: null } }));
     await expect(hidden.plans.createListingPlanCheckoutForProfile(input)).rejects.toThrow('Only claimed');
     expect(hidden.createSession).not.toHaveBeenCalled();
+  });
+
+  it('only opens one payable session for simultaneous purchases, even for different intervals', async () => {
+    const resolve = planResolver({});
+    let reserved = false;
+    const { plans, createSession, expireSession } = await loadPlans((call, terminal) => {
+      if ((opArgs(call, 'rpc')[0] as { action?: string })?.action === 'prepare') {
+        if (reserved) return { data: 'busy', error: null };
+        reserved = true;
+      }
+      return resolve(call, terminal);
+    });
+    const attempts = await Promise.allSettled([
+      plans.createListingPlanCheckoutForProfile(input),
+      plans.createListingPlanCheckoutForProfile({ ...input, interval: 'month' }),
+    ]);
+    expect(attempts.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    expect(attempts.find((result) => result.status === 'rejected')).toMatchObject({ reason: { status: 409 } });
+    expect(createSession).toHaveBeenCalledTimes(1);
+    expect(expireSession).not.toHaveBeenCalled();
+  });
+
+  it('never returns an unbound URL and closes the matching session if the bind write fails', async () => {
+    const resolve = planResolver({});
+    const { plans, createSession, expireSession } = await loadPlans((call, terminal) => {
+      if ((opArgs(call, 'rpc')[0] as { action?: string })?.action === 'bind') {
+        return { data: null, error: { code: 'offline' } };
+      }
+      return resolve(call, terminal);
+    });
+    await expect(plans.createListingPlanCheckoutForProfile(input)).rejects.toThrow('Unable to record');
+    expect(createSession).toHaveBeenCalledTimes(1);
+    expect(expireSession).toHaveBeenCalledWith('cs_test_new');
+  });
+
+  it('keeps an uncertain create on hold without clearing it on a transport error', async () => {
+    const { plans, createSession, expireSession, calls } = await loadPlans(planResolver({}));
+    createSession.mockRejectedValueOnce(new Error('timeout'));
+    await expect(plans.createListingPlanCheckoutForProfile(input)).rejects.toThrow('timeout');
+    expect(createSession).toHaveBeenCalledTimes(1);
+    expect(expireSession).not.toHaveBeenCalled();
+    expect(opArgs(calls.at(-1)!, 'rpc')[0]).toMatchObject({ action: 'prepare' });
+  });
+
+  it('keeps checkout closed when the installed receipt transaction has the old readiness response', async () => {
+    const resolve = planResolver({});
+    const { plans, createSession } = await loadPlans((call, terminal) =>
+      call.table === 'apply_directory_checkout' ? { data: 'ready', error: null } : resolve(call, terminal));
+    await expect(plans.createListingPlanCheckoutForProfile(input)).rejects.toMatchObject({ status: 503 });
+    expect(createSession).not.toHaveBeenCalled();
   });
 
   it('charges the full price once 10 businesses have the founding offer', async () => {

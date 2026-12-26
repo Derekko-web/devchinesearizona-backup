@@ -162,11 +162,15 @@ export function listingPlanReturnMessage(
 // A deliberately small owner view. Never send payment IDs or session
 // references to the client.
 export type OwnerPlanPayment = {
-  state: 'pending' | 'failed' | 'cancelled' | 'paid' | 'partial_refund' | 'refunded' | 'review';
+  state: 'created' | 'pending' | 'failed' | 'cancelled' | 'paid' | 'partial_refund' | 'refunded' | 'review';
   amountCents: number;
   refundedCents: number;
   test: boolean;
 };
+
+export function isUnresolvedPlanPayment(state?: OwnerPlanPayment['state']) {
+  return state === 'created' || state === 'pending' || state === 'review';
+}
 
 export function ownerPlanPaymentLabel(payment: OwnerPlanPayment, locale: Locale) {
   const amount = formatListingPlanUsd(payment.amountCents);
@@ -174,6 +178,7 @@ export function ownerPlanPaymentLabel(payment: OwnerPlanPayment, locale: Locale)
   const zh = locale === 'zh';
   const prefix = payment.test ? (zh ? '測試 · ' : 'Test · ') : '';
   const labels = {
+    created: zh ? `${amount} 結帳尚未確認，請勿重複付款。` : `${amount} checkout awaiting confirmation. Please do not pay again.`,
     pending: zh ? `${amount} 付款處理中，請勿重複付款。` : `${amount} payment pending. Please do not pay again.`,
     review: zh ? `已收到 ${amount}，請聯絡我們確認商家資格。` : `${amount} received. Contact us to review listing eligibility.`,
     failed: zh ? '上次付款失敗，尚未新增方案。' : 'Last payment failed. No new term was added.',

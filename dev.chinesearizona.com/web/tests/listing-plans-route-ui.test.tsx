@@ -131,6 +131,21 @@ describe('ListingPlanPanel', () => {
     expect(zh).toContain('已退還 $20');
   });
 
+  it('shows an unconfirmed checkout in both languages without allowing a second term', async () => {
+    const { ListingPlanPanel } = await import('@/components/directory/ListingPlanPanel');
+    for (const locale of ['en', 'zh'] as const) {
+      const html = renderToStaticMarkup(
+        <ListingPlanPanel available business={liveBusiness} locale={locale} states={[
+          { planId: 'enhanced-listing', foundingPrice: false, soldOut: false },
+          { planId: 'sponsored-category', foundingPrice: false, soldOut: false,
+            payment: { state: 'created', amountCents: 5900, refundedCents: 0, test: false } },
+        ]} />
+      );
+      expect(html).toContain(locale === 'en' ? 'checkout awaiting confirmation' : '結帳尚未確認');
+      expect(html.match(/disabled=""/g)).toHaveLength(2);
+    }
+  });
+
   it('shows founding prices, an active term with a renew button, and a sold-out category', async () => {
     const { ListingPlanPanel } = await import('@/components/directory/ListingPlanPanel');
     const html = renderToStaticMarkup(

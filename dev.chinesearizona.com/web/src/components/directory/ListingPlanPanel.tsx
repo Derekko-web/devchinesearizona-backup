@@ -6,6 +6,7 @@ import {
   SPONSORED_CATEGORY_PLAN_LIMIT,
   formatListingPlanUsd,
   getListingPlanOffers,
+  isUnresolvedPlanPayment,
   listingPlanIds,
   listingPlanNames,
   listingPlanPriceCents,
@@ -171,7 +172,7 @@ export function ListingPlanPanel({
             paymentsUnavailable: true,
           };
           const offers = getListingPlanOffers(planId);
-          const unresolved = state.payment?.state === 'pending' || state.payment?.state === 'review';
+          const unresolved = isUnresolvedPlanPayment(state.payment?.state);
           const canBuy = available && eligible && !state.soldOut && !state.paymentsUnavailable && !unresolved;
 
           return (

@@ -385,11 +385,11 @@ describe('directory ad helpers', () => {
 async function loadDirectoryAdCheckout(owner: string, verification: string | null = 'claimed') {
   env.STRIPE_SECRET_KEY = 'sk_test_local';
   const rpc = vi.fn().mockImplementation(async (_fn, { p_event }) => ({
-    data: p_event.action === 'ready' ? 'ready' : 'created', error: null,
+    data: p_event.action === 'ready' ? 'ready_v2' : 'created', error: null,
   }));
   const from = vi.fn(() => {
     const query = {
-      select: () => query, eq: () => query, order: () => query,
+      select: () => query, eq: () => query, order: async () => ({ data: [], error: null }),
       limit: async () => ({ data: [], error: null }),
       maybeSingle: async () => ({ data: {
         id: 'b-1', slug: 'lotus-market', name_en: 'Lotus Market', owner_profile_id: owner, city: 'Phoenix',
@@ -403,7 +403,7 @@ async function loadDirectoryAdCheckout(owner: string, verification: string | nul
     isSupabaseServiceConfigured: () => true,
   }));
   const create = vi.fn().mockImplementation(async (params) => ({
-    id: 'cs_test_ad', livemode: false, url: 'https://checkout.stripe.test/ad', mode: 'payment', currency: 'usd',
+    id: 'cs_test_ad', livemode: false, metadata: params.metadata, status: 'open', url: 'https://checkout.stripe.test/ad', mode: 'payment', currency: 'usd',
     amount_total: params.line_items[0].price_data.unit_amount, expires_at: params.expires_at,
   }));
   vi.doMock('@/lib/stripe', () => ({
@@ -426,11 +426,13 @@ describe('directory ad checkout eligibility', () => {
     expect((await createDirectoryAdCheckoutForProfile(input)).url).toBe('https://checkout.stripe.test/ad');
     const params = create.mock.calls[0][0];
     expect(params.locale).toBe('zh-TW');
+    expect(create.mock.calls[0][1]).toEqual({ idempotencyKey: `directory-${params.metadata.checkout_ref}` });
+    expect(rpc.mock.calls.at(-2)?.[1].p_event).toMatchObject({ action: 'prepare', checkout_ref: params.metadata.checkout_ref });
     expect(params.cancel_url).not.toContain('outside.invalid');
     expect(params.success_url).not.toContain('outside.invalid');
     expect(params.payment_intent_data.metadata.checkout_ref).toBe(params.metadata.checkout_ref);
     expect(rpc.mock.calls.at(-1)?.[1].p_event).toMatchObject({
-      kind: 'directory_ad', action: 'reserve', mode: 'test', business_id: 'b-1',
+      kind: 'directory_ad', action: 'bind', mode: 'test', business_id: 'b-1',
       amount_cents: 10000, owner_profile_id: 'owner', session_id: 'cs_test_ad',
     });
   });
@@ -506,6 +508,14 @@ describe('directory ad Stripe webhook handling', () => {
     expect(rpc.mock.calls[1][1].p_event.payment_intent_id).toBe('pi_new');
   });
 
+  it('never releases a reservation on an inconsistent failure or expiration', async () => {
+    const { handleDirectoryAdStripeEvent, rpc } = await loadWebhookHandler();
+    for (const type of ['checkout.session.expired', 'checkout.session.async_payment_failed']) {
+      await expect(handleDirectoryAdStripeEvent(completedDirectoryAdCheckout(type))).rejects.toThrow();
+    }
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
   it('fails closed on inconsistent or unregistered checkouts', async () => {
     const { handleDirectoryAdStripeEvent, rpc } = await loadWebhookHandler();
     for (const override of [
@@ -529,8 +539,8 @@ describe('directory ad Stripe webhook handling', () => {
   });
 });
 
-// In-memory stand-in for the two directory ad tables, including the unique
-// dedupe_key index and the remaining-budget guard used when billing clicks.
+// Only model the new RPC boundary here. The disposable PostgreSQL suite
+// exercises the actual locks, ledger, permissions and rollback.
 function fakeDirectoryAdDatabase() {
   const campaign = {
     id: 'campaign-1',
@@ -546,7 +556,7 @@ function fakeDirectoryAdDatabase() {
     scope_category: 'grocery',
     starts_at: new Date().toISOString(),
     ends_at: new Date(Date.now() + 10 * 24 * 60 * 60 * 1000).toISOString(),
-    stripe_checkout_session_id: 'cs_1',
+    stripe_checkout_session_id: 'cs_live_1',
     stripe_payment_intent_id: 'pi_1',
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
@@ -555,76 +565,22 @@ function fakeDirectoryAdDatabase() {
 
   const client = {
     from: vi.fn((table: string) => {
-      const filters: Record<string, unknown> = {};
-      let action: 'select' | 'insert' | 'update' = 'select';
-      let payload: Record<string, unknown> = {};
-
-      const run = () => {
-        if (table === 'directory_ad_events') {
-          if (action === 'insert') {
-            const key = String(payload.dedupe_key);
-            if (events.has(key)) {
-              return {
-                data: null,
-                error: { message: 'duplicate key value violates unique constraint "directory_ad_events_dedupe_key_idx"' },
-              };
-            }
-            events.set(key, { ...payload });
-            return { data: { campaign_id: payload.campaign_id }, error: null };
-          }
-
-          if (action === 'update') {
-            const event = events.get(String(filters.dedupe_key));
-            if (event) {
-              Object.assign(event, payload);
-            }
-          }
-
-          return { data: null, error: null };
-        }
-
-        if (table === 'directory_ad_campaigns') {
-          if (filters.id !== campaign.id) {
-            return { data: null, error: null };
-          }
-
-          if (action === 'update') {
-            if (
-              'remaining_budget_cents' in filters &&
-              filters.remaining_budget_cents !== campaign.remaining_budget_cents
-            ) {
-              return { data: null, error: null };
-            }
-            Object.assign(campaign, payload);
-          }
-
-          return { data: { ...campaign }, error: null };
-        }
-
-        throw new Error(`Unexpected table: ${table}`);
-      };
-
+      if (table !== 'directory_ad_campaigns') throw new Error(`Unexpected table: ${table}`);
       const builder = {
-        select: vi.fn(() => builder),
-        insert: vi.fn((value: Record<string, unknown>) => {
-          action = 'insert';
-          payload = value;
-          return builder;
-        }),
-        update: vi.fn((value: Record<string, unknown>) => {
-          action = 'update';
-          payload = value;
-          return builder;
-        }),
-        eq: vi.fn((column: string, value: unknown) => {
-          filters[column] = value;
-          return builder;
-        }),
-        maybeSingle: vi.fn(async () => run()),
-        then: (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) =>
-          Promise.resolve(run()).then(resolve, reject),
+        select: () => builder, eq: () => builder, in: () => builder,
+        maybeSingle: async () => ({ data: { ...campaign }, error: null }),
+        order: async () => ({ data: [{ ...campaign }], error: null }),
+        limit: async () => ({ data: [{ id: campaign.id }], error: null }),
       };
       return builder;
+    }),
+    rpc: vi.fn(async (name: string, { p_event: event }: { p_event: Record<string, string> }) => {
+      expect(name).toBe('record_directory_ad_event');
+      if (events.has(event.dedupe_key)) return { data: 'duplicate', error: null };
+      events.set(event.dedupe_key, event);
+      if (event.event_type === 'impression') return { data: 'recorded', error: null };
+      campaign.remaining_budget_cents -= campaign.cost_per_click_cents;
+      return { data: 'billed', error: null };
     }),
   };
 
@@ -633,6 +589,8 @@ function fakeDirectoryAdDatabase() {
 
 async function loadDirectoryAdEventRecorder() {
   const database = fakeDirectoryAdDatabase();
+  vi.stubEnv('DIRECTORY_CHECKOUT_MODE', '');
+  vi.stubEnv('STRIPE_SECRET_KEY', '');
 
   vi.doMock('@/lib/supabase', () => ({
     getSupabaseServiceClient: vi.fn(() => database.client),
@@ -644,8 +602,8 @@ async function loadDirectoryAdEventRecorder() {
     isStripeConfigured: vi.fn(() => true),
   }));
 
-  const { recordDirectoryAdEvent } = await import('@/lib/directory-ads');
-  return { database, recordDirectoryAdEvent };
+  const ads = await import('@/lib/directory-ads');
+  return { database, ...ads };
 }
 
 function sponsoredClick(sessionId: string, visitorAddress: string) {
@@ -660,6 +618,52 @@ function sponsoredClick(sessionId: string, visitorAddress: string) {
 }
 
 describe('directory ad click billing', () => {
+  it('keeps public exposure and spend off when disabled without querying the campaigns', async () => {
+    const { database, attachActiveDirectoryAdCampaigns, recordDirectoryAdEvent } = await loadDirectoryAdEventRecorder();
+    vi.stubEnv('DIRECTORY_CLICK_ADS', '');
+    const [regular, editorial] = await attachActiveDirectoryAdCampaigns([
+      businessFixture(), businessFixture({ id: 'business-2', sponsored: true }),
+    ]);
+    expect(regular.sponsored).toBe(false);
+    expect(regular.activeDirectoryAdCampaign).toBeUndefined();
+    expect(editorial.sponsored).toBe(true);
+    expect(await recordDirectoryAdEvent(sponsoredClick('session', '203.0.113.8'))).toEqual({ billed: false, recorded: false });
+    expect(database.client.from).not.toHaveBeenCalled();
+    expect(database.client.rpc).not.toHaveBeenCalled();
+  });
+
+  it('preserves eligible live campaigns independently of checkout and never bills sandbox rows there', async () => {
+    const { database, attachActiveDirectoryAdCampaigns, recordDirectoryAdEvent } = await loadDirectoryAdEventRecorder();
+    const [live] = await attachActiveDirectoryAdCampaigns([businessFixture()]);
+    expect(live.sponsored).toBe(true);
+    expect(live.activeDirectoryAdCampaign?.id).toBe('campaign-1');
+    for (const session of ['mock_1', 'cs_test_fake', 'not-a-session']) {
+      database.campaign.stripe_checkout_session_id = session;
+      expect((await attachActiveDirectoryAdCampaigns([businessFixture()]))[0].sponsored).toBe(false);
+      expect(await recordDirectoryAdEvent(sponsoredClick('session', '203.0.113.8'))).toEqual({ billed: false, recorded: false });
+    }
+    expect(database.client.rpc).not.toHaveBeenCalled();
+  });
+
+  it('does not accept charges against an ephemeral local visitor key or snapshot', async () => {
+    const { database, recordDirectoryAdEvent } = await loadDirectoryAdEventRecorder();
+    vi.stubEnv('DIRECTORY_VISITOR_KEY', '');
+    for (const source of ['local', 'snapshot']) {
+      vi.stubEnv('DIRECTORY_SOURCE', source);
+      expect(await recordDirectoryAdEvent(sponsoredClick('session', '203.0.113.8'))).toEqual({ billed: false, recorded: false });
+    }
+    expect(database.client.rpc).not.toHaveBeenCalled();
+  });
+
+  it('rejects incomplete atomic writes and never falls back to a debit or alternate ledger write', async () => {
+    const { database, recordDirectoryAdEvent } = await loadDirectoryAdEventRecorder();
+    database.client.rpc.mockRejectedValueOnce(new Error('offline'));
+    await expect(recordDirectoryAdEvent(sponsoredClick('session', '203.0.113.8'))).rejects.toThrow();
+    expect(database.client.rpc).toHaveBeenCalledTimes(1);
+    expect(database.campaign.remaining_budget_cents).toBe(10_000);
+    expect(database.events.size).toBe(0);
+  });
+
   it('bills a visitor once per campaign per day, whatever session id they send', async () => {
     const { database, recordDirectoryAdEvent } = await loadDirectoryAdEventRecorder();
 

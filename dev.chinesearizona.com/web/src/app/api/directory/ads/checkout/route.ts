@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { requireApiUser, withApiAuthSession } from '@/lib/api-auth';
 import { createDirectoryAdCheckoutForProfile } from '@/lib/directory-ads';
+import { DirectoryCheckoutInProgress } from '@/lib/directory-checkout';
 import { resolveLocale } from '@/lib/i18n';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { getClientAddress, getRequestBaseUrl } from '@/lib/request-url';
@@ -77,7 +78,14 @@ export async function POST(request: NextRequest) {
       mode: result.mode,
       url: result.url,
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof DirectoryCheckoutInProgress) {
+      return json({
+        message: locale === 'zh'
+          ? '這個商家已有贊助結帳或等待確認的付款，請勿重複付款。'
+          : 'A sponsorship checkout is already open or awaiting confirmation. Please do not pay again.',
+      }, { status: 409 });
+    }
     return json(
       {
         message:

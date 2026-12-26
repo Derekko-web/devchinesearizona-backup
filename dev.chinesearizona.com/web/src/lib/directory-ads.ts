@@ -5,7 +5,7 @@ import type Stripe from 'stripe';
 import { siteUrl } from '@/lib/seo';
 import { withLocale } from '@/lib/routing';
 import { getStripeClient, getStripeWebhookSecret, isStripeConfigured } from '@/lib/stripe';
-import { getDataServiceClient, isDataServiceConfigured, visitorDigestKey } from '@/lib/directory-database';
+import { getDataServiceClient, isDataServiceConfigured, isLocalDirectory, visitorDigestKey } from '@/lib/directory-database';
 import type {
   Business,
   DirectoryAdCampaign,
@@ -17,10 +17,13 @@ import type {
 } from '@/lib/types';
 import {
   checkoutOrigin, checkoutOwnerEligible, directoryCheckoutEnabled, directoryCheckoutReady,
-  mockDirectoryCheckout, reserveDirectoryCheckout, settleDirectoryCheckout,
+  createReservedDirectoryCheckout, directoryContractMode, isCurrentDirectoryContract,
+  isDirectoryAdsMockModeEnabled, mockDirectoryCheckout, settleDirectoryCheckout,
 } from '@/lib/directory-checkout';
 import { isReadOnlyDirectory } from '@/lib/directory-mode';
 import { invalidateDirectoryCache } from '@/lib/directory-cache';
+
+export { isDirectoryAdsMockModeEnabled };
 
 type DirectoryAdCampaignRow = {
   id: string;
@@ -109,11 +112,6 @@ function nowIso() {
   return new Date().toISOString();
 }
 
-function isEnabled(value?: string | null) {
-  const normalized = value?.trim().toLowerCase();
-  return normalized === '1' || normalized === 'true' || normalized === 'yes';
-}
-
 function normalizeString(value?: string | null) {
   return value?.trim().toLowerCase() ?? '';
 }
@@ -159,9 +157,11 @@ function campaignStatusPriority(status: DirectoryAdCampaignStatus) {
   }
 }
 
-export function isDirectoryAdsMockModeEnabled() {
-  return process.env.NODE_ENV !== 'production' && !process.env.STRIPE_SECRET_KEY &&
-    !isReadOnlyDirectory() && isEnabled(process.env.DIRECTORY_ADS_DEV_MODE);
+// Existing click contracts may run while new checkout is closed. A stable
+// local visitor key keeps the daily click cap intact across service restarts.
+function clickAdsEnabled() {
+  return process.env.DIRECTORY_CLICK_ADS === 'enabled' && !isReadOnlyDirectory() &&
+    (!isLocalDirectory() || Boolean(process.env.DIRECTORY_VISITOR_KEY?.trim()));
 }
 
 export function getDirectoryAdsRuntimeMode(): DirectoryAdsRuntimeMode {
@@ -228,7 +228,7 @@ export async function getDirectoryAdsAvailability(): Promise<DirectoryAdsAvailab
   const runtimeMode = getDirectoryAdsRuntimeMode();
   // The approved flat-fee plans use the same payment runtime. Legacy
   // pay-per-click campaigns require a separate operator decision (#468).
-  if (runtimeMode === 'read_only' || process.env.DIRECTORY_CLICK_ADS !== 'enabled') {
+  if (runtimeMode === 'read_only' || !clickAdsEnabled()) {
     return {
       mode: 'read_only',
       unavailableReason: 'configuration',
@@ -472,52 +472,18 @@ function applyCampaignsToBusinesses(
       : undefined;
     return {
       ...business,
-      sponsored: Boolean(business.legacySponsored) || Boolean(activeCampaign),
+      sponsored: Boolean(business.legacySponsored) || Boolean(activeCampaign) ||
+        Boolean(business.paidPlans?.includes('sponsored-category')),
       activeDirectoryAdCampaign: activeCampaign,
     };
   });
 }
 
-async function syncResolvedCampaignStatuses(rows: DirectoryAdCampaignRow[]) {
-  if (rows.length === 0) {
-    return rows;
-  }
-
-  const client = getDataServiceClient();
-  if (!client) {
-    return rows.map((row) => ({
-      ...row,
-      status: resolveDirectoryAdCampaignStatus(row),
-    }));
-  }
-
-  const nextRows = [...rows];
-  for (let index = 0; index < nextRows.length; index += 1) {
-    const row = nextRows[index];
-    const resolvedStatus = resolveDirectoryAdCampaignStatus(row);
-    if (resolvedStatus === row.status) {
-      continue;
-    }
-
-    const { data } = await client
-      .from('directory_ad_campaigns')
-      .update({
-        status: resolvedStatus,
-        updated_at: nowIso(),
-      })
-      .eq('id', row.id)
-      .eq('status', row.status)
-      .eq('remaining_budget_cents', row.remaining_budget_cents)
-      .select('*')
-      .maybeSingle();
-
-    nextRows[index] = (data as DirectoryAdCampaignRow | null) ?? {
-      ...row,
-      status: resolvedStatus,
-    };
-  }
-
-  return nextRows;
+// Reading a public page or owner history should never mutate campaign state.
+function resolvedCampaignRows(rows: DirectoryAdCampaignRow[]) {
+  return rows.filter(isCurrentDirectoryContract).map((row) => ({
+    ...row, status: resolveDirectoryAdCampaignStatus(row),
+  }));
 }
 
 function pickDashboardCampaign(rows: DirectoryAdCampaignRow[]) {
@@ -544,7 +510,7 @@ type CampaignWithOwner = DirectoryAdCampaignRow & { business: OwnedBusinessRow }
 
 function isCurrentCampaign(row: CampaignWithOwner) {
   const business = row.business;
-  return business && business.owner_profile_id === row.owner_profile_id && checkoutOwnerEligible(business) &&
+  return isCurrentDirectoryContract(row) && business && business.owner_profile_id === row.owner_profile_id && checkoutOwnerEligible(business) &&
     business.city === row.scope_city && unwrapRelation(business.category)?.slug === row.scope_category &&
     new Date(row.starts_at).getTime() <= Date.now();
 }
@@ -565,7 +531,7 @@ async function listCampaignRowsForBusinessIds(businessIds: string[]) {
     return [];
   }
 
-  return syncResolvedCampaignStatuses((data as unknown as CampaignWithOwner[]).filter(isCurrentCampaign));
+  return resolvedCampaignRows((data as unknown as CampaignWithOwner[]).filter(isCurrentCampaign));
 }
 
 async function listEventRowsForCampaignIds(campaignIds: string[]) {
@@ -595,12 +561,12 @@ export async function attachActiveDirectoryAdCampaigns(
 
   const legacyNormalized = businesses.map((business) => ({
     ...business,
-    legacySponsored: business.legacySponsored ?? business.sponsored,
+    legacySponsored: business.legacySponsored ?? (business.sponsored && !business.activeDirectoryAdCampaign),
   }));
 
   // A paid Stripe Session says nothing about later refunds, exhausted credit
   // or cancellation. Without campaign state, show only editorial flags.
-  if (!(await isDirectoryAdsSchemaReady())) {
+  if (!clickAdsEnabled() || !(await isDirectoryAdsSchemaReady())) {
     return applyCampaignsToBusinesses(legacyNormalized, new Map());
   }
 
@@ -645,7 +611,7 @@ export async function getDirectoryAdCampaignsForOwnerBusinesses(
     return new Map<string, DirectoryAdCampaign>();
   }
 
-  const rows = await syncResolvedCampaignStatuses(data as DirectoryAdCampaignRow[]);
+  const rows = resolvedCampaignRows(data as DirectoryAdCampaignRow[]);
   const selectedByBusinessId = new Map<string, DirectoryAdCampaignRow>();
   for (const business of businesses) {
     const rowsForBusiness = rows.filter((row) => row.business_id === business.id);
@@ -724,14 +690,13 @@ async function getLatestCampaignForBusiness(businessId: string, ownerProfileId: 
     .select('*')
     .eq('business_id', businessId)
     .eq('owner_profile_id', ownerProfileId)
-    .order('updated_at', { ascending: false })
-    .limit(5);
+    .order('updated_at', { ascending: false });
 
   if (error || !data) {
     throw new Error('Unable to load existing sponsorships.');
   }
 
-  const rows = await syncResolvedCampaignStatuses(data as DirectoryAdCampaignRow[]);
+  const rows = resolvedCampaignRows(data as DirectoryAdCampaignRow[]);
   return pickDashboardCampaign(rows);
 }
 
@@ -803,7 +768,7 @@ export async function createDirectoryAdCheckoutForProfile(input: {
     throw new Error('Stripe is not configured for directory sponsorship yet.');
   }
 
-  const session = await stripe.checkout.sessions.create({
+  const url = await createReservedDirectoryCheckout(stripe, {
     mode: 'payment',
     success_url: buildDirectoryAdSuccessUrl(input.locale, business.slug, input.baseUrl),
     cancel_url: buildDirectoryAdCancelUrl(input.locale, business.slug, input.baseUrl),
@@ -821,21 +786,13 @@ export async function createDirectoryAdCheckoutForProfile(input: {
       },
     ],
     metadata,
-    payment_intent_data: { metadata: { checkout_ref: metadata.checkout_ref } },
     locale: input.locale === 'zh' ? 'zh-TW' : 'en',
     customer_email: input.userEmail ?? undefined,
-    expires_at: Math.floor(Date.now() / 1000) + 30 * 60,
   });
-
-  if (!session.url) {
-    throw new Error('Stripe did not return a checkout URL.');
-  }
-
-  await reserveDirectoryCheckout(session, metadata);
   return {
     message: 'Sponsored placement checkout created.',
     mode: 'redirect',
-    url: session.url,
+    url,
   };
 }
 
@@ -856,7 +813,9 @@ async function updateDirectoryAdCampaignStatusForProfileWrite(input: {
     throw new Error('Campaign not found.');
   }
 
-  const row = (await syncResolvedCampaignStatuses([data as DirectoryAdCampaignRow]))[0];
+  const stored = data as DirectoryAdCampaignRow;
+  const [row] = resolvedCampaignRows([stored]);
+  if (!row) throw new Error('Campaign not found.');
   if (row.owner_profile_id !== input.profileId && !['moderator', 'admin'].includes(input.role ?? 'member')) {
     throw new Error('You cannot manage this sponsorship campaign.');
   }
@@ -868,6 +827,7 @@ async function updateDirectoryAdCampaignStatusForProfileWrite(input: {
     }
     nextStatus = 'paused';
   } else if (input.action === 'resume') {
+    if (!clickAdsEnabled()) throw new Error('Campaign delivery is disabled.');
     if (row.status !== 'paused') {
       throw new Error('Only paused campaigns can be resumed.');
     }
@@ -894,8 +854,8 @@ async function updateDirectoryAdCampaignStatusForProfileWrite(input: {
       updated_at: nowIso(),
     })
     .eq('id', row.id)
-    .eq('status', row.status)
-    .eq('remaining_budget_cents', row.remaining_budget_cents)
+    .eq('status', stored.status)
+    .eq('remaining_budget_cents', stored.remaining_budget_cents)
     .select('*')
     .maybeSingle();
 
@@ -928,69 +888,6 @@ function campaignMatchesPath(campaign: DirectoryAdCampaignRow, pagePath: string)
   );
 }
 
-async function maybeBillDirectoryAdClick(
-  row: DirectoryAdCampaignRow
-): Promise<{ billed: boolean; row: DirectoryAdCampaignRow }> {
-  const client = requireDirectoryAdServiceClient();
-  let current = row;
-
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const resolved = resolveDirectoryAdCampaignStatus(current);
-    if (resolved !== current.status) {
-      current = (
-        await syncResolvedCampaignStatuses([current])
-      )[0];
-    }
-
-    if (current.status !== 'active') {
-      return { billed: false, row: current };
-    }
-
-    if (current.remaining_budget_cents < current.cost_per_click_cents) {
-      const exhaustedRow = (
-        await syncResolvedCampaignStatuses([current])
-      )[0];
-      return { billed: false, row: exhaustedRow };
-    }
-
-    const nextRemainingBudget = current.remaining_budget_cents - current.cost_per_click_cents;
-    const nextStatus =
-      nextRemainingBudget < current.cost_per_click_cents ? 'exhausted' : 'active';
-    const { data } = await client
-      .from('directory_ad_campaigns')
-      .update({
-        remaining_budget_cents: nextRemainingBudget,
-        status: nextStatus,
-        updated_at: nowIso(),
-      })
-      .eq('id', current.id)
-      .eq('status', 'active')
-      .eq('remaining_budget_cents', current.remaining_budget_cents)
-      .select('*')
-      .maybeSingle();
-
-    if (data) {
-      return {
-        billed: true,
-        row: data as DirectoryAdCampaignRow,
-      };
-    }
-
-    const { data: latest } = await client
-      .from('directory_ad_campaigns')
-      .select('*')
-      .eq('id', current.id)
-      .maybeSingle();
-    if (!latest) {
-      return { billed: false, row: current };
-    }
-
-    current = latest as DirectoryAdCampaignRow;
-  }
-
-  return { billed: false, row: current };
-}
-
 export async function recordDirectoryAdEvent(input: {
   businessId: string;
   campaignId: string;
@@ -999,7 +896,7 @@ export async function recordDirectoryAdEvent(input: {
   sessionId: string;
   visitorAddress: string;
 }): Promise<DirectoryAdEventResult> {
-  if (!isDataServiceConfigured() || !isDirectoryAdEligiblePath(input.pagePath)) {
+  if (!clickAdsEnabled() || !isDataServiceConfigured() || !isDirectoryAdEligiblePath(input.pagePath)) {
     return {
       billed: false,
       recorded: false,
@@ -1020,83 +917,42 @@ export async function recordDirectoryAdEvent(input: {
     };
   }
 
-  let campaignRow = (
-    await syncResolvedCampaignStatuses([data as DirectoryAdCampaignRow])
-  )[0];
-  if (campaignRow.business_id !== input.businessId || !campaignMatchesPath(campaignRow, input.pagePath)) {
-    return {
-      billed: false,
-      recorded: false,
-    };
-  }
-
-  if (campaignRow.status !== 'active') {
-    return {
-      billed: false,
-      recorded: false,
-    };
+  const campaignRow = data as unknown as CampaignWithOwner;
+  if (campaignRow.business_id !== input.businessId || !campaignMatchesPath(campaignRow, input.pagePath) ||
+      resolveDirectoryAdCampaignStatus(campaignRow) !== 'active') {
+    return { billed: false, recorded: false };
   }
 
   const dedupeKey =
     input.eventType === 'click'
-      ? buildDirectoryAdClickDedupeKey(input.campaignId, input.visitorAddress)
+      ? buildDirectoryAdClickDedupeKey(campaignRow.id, input.visitorAddress)
       : buildDirectoryAdEventDedupeKey(
           input.eventType,
-          input.campaignId,
+          campaignRow.id,
           input.pagePath,
           input.sessionId
         );
-  const { data: inserted, error: insertError } = await client
-    .from('directory_ad_events')
-    .insert({
-      business_id: input.businessId,
-      campaign_id: input.campaignId,
+  // Recheck the exact owner, scope, delivery window and balance under a
+  // database lock. Inserting the event and debiting its cost must commit together.
+  const { data: result, error: eventError } = await client.rpc('record_directory_ad_event', {
+    p_event: {
+      mode: directoryContractMode(),
+      business_id: campaignRow.business_id,
+      business_slug: campaignRow.business.slug,
+      owner_profile_id: campaignRow.owner_profile_id,
+      campaign_id: campaignRow.id,
+      scope_city: campaignRow.scope_city,
+      scope_category: campaignRow.scope_category,
       event_type: input.eventType,
       page_path: normalizePath(input.pagePath),
       dedupe_key: dedupeKey,
-      cost_cents: 0,
-    })
-    .select('campaign_id')
-    .maybeSingle();
-
-  if (insertError) {
-    if (String(insertError.message ?? '').toLowerCase().includes('duplicate')) {
-      return {
-        billed: false,
-        recorded: false,
-      };
-    }
-
+    },
+  });
+  if (eventError || !['duplicate', 'ignored', 'recorded', 'billed'].includes(result)) {
     throw new Error('Unable to record the directory ad event.');
   }
-
-  if (!inserted) {
-    return {
-      billed: false,
-      recorded: false,
-    };
-  }
-
-  let billed = false;
-  if (input.eventType === 'click') {
-    const billingResult = await maybeBillDirectoryAdClick(campaignRow);
-    billed = billingResult.billed;
-    campaignRow = billingResult.row;
-
-    if (billed) {
-      await client
-        .from('directory_ad_events')
-        .update({
-          cost_cents: campaignRow.cost_per_click_cents,
-        })
-        .eq('dedupe_key', dedupeKey);
-    }
-  }
-
-  return {
-    billed,
-    recorded: true,
-  };
+  if (result === 'billed') invalidateDirectoryCache();
+  return { billed: result === 'billed', recorded: result === 'recorded' || result === 'billed' };
 }
 
 export async function handleDirectoryAdStripeEvent(event: Stripe.Event) {

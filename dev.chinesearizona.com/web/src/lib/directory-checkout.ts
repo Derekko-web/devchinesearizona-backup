@@ -13,7 +13,7 @@ import { getDataServiceClient } from '@/lib/directory-database';
 type CheckoutMode = 'test' | 'live';
 type CheckoutKind = 'listing_plan' | 'directory_ad';
 type Metadata = Record<string, string>;
-type CheckoutAction = 'reserve' | 'mock' | 'paid' | 'pending' | 'failed' | 'cancelled';
+type CheckoutAction = 'paid' | 'pending' | 'failed' | 'cancelled';
 
 // A forwarding header cannot send a signed-in owner or a session identifier
 // to an arbitrary return host.
@@ -41,6 +41,28 @@ export function directoryCheckoutEnabled() {
   return !isReadOnlyDirectory() && Boolean(mode && mode === process.env.DIRECTORY_CHECKOUT_MODE);
 }
 
+export function isDirectoryAdsMockModeEnabled() {
+  return process.env.NODE_ENV !== 'production' && !process.env.STRIPE_SECRET_KEY &&
+    !isReadOnlyDirectory() && /^(1|true|yes)$/i.test(process.env.DIRECTORY_ADS_DEV_MODE?.trim() ?? '');
+}
+
+// Disabling new sales must not make existing owner contracts disappear.
+// Sandbox and mock terms belong only in their explicitly selected environments.
+export function directoryContractMode() {
+  if (isDirectoryAdsMockModeEnabled()) return 'mock';
+  if (directoryCheckoutEnabled() && stripeKeyMode() === 'test') return 'test';
+  return 'live';
+}
+
+// Keep in sync with public.directory_contract_mode(text). A null session
+// denotes a pre-Checkout, manually granted term. Unknown identifiers fail closed.
+export function isCurrentDirectoryContract(row: { stripe_checkout_session_id?: string | null }) {
+  const session = row.stripe_checkout_session_id;
+  const mode = directoryContractMode();
+  if (session === null) return mode === 'live';
+  return Boolean(session?.startsWith(mode === 'mock' ? 'mock_' : `cs_${mode}_`));
+}
+
 export function checkoutOwnerEligible(row: {
   slug: string;
   status?: string | null;
@@ -62,7 +84,7 @@ async function applyCheckout(event: Record<string, unknown>): Promise<string> {
 
 export async function directoryCheckoutReady() {
   try {
-    return (await applyCheckout({ action: 'ready' })) === 'ready';
+    return (await applyCheckout({ action: 'ready' })) === 'ready_v2';
   } catch {
     return false;
   }
@@ -100,24 +122,64 @@ function sessionMode(session: Stripe.Checkout.Session) {
   return mode;
 }
 
-// A session URL never reaches a buyer until the exact order has been reserved.
-// A pending reservation alone cannot activate a plan or add any credit.
-export async function reserveDirectoryCheckout(session: Stripe.Checkout.Session, metadata: Metadata) {
+export class DirectoryCheckoutInProgress extends Error {}
+
+// Acquire the database reservation before creating any payable session. The
+// same key is used if the SDK retries. A timeout is ambiguous, so only a
+// verified terminal event or a reconciled operator decision releases the hold.
+export async function createReservedDirectoryCheckout(
+  stripe: Stripe,
+  params: Stripe.Checkout.SessionCreateParams & { metadata: Metadata }
+) {
+  const { metadata } = params;
   const fields = paymentFields(metadata);
-  if (!directoryCheckoutEnabled() || session.mode !== 'payment' || session.currency !== 'usd' ||
-      session.amount_total !== fields.amount_cents || !session.expires_at) {
-    throw new Error('Unexpected checkout details.');
-  }
-  const state = await applyCheckout({
-    ...fields, mode: sessionMode(session), session_id: session.id, action: 'reserve',
-    expires_at: new Date(session.expires_at * 1000).toISOString(),
+  const mode = stripeKeyMode();
+  if (!mode || !directoryCheckoutEnabled()) throw new Error('Checkout unavailable.');
+  const expiresAt = Math.floor(Date.now() / 1000) + 31 * 60;
+  const reservation = await applyCheckout({
+    ...fields, mode, action: 'prepare', expires_at: new Date(expiresAt * 1000).toISOString(),
   });
-  if (state !== 'created') throw new Error('Checkout unavailable.');
+  if (reservation === 'busy') throw new DirectoryCheckoutInProgress();
+  if (reservation !== 'created') throw new Error('Checkout unavailable.');
+
+  const session = await stripe.checkout.sessions.create({
+    ...params,
+    expires_at: expiresAt,
+    payment_intent_data: { metadata: { checkout_ref: metadata.checkout_ref } },
+  }, { idempotencyKey: `directory-${metadata.checkout_ref}` });
+
+  // Never expire a session belonging to a different order or credential set.
+  if (sessionMode(session) !== mode || session.metadata?.checkout_ref !== metadata.checkout_ref) {
+    throw new Error('Unexpected checkout reference.');
+  }
+  try {
+    if (!session.url || session.status !== 'open' || session.mode !== 'payment' ||
+        session.currency !== 'usd' || session.amount_total !== fields.amount_cents ||
+        session.expires_at !== expiresAt) {
+      throw new Error('Unexpected checkout details.');
+    }
+    const state = await applyCheckout({
+      ...fields, mode, action: 'bind', session_id: session.id,
+      expires_at: new Date(session.expires_at * 1000).toISOString(),
+    });
+    if (state !== 'created') throw new Error('Checkout unavailable.');
+    return session.url;
+  } catch (error) {
+    // If binding failed, keep the URL private and try to close the session.
+    // Its signed expiry webhook can match the provisional receipt by reference.
+    if (session.status === 'open') {
+      try {
+        await stripe.checkout.sessions.expire(session.id);
+      } catch {
+        console.error('[directory-checkout] Could not confirm expiration. Reconcile the held checkout.');
+      }
+    }
+    throw error;
+  }
 }
 
 export async function mockDirectoryCheckout(metadata: Metadata) {
-  if (process.env.NODE_ENV === 'production' || process.env.STRIPE_SECRET_KEY ||
-      !/^(1|true|yes)$/i.test(process.env.DIRECTORY_ADS_DEV_MODE?.trim() ?? '')) {
+  if (!isDirectoryAdsMockModeEnabled()) {
     throw new Error('Local payment simulation is disabled.');
   }
   const state = await applyCheckout({
@@ -128,8 +190,12 @@ export async function mockDirectoryCheckout(metadata: Metadata) {
 }
 
 function sessionAction(session: Stripe.Checkout.Session, eventType?: string): CheckoutAction | undefined {
-  if (eventType === 'checkout.session.async_payment_failed') return 'failed';
-  if (eventType === 'checkout.session.expired' || session.status === 'expired') return 'cancelled';
+  if (eventType === 'checkout.session.async_payment_failed') {
+    return session.status === 'complete' && session.payment_status === 'unpaid' ? 'failed' : undefined;
+  }
+  if (eventType === 'checkout.session.expired' || session.status === 'expired') {
+    return session.status === 'expired' && session.payment_status === 'unpaid' ? 'cancelled' : undefined;
+  }
   if (session.status !== 'complete') return undefined;
   if (session.payment_status === 'paid') return 'paid';
   if (session.payment_status === 'unpaid') return 'pending';
