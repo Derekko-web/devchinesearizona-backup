@@ -14,6 +14,7 @@ type ReportIssueFormProps = {
 
 export function ReportIssueForm({ entitySlug, entityType = 'community_post', locale }: ReportIssueFormProps) {
   const { user } = useAuth();
+  const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
 
   async function handleSubmit(formData: FormData) {
@@ -23,20 +24,28 @@ export function ReportIssueForm({ entitySlug, entityType = 'community_post', loc
     }
 
     const payload = Object.fromEntries(formData.entries());
-    const response = await fetch('/api/report', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-locale': locale,
-      },
-      body: JSON.stringify({
-        ...payload,
-        entitySlug,
-        entityType,
-      }),
-    });
-    const data = (await response.json()) as { message: string };
-    setStatus(data.message);
+    setBusy(true);
+    setStatus(null);
+    try {
+      const response = await fetch('/api/report', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-locale': locale,
+        },
+        body: JSON.stringify({
+          ...payload,
+          entitySlug,
+          entityType,
+        }),
+      });
+      const data = (await response.json()) as { message: string };
+      setStatus(data.message);
+    } catch {
+      setStatus(locale === 'zh' ? '無法確認收到檢舉，請稍後再試。' : 'We could not confirm your report. Please try again later.');
+    } finally {
+      setBusy(false);
+    }
   }
 
   if (!user) {
@@ -46,8 +55,8 @@ export function ReportIssueForm({ entitySlug, entityType = 'community_post', loc
         title={locale === 'zh' ? '登入以回報問題' : 'Log in to report an issue'}
         description={
           locale === 'zh'
-            ? '瀏覽內容不需要帳號，但檢舉與修正回報會綁定到一個帳號，方便我們防止濫用並在需要時追蹤後續。'
-            : 'Browsing stays open, but reports are tied to an account so we can prevent abuse and follow up when a correction needs more context.'
+            ? '請先登入再檢舉垃圾訊息或可疑內容，以減少濫用。'
+            : 'Sign in to report spam or suspicious content. This helps prevent abuse.'
         }
         ctaLabel={locale === 'zh' ? '登入或註冊' : 'Log in or sign up'}
         variant="compact"
@@ -56,7 +65,14 @@ export function ReportIssueForm({ entitySlug, entityType = 'community_post', loc
   }
 
   return (
-    <form id="report-issue" action={handleSubmit} className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+    <form
+      id="report-issue"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!busy) void handleSubmit(new FormData(event.currentTarget));
+      }}
+      className="rounded-xl border border-slate-200 bg-slate-50 p-4"
+    >
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
         <div className="flex-1">
           <label htmlFor={`reason-${entitySlug}`} className="mb-2 block text-sm font-semibold text-slate-800">
@@ -74,6 +90,7 @@ export function ReportIssueForm({ entitySlug, entityType = 'community_post', loc
         </div>
         <button
           type="submit"
+          disabled={busy}
           className="inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-100"
         >
           {locale === 'zh' ? '送出檢舉' : 'Submit report'}

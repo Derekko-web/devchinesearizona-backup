@@ -18,6 +18,19 @@ describe('Dev CI homepage smoke check', () => {
     expect(workflow).toContain('dev.chinesearizona.com/web/coverage');
   });
 
+  it('requires both the current host runtime and a supported LTS before deploy', () => {
+    const workflow = fs.readFileSync(workflowPath, 'utf8');
+    expect(workflow).toContain('node-version: 20.20.2');
+    const job = workflow.split('  verify-supported-lts:')[1]?.split('  playwright-e2e:')[0] ?? '';
+    expect(job).toContain('node-version: 24.24.0');
+    expect(job).toContain('npm ci');
+    expect(job).toContain('npm run verify');
+    expect(job).toContain('bash tests/sql/local-directory.sh');
+    expect(workflow).toContain('- verify-supported-lts');
+    expect(workflow).toContain('LTS_RESULT: ${{ needs.verify-supported-lts.result }}');
+    expect(workflow).toContain('require_success "verify-supported-lts" "$LTS_RESULT"');
+  });
+
   it('runs Playwright e2e inside the deploy-gating workflow', () => {
     const workflow = fs.readFileSync(workflowPath, 'utf8');
 

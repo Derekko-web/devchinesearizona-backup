@@ -89,6 +89,22 @@ export function buildResetPasswordPath(locale: Locale, nextPath?: string | null)
   return `${resetPath}?${params.toString()}`;
 }
 
+// Use the same strict local origin check for the browser SDK, server and
+// loopback gateway. A stale hosted URL cannot become the account destination.
+export function localAuthPublicOrigin() {
+  const configured = process.env.NEXT_PUBLIC_AUTH_ORIGIN;
+  if (!configured || !process.env.NEXT_PUBLIC_SITE_URL) return null;
+  try {
+    const url = new URL(configured);
+    if (url.origin !== new URL(process.env.NEXT_PUBLIC_SITE_URL).origin || url.pathname !== '/' ||
+        url.username || url.password || url.search || url.hash ||
+        (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(url.hostname)))) return null;
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
+
 export function normalizeAuthBaseUrl(baseUrl: string): string {
   const normalizedUrl = new URL(baseUrl);
 
@@ -155,8 +171,24 @@ export function buildAuthCallbackUrl(baseUrl: string, locale: Locale, nextPath?:
 // Shown after an email sign-up that still needs the confirmation link (#471).
 // Confirmation emails may not reach every inbox, so it says what to do next.
 // The signup API route uses the same wording for the no-JavaScript fallback.
-export function pendingSignupMessage(locale: Locale): string {
+export function pendingSignupMessage(locale: Locale, googleLogin = true): string {
+  const text = locale === 'zh'
+    ? '請查看信箱並點選確認連結。若幾分鐘後仍未收到，請查看垃圾郵件匣或重新申請確認信。已有帳號可直接登入。'
+    : 'Check your inbox for a confirmation link. If it has not arrived after a few minutes, check your spam folder or request another link. Already registered? Sign in.';
+  if (!googleLogin) return text;
+  return text + (locale === 'zh'
+    ? '也可以選擇「使用 Google 繼續」，不需等待確認信。'
+    : ' You can also use Continue with Google without waiting for email.');
+}
+
+export function pendingResetMessage(locale: Locale): string {
   return locale === 'zh'
-    ? '我們已寄出確認信。請打開信中的確認連結，再回到這裡登入。幾分鐘內沒收到？請查看垃圾郵件匣，或改用上方的「使用 Google 繼續」，不需要確認信。如果你先前已建立帳號，請直接登入。'
-    : 'We sent you a confirmation email. Open it, click the link, then sign in here. No email after a few minutes? Check your spam folder, or use Continue with Google above, which needs no confirmation email. Already have an account? Sign in instead.';
+    ? '若這個信箱可用於重設密碼，請查看信箱和垃圾郵件匣中的重設連結。幾分鐘後仍未收到，請再試一次。'
+    : 'If this account supports password recovery, check your inbox and spam folder for a reset link. Try again in a few minutes if it does not arrive.';
+}
+
+export function authMailUnavailable(locale: Locale): string {
+  return locale === 'zh'
+    ? '目前暫停寄送註冊確認信和密碼重設信。已有密碼的帳號仍可登入。'
+    : 'Email sign-up and password reset are temporarily unavailable. Existing accounts can still sign in with a password.';
 }
