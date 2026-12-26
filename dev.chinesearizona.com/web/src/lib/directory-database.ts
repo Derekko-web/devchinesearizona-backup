@@ -106,3 +106,16 @@ export async function probeDirectoryDatabase() {
   }
   return { ok: false, message: 'The local directory database is unavailable or empty.' };
 }
+
+export async function probeLocalDirectoryWrites() {
+  if (!isLocalDirectory()) return false;
+  try {
+    const client = localClient();
+    if (!client) return false;
+    const { data, error } = await client.rpc('directory_write_ready', {})
+      .abortSignal(AbortSignal.timeout(2500));
+    return !error && data === true;
+  } catch {
+    return false;
+  }
+}

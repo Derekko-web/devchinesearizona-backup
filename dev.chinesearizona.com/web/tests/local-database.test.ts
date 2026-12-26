@@ -72,7 +72,7 @@ describe('local PostgreSQL transport', () => {
       req.on('end', () => {
         seen.push({ url: req.url, headers: req.headers, body });
         res.writeHead(200, { 'content-type': 'application/json' });
-        res.end('[{"slug":"test"}]');
+        res.end(req.url?.includes('directory_write_ready') ? 'true' : '[{"slug":"test"}]');
       });
     });
     const response = await GET();
@@ -82,12 +82,26 @@ describe('local PostgreSQL transport', () => {
     expect(client).toBeTruthy();
     const result = await client!.from('businesses').insert({ slug: 'test' }).select('slug');
     expect(result.error).toBeNull();
+    expect(seen.some((r) => r.url?.includes('directory_write_ready'))).toBe(true);
+    seen.splice(seen.findIndex((r) => r.url?.includes('directory_write_ready')), 1);
     expect(seen).toHaveLength(2);
     expect(seen[0].url).toContain('status=eq.live');
     expect(seen[1].body).toEqual('{"slug":"test"}');
     expect(seen[1].headers.authorization).toBeUndefined();
     expect(seen[1].headers.apikey).toBeUndefined();
     expect(JSON.stringify(seen)).not.toContain('unused-in-local-mode');
+  });
+
+  it('fails readiness when reads still work but write grants or review migrations are missing', async () => {
+    await listen((req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(req.url?.includes('directory_write_ready') ? 'false' : '[{"slug":"test"}]');
+    });
+    const response = await GET();
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ ok: false, checks: {
+      postgres: { ok: true }, writes: { ok: false, required: true },
+    } });
   });
 
   it('does not follow redirects or publish the configured path', async () => {
