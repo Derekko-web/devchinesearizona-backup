@@ -32,6 +32,13 @@ function resolveLocalizedOverrideText(
   current: Business['shortDescription'] | Business['description'],
   nextEnglish: string
 ) {
+  // Keep a newer reviewed bilingual pair intact. A legacy override can
+  // supply missing or placeholder English. It cannot replace only half
+  // of a complete translation after a later staff or owner correction.
+  if (current.en.trim() && current.zh?.trim() && current.zh !== current.en &&
+      /[㐀-鿿]/.test(current.zh) && !isPlaceholderCopy(current.en) && !isPlaceholderCopy(current.zh)) {
+    return current;
+  }
   const nextChinese =
     current.zh && current.zh !== current.en && !isPlaceholderCopy(current.zh) ? current.zh : nextEnglish;
 
@@ -42,7 +49,7 @@ function resolveLocalizedOverrideText(
 }
 
 export function getBusinessDirectoryOverride(slug: string): BusinessDirectoryOverride | undefined {
-  const override = businessDirectoryOverrides[slug];
+  const override = Object.hasOwn(businessDirectoryOverrides, slug) ? businessDirectoryOverrides[slug] : undefined;
   return editorialHolds.has(slug) ? { ...override, status: 'suppressed' } : override;
 }
 
@@ -53,12 +60,25 @@ export function needsAddressConfirmation(slug?: string): boolean {
 
 // Time-independent holds survive an outdated import or backup. Remove a hold
 // only after a reviewer confirms reopening, the contact or the owner claim.
-const editorialHolds = new Set([
-  'china-magic-noodle-house-chandler', // closed
-  'china-village-phoenix', // closed
-  '81-hong-kong-cafe-tucson', // disputed status and vendor support number
-  'bido-cafe', // pending ownership review (#565)
-]);
+export const directoryEditorialHolds = [
+  '81-hong-kong-cafe-tucson',
+  'asian-garden-express-glendale',
+  'bao-chow-tempe',
+  'bido-cafe',
+  'chang-s-chinese-buffet-glendale',
+  'chili-rush-mesa',
+  'china-magic-noodle-house-chandler',
+  'china-village-phoenix',
+  'diamond-chinese-restaurant-phoenix',
+  'fu-jing-funding-llc-mesa',
+  'kwan-s-sampan-restaurant-mesa',
+  'nan-zhou-hand-drawn-noodle-house-mesa',
+  'ramen-hood-chandler',
+  'szechuan-chinese-glendale',
+  'tipsy-chicken-mesa',
+  'yu-tian-xia-hot-pot-mesa',
+] as const;
+const editorialHolds = new Set<string>(directoryEditorialHolds);
 
 export function applyBusinessDirectoryOverride(business: Business): Business {
   const override = getBusinessDirectoryOverride(business.slug);

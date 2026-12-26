@@ -1,6 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-import { applyBusinessDirectoryOverride } from '@/lib/business-directory-overrides';
+import { applyBusinessDirectoryOverride, directoryEditorialHolds } from '@/lib/business-directory-overrides';
 import type { Business } from '@/lib/types';
 
 function businessFixture(slug: string, overrides: Partial<Business> = {}): Business {
@@ -59,6 +60,31 @@ describe('business directory overrides', () => {
     }
     expect(applyBusinessDirectoryOverride(businessFixture('great-wall-cuisine-phoenix', { status: 'suppressed' })).status)
       .toBe('suppressed');
+  });
+
+  it('honors a later bilingual review without reintroducing a blocked URL', () => {
+    const before = businessFixture('great-wall-cuisine-phoenix', {
+      website: 'https://greatwallcuisineaz.com/',
+      shortDescription: { en: 'Phoenix restaurant', zh: '鳳凰城餐廳' },
+      description: { en: 'Call for current hours.', zh: '請致電確認營業時間。' },
+    });
+    const updated = applyBusinessDirectoryOverride(before);
+    expect(updated.shortDescription).toEqual(before.shortDescription);
+    expect(updated.description).toEqual(before.description);
+    expect(updated.website).toBe('https://greatwallaz.kwickmenu.com/');
+  });
+
+  it('applies identical editorial holds to SQL import, export and rendered pages', () => {
+    const expected = [...directoryEditorialHolds].sort();
+    expect(new Set(expected).size).toBe(expected.length);
+    for (const slug of expected) {
+      expect(applyBusinessDirectoryOverride(businessFixture(slug)).status).toBe('suppressed');
+    }
+    for (const [file, start] of [['intake.sql', "r->>'slug' in ("], ['export-public.sql', 'b.slug not in (']]) {
+      const sql = readFileSync('scripts/directory/' + file, 'utf8');
+      const list = sql.split(start)[1].split(')')[0];
+      expect(Array.from(list.matchAll(/'([^']+)'/g), (match) => match[1]).sort()).toEqual(expected);
+    }
   });
 
   it('suppresses closed listings on every public surface', () => {

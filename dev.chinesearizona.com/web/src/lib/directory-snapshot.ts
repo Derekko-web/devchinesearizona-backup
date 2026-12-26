@@ -3,6 +3,7 @@ import 'server-only';
 import { readFileSync, statSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 
+import { directoryEditorialHolds } from '@/lib/business-directory-overrides';
 import type { DirectoryBusinessRow } from '@/lib/directory';
 
 // The file is a short-lived public projection. It is never an account, claims,
@@ -90,7 +91,9 @@ export function validateSnapshot(value: unknown, now = Date.now()): DirectorySna
   checkFreshness(value.generatedAt, now);
   const held = value.suppressedSlugs ?? [];
   if (!Array.isArray(held) || !held.every(isSlug)) reject();
-  const blocked = new Set(held);
+  // Health and the public pages must see exactly the same population,
+  // even when restoring a projection made before a hold was placed.
+  const blocked = new Set([...directoryEditorialHolds, ...held]);
   const seen = new Set<string>();
   const listings: PublicRow[] = [];
   for (const row of value.listings) {

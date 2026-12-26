@@ -46,7 +46,16 @@ begin
       or coalesce(r->>'verification_state','') not in ('editor_verified','unverified')
       or r->>'last_updated' is null
       or coalesce(r->>'slug','') !~ '^[a-z0-9]+(-[a-z0-9]+)*$'
-      or r->>'slug' in ('81-hong-kong-cafe-tucson','bido-cafe','china-village-phoenix','china-magic-noodle-house-chandler')
+      or r->>'slug' in (
+        '81-hong-kong-cafe-tucson', 'asian-garden-express-glendale',
+        'bao-chow-tempe', 'bido-cafe',
+        'chang-s-chinese-buffet-glendale', 'chili-rush-mesa',
+        'china-magic-noodle-house-chandler', 'china-village-phoenix',
+        'diamond-chinese-restaurant-phoenix', 'fu-jing-funding-llc-mesa',
+        'kwan-s-sampan-restaurant-mesa', 'nan-zhou-hand-drawn-noodle-house-mesa',
+        'ramen-hood-chandler', 'szechuan-chinese-glendale',
+        'tipsy-chicken-mesa', 'yu-tian-xia-hot-pot-mesa'
+      )
       or r - array[
         'slug','name_en','name_zh_tw','short_description_en','short_description_zh_tw','description_en',
         'description_zh_tw','city','region','address','service_area_text','phone','website','menu_url',

@@ -5,6 +5,16 @@ The snapshot is an explicit, temporary read-only option for a verified export. I
 database backup. A missing, expired, or invalid file produces a retryable HTTP 503 on directory
 URLs. Other metros keep their own datasets. Do not use this mode to accept leads or payments.
 
+## Approve bilingual changes
+
+Public copy and evidence belong in a private editorial batch. Keep the review notes, source rows, contact details and rollback data outside this repository. A code change alone does not install the reviewed copy.
+
+1. Compare each exact slug, original update time and existing values to the source for both languages. Stop on a newer edit, a disputed owner, a conflicting name or a changed business identity. Have a reviewer confirm the two summaries and two longer descriptions as pairs. A staff or owner edit to a complete bilingual description now takes precedence over an older English copy override. Website and location holds remain independent.
+2. Separate confirmed languages from translated menus, interpreter availability and advertisements. Check professional credentials against the public regulator where applicable. Never infer them from a name or a shopping center listing. Distinguish an unresolved location from a proven closure.
+3. Use fresh identities for new tenants. Do not transfer claims, images, reviews, advertising or payment history from their predecessors. Perform data changes in the reviewed order on a private copy, without public traffic. Apply the full set of holds before serving readers. Reconcile the export against the expected visible set and verify that suppressed or disputed pages return 404 in both languages.
+4. Compare the application hold list in `src/lib/business-directory-overrides.ts` with both SQL lists. The automated agreement test covers all three. If a business reopens, require current evidence and review the original contacts before removing the hold everywhere. An extra emergency hold can be applied via `suppressedSlugs` in the next signed-off projection.
+5. Test the guide links and plaza searches. The Mesa location and its tenants should match in English and both Chinese scripts. A nearby branch mentioned only in prose should stay out. Check the supermarket and dining subsets independently.
+
 ## Prepare a release
 
 1. Use a trusted read-only connection to the intended environment. Never paste database
@@ -79,7 +89,8 @@ restored SHA, health, directory count and account availability afterward.
 Run these read-only checks from the web checkout against the reviewed candidate. Set
 `CANDIDATE_URL` to its origin and `REVIEWED_SHA` to the Git SHA baked into the build.
 Set `PUBLIC_MINIMUM` to the approved floor for **visible** Arizona listings. Health reports
-the snapshot count before visibility filtering, so those numbers can differ.
+the snapshot count after file and editorial holds. Reconcile it with the rendered
+count as a separate check since additional visibility rules can still apply.
 
 ```sh
 SMOKE_BASE_URL="${CANDIDATE_URL:?}" SMOKE_EXPECTED_GIT_SHA="${REVIEWED_SHA:?}" \

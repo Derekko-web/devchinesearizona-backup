@@ -55,10 +55,17 @@ describe('business page leads', () => {
     expect(html).toContain('索取報價');
   });
 
+  it('does not publish a held restaurant or its contact links from old fixtures', async () => {
+    const { BusinessDetailPageView } = await import('@/views/site-pages');
+    for (const locale of ['en', 'zh'] as const) {
+      expect(await BusinessDetailPageView({ locale, slug: 'chili-rush-mesa' })).toBeNull();
+    }
+  });
+
   it('tracks clicks but shows no inquiry form on a restaurant listing', async () => {
     const { BusinessDetailPageView } = await import('@/views/site-pages');
 
-    const html = renderToStaticMarkup(await BusinessDetailPageView({ locale: 'en', slug: 'chili-rush-mesa' }));
+    const html = renderToStaticMarkup(await BusinessDetailPageView({ locale: 'en', slug: 'dragon-express-mesa' }));
 
     expect(html).not.toContain('id="inquiry"');
     expect(html).not.toContain('name="company_website"');

@@ -11,8 +11,16 @@ with visible as (
   from public.businesses b
   join public.business_categories c on c.id = b.category_id
   where b.status = 'live'
-    and b.slug not in ('bido-cafe', '81-hong-kong-cafe-tucson',
-      'china-magic-noodle-house-chandler', 'china-village-phoenix')
+    and b.slug not in (
+      '81-hong-kong-cafe-tucson', 'asian-garden-express-glendale',
+      'bao-chow-tempe', 'bido-cafe',
+      'chang-s-chinese-buffet-glendale', 'chili-rush-mesa',
+      'china-magic-noodle-house-chandler', 'china-village-phoenix',
+      'diamond-chinese-restaurant-phoenix', 'fu-jing-funding-llc-mesa',
+      'kwan-s-sampan-restaurant-mesa', 'nan-zhou-hand-drawn-noodle-house-mesa',
+      'ramen-hood-chandler', 'szechuan-chinese-glendale',
+      'tipsy-chicken-mesa', 'yu-tian-xia-hot-pot-mesa'
+    )
 )
 select jsonb_build_object(
   'version', 1,

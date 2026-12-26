@@ -23,7 +23,7 @@ export const quickStops = {
     title: { en: 'Lunch and groceries at Mekong Plaza', zh: '在 Mekong Plaza 吃午餐、買菜' },
     label: { en: 'Mekong Plaza lunch', zh: '湄公廣場午餐' },
     city: { en: 'Mesa', zh: '梅薩' },
-    search: { en: 'Mekong Plaza', zh: 'Mekong Plaza' },
+    search: { en: 'Mekong Plaza', zh: '湄公廣場' },
     listings: ['happy-bao-s-mesa', 'mekong-palace-mesa', 'mekong-supermarket-mesa'],
   },
 };

@@ -161,7 +161,15 @@ const SEARCH_CONCEPTS: SearchConcept[] = [
   { terms: ['補習', '補習班', '家教', '課輔', 'tutor', 'tutoring'], professions: ['tutor'], keywords: ['tutor', 'test prep', '補習', '家教'] },
   { terms: ['學校', '教育', '才藝', '課程'], categories: ['education'] },
   {
-    terms: ['餐廳', '餐館', '美食', '吃飯', '小吃', '中餐', '中餐館', '中餐廳', '飯館', '外賣', 'restaurant', 'chinese restaurant', 'chinese food'],
+    // Match the tenant's own listing. A different branch can mention
+    // the plaza in its description or refer readers there for pickup.
+    terms: ['湄公廣場', '湄公河廣場', 'mekong plaza'],
+    requires: (business, listing) => normalizeSearchText(business.city) === 'mesa' &&
+      (/\bmekong plaza\b|湄公河?廣場/.test(listing.services.text) ||
+        /^66 (?:s|south)\.? dobson (?:road|rd)\b/i.test(business.address ?? '')),
+  },
+  {
+    terms: ['餐廳', '餐館', '美食', '吃飯', '小吃', '中餐', '中餐館', '中餐廳', '飯館', '外賣', '午餐', 'lunch', 'restaurant', 'chinese restaurant', 'chinese food'],
     categories: ['dining'],
     requires: (business) => business.categorySlug === 'dining' &&
       !business.searchAliases.some((word) => word.toLowerCase() === 'supermarket'),

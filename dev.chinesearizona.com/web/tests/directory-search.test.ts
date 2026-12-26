@@ -237,6 +237,24 @@ describe('city, profession and spoken language together (#683)', () => {
     expect(providers[1].slug).toBe('dentist');
   });
 
+  it('matches a Mesa plaza in both scripts and respects the service and branch', () => {
+    const rows = [
+      listing({ slug: 'tea', city: 'Mesa', searchAliases: ['Mekong Plaza'] }),
+      listing({ slug: 'retail', city: 'Mesa', categorySlug: 'shopping', address: '66 South Dobson Road, Ste 140' }),
+      listing({ slug: 'market', city: 'Mesa', searchAliases: ['Mekong Plaza', 'supermarket'], categorySlug: 'shopping' }),
+      listing({ slug: 'other-branch', city: 'Chandler', description: { en: 'Also at Mekong Plaza in Mesa.' } }),
+      listing({ slug: 'nearby', city: 'Mesa', description: { en: 'Across from Mekong Plaza.' } }),
+    ];
+    for (const query of ['湄公廣場', '湄公广场', '湄公河廣場', 'Mekong Plaza', '梅薩湄公廣場']) {
+      expect(find(query, rows).sort(), query).toEqual(['market', 'retail', 'tea']);
+    }
+    expect(find('湄公广场超市', rows)).toEqual(['market']);
+    expect(find('Mekong Plaza supermarket', rows)).toEqual(['market']);
+    expect(find('湄公廣場午餐', rows)).toEqual(['tea']);
+    expect(find('Mekong Plaza lunch', rows)).toEqual(['tea']);
+    expect(find('Chandler Mekong Plaza', rows)).toEqual([]);
+  });
+
   it('requires grocery evidence, not a marketing keyword, a plaza name or a realty market', () => {
     const rows = [
       listing({ slug: 'retail', categorySlug: 'shopping', searchAliases: ['Mekong Supermarket Plaza', 'marketing'] }),

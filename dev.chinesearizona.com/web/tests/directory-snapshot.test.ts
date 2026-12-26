@@ -50,7 +50,7 @@ describe('an explicitly selected public directory export', () => {
     vi.stubEnv('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY', 'unused');
     const response = await GET();
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ mode: 'snapshot', ok: true, readOnly: true, snapshot: { rows: 3 },
+    expect(await response.json()).toMatchObject({ mode: 'snapshot', ok: true, readOnly: true, snapshot: { rows: 2 },
       checks: { writes: { ok: false, required: false }, supabaseReachable: { required: false } } });
     expect((await request('/business')).status).toBe(200);
     expect(await getDirectoryBusinessSlugs()).toEqual([row.slug, other.slug]);
@@ -58,6 +58,13 @@ describe('an explicitly selected public directory export', () => {
     expect(await getDirectoryBusinessBySlug(held.slug, { includeNonPublic: true })).toBeUndefined();
     expect(await getDirectoryBusinessBySlug('old-town-taste-tempe')).toBeUndefined();
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('rejects an apparently populated snapshot when every listing is on hold', async () => {
+    publish({ listings: [held, { ...other, slug: 'tipsy-chicken-mesa' }] });
+    expect(() => readDirectorySnapshot()).toThrow();
+    expect((await GET()).status).toBe(503);
+    expect(await getDirectoryBusinesses()).toEqual([]);
   });
 
   it('withdraws a listing immediately on atomic replacement and drops unreadable or expired data', async () => {
