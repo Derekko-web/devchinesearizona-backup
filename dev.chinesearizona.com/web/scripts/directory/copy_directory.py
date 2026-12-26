@@ -83,6 +83,59 @@ def verify_staff(db):
         raise StopCopy("Resolve staff role or missing identity records before migration.")
 
 
+def verify_no_archives(db):
+    # The local rollback scripts move the three optional tables rather than
+    # dropping them. pg_catalog also sees tables outside the reader's grants.
+    if scalar(db, """
+        select exists (
+          select from pg_catalog.pg_class c
+          join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+          where n.nspname in ('directory_review_archive', 'directory_metric_archive')
+            and c.relkind in ('r', 'p')
+        )
+    """):
+        raise StopCopy("Reconcile archived review, counter or payment history before migration.")
+
+
+def verify_access(db, google_login_reviewed):
+    # An Auth profile alone doesn't establish a usable sign-in method. A
+    # missing password is normal for Google accounts. It must not strand them
+    # on a target with only email/password sign-in.
+    password_missing, needs_google = db.execute("""
+        with methods as (
+          select u.id,
+            bool_or(i.provider='email') is true and nullif(u.encrypted_password,'') is not null as password_login,
+            bool_or(i.provider='google') is true as google_login
+          from auth.users u left join auth.identities i on i.user_id=u.id
+          group by u.id
+        )
+        select exists(select from methods where not password_login and not google_login),
+               exists(select from methods where not password_login and google_login)
+    """).fetchone()
+    if password_missing:
+        raise StopCopy("Resolve accounts without a supported login before migration.")
+    if needs_google and not google_login_reviewed:
+        raise StopCopy("Verify Google login on the isolated target before migrating dependent accounts.")
+    if scalar(db, """
+        select exists (
+          select from public.businesses b
+          left join public.profiles p on p.id=b.owner_profile_id
+          left join auth.users u on u.id=p.auth_user_id
+          where b.owner_profile_id is not null and (
+            u.id is null or u.email_confirmed_at is null or u.deleted_at is not null or u.banned_until > now()
+          )
+        ) or exists (
+          select from public.business_claims c
+          left join public.businesses b on b.id=c.business_id
+          where c.status='approved' and (
+            b.id is null or c.profile_id is null or c.profile_id is distinct from b.owner_profile_id
+            or (c.business_slug is not null and c.business_slug is distinct from b.slug)
+          )
+        )
+    """):
+        raise StopCopy("Reconcile ownership and approved claims with active, confirmed owners first.")
+
+
 def verify_charges(db, has_receipts):
     if has_receipts:
         check = Path(__file__).with_name("check-payment-history.sql").read_text(encoding="utf-8")
@@ -118,7 +171,9 @@ def verify_external_data(source):
         raise StopCopy("Resolve storage references and media first.")
 
 
-def validate(source, target):
+def validate(source, target, *, google_login_reviewed=False):
+    verify_no_archives(source)
+    verify_no_archives(target)
     if not scalar(target, """select exists (select from pg_roles
         where rolname = 'directory_api' and not rolsuper and not rolbypassrls)
         and to_regprocedure('public.review_directory_claim(uuid,uuid,uuid,text,text,jsonb)') is not null
@@ -153,6 +208,7 @@ def validate(source, target):
         fields = [name for name, shape in source_cols.items() if shape[0] == "NEVER"]
         plan.append((table, fields, count(source, table)))
     verify_staff(source)
+    verify_access(source, google_login_reviewed)
     verify_external_data(source)
     verify_charges(source, any(table == "public.directory_checkout_receipts" for table, _, _ in plan))
     if not any(table == "public.businesses" and n for table, _, n in plan):
@@ -185,7 +241,7 @@ def copy_table(source, target, table, fields):
         target.execute("insert into public.auth_profiles select * from incoming_profiles")
 
 
-def run(apply=False):
+def run(apply=False, *, google_login_reviewed=False):
     # verify-full checks remote source certificates; Unix sockets are local.
     with psycopg.connect(service="directory_source", sslmode="verify-full", connect_timeout=10,
                          options="-c default_transaction_read_only=on") as source, \
@@ -203,7 +259,7 @@ def run(apply=False):
                 raise StopCopy("Initialize missing local table " + table)
         target.execute(sql.SQL("lock {} in access exclusive mode").format(
             sql.SQL(", ").join(map(identifier, TABLES))))
-        plan = validate(source, target)
+        plan = validate(source, target, google_login_reviewed=google_login_reviewed)
         print("Validated table count:", len(plan))
         if not apply:
             print("Preflight complete. No data copied.")
@@ -213,6 +269,7 @@ def run(apply=False):
             if count(target, table) != expected:
                 raise StopCopy("Count mismatch for " + table)
         verify_staff(target)
+        verify_access(target, google_login_reviewed)
         verify_charges(target, True)
         target.execute("set constraints all immediate")
     print("Committed the verified local copy. Keep both applications stopped until release checks pass.")
@@ -222,8 +279,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--copy-to-empty-local", action="store_true",
                         help="After a verified source write freeze, copy data in one target transaction.")
+    parser.add_argument("--google-login-reviewed", action="store_true",
+                        help="Acknowledge a successful isolated Google login and callback test.")
+    args = parser.parse_args()
     try:
-        run(parser.parse_args().copy_to_empty_local)
+        run(args.copy_to_empty_local, google_login_reviewed=args.google_login_reviewed)
     except StopCopy as exc:
         sys.exit("Copy stopped. " + str(exc))
     except Exception as exc:

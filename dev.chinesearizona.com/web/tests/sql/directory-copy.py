@@ -42,11 +42,14 @@ def test_copy():
           insert into auth.users (id, email, raw_app_meta_data, confirmation_token, recovery_token) values
             ('10000000-0000-0000-0000-000000000001','staff@directory.example','{"role":"editor"}','unused','unused'),
             ('10000000-0000-0000-0000-000000000002','owner@directory.example','{"role":"member"}','','');
+          update auth.users set email_confirmed_at=now(), encrypted_password='test-only-marker';
           insert into auth.identities select id, 'email' from auth.users;
           insert into public.profiles (auth_user_id, slug, name, name_zh_tw, role, city, bio_en, bio_zh_tw)
             select id, 'owner', 'Owner', '業主', 'business_owner', 'Mesa', '', ''
             from auth.users where email='owner@directory.example';
           update public.businesses set owner_profile_id=(select id from public.profiles);
+          insert into public.business_claims (business_id, business_slug, profile_id, claimant_name, email, status)
+            select id, slug, owner_profile_id, 'Owner', 'owner@directory.example', 'approved' from public.businesses;
           insert into auth.sessions values (gen_random_uuid());
         """)
         for mutation, message in [
@@ -55,6 +58,15 @@ def test_copy():
             ("update profiles set role='editor'", "staff role"),
             ("delete from auth_profiles where role='member'", "missing identity"),
             ("update auth.users set email_change='pending'", "pending identity"),
+            ("delete from auth.identities", "supported login"),
+            ("update auth.users set encrypted_password=''", "supported login"),
+            ("update auth.users set email_confirmed_at=null", "ownership"),
+            ("update auth.users set banned_until=now()+interval '1 hour'", "ownership"),
+            ("update auth.users set deleted_at=now()", "ownership"),
+            ("update profiles set auth_user_id=null", "ownership"),
+            ("update business_claims set business_id=null", "ownership"),
+            ("update business_claims set business_slug='other'", "ownership"),
+            ("update businesses set owner_profile_id=null", "ownership"),
             ("update auth.identities set provider='other'", "identity provider"),
             ("alter table auth.identities alter column provider type varchar(128)", "schemas"),
             ("update businesses set hero_image='/media/business/test.webp'", "media"),
@@ -67,6 +79,27 @@ def test_copy():
         ]:
             check_invalid(src, dest, src, mutation, message)
         check_invalid(src, dest, dest, "insert into auth.sessions values (gen_random_uuid())", "sessions")
+        with src.transaction(force_rollback=True):
+            src.execute("update auth.identities set provider='google'")
+            src.execute("update auth.users set encrypted_password=null")
+            expect_stop(lambda: transfer.validate(src, dest), "Verify Google login")
+            assert transfer.validate(src, dest, google_login_reviewed=True)
+            src.execute("update auth.users set email_confirmed_at=null")
+            expect_stop(lambda: transfer.validate(src, dest, google_login_reviewed=True), "ownership")
+        for schema, table in [
+            ("directory_review_archive", "business_corrections"),
+            ("directory_review_archive", "directory_checkout_receipts"),
+            ("directory_metric_archive", "directory_metric_daily"),
+        ]:
+            check_invalid(src, dest, src, f"create schema if not exists {schema}; "
+                          f"alter table public.{table} set schema {schema}", "archived")
+            check_invalid(src, dest, dest, f"create schema if not exists {schema}; "
+                          f"create table {schema}.{table} (id int)", "archived")
+        # A source which never installed the new features remains supported.
+        with src.transaction(force_rollback=True):
+            for table in transfer.NEW_TABLES:
+                src.execute(psycopg.sql.SQL("drop table {} cascade").format(transfer.identifier(table)))
+            assert len(transfer.validate(src, dest)) == len(transfer.TABLES) - len(transfer.NEW_TABLES)
         transfer.run()
         assert transfer.count(dest, "auth.users") == 0
         # A target failure after account rows stream in must roll everything back.

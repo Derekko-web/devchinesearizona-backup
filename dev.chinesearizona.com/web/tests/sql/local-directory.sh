@@ -32,7 +32,8 @@ psql_cmd <<'SQL'
 create table auth.users (
   id uuid primary key, email text, raw_user_meta_data jsonb, raw_app_meta_data jsonb,
   is_sso_user boolean default false, is_anonymous boolean default false, email_change text,
-  phone_change text, phone text, confirmation_token text, recovery_token text
+  phone_change text, phone text, confirmation_token text, recovery_token text,
+  email_confirmed_at timestamptz, deleted_at timestamptz, banned_until timestamptz, encrypted_password text
 );
 create table auth.identities (user_id uuid references auth.users(id), provider text);
 create table auth.sessions (id uuid);
