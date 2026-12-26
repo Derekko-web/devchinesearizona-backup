@@ -62,7 +62,7 @@ function StopListing({ item, locale }: { item: Business; locale: Locale }) {
           target="_blank"
           rel="noreferrer"
           aria-describedby={heading}
-          data-contact-action={item.website && note.category !== 'shopping' ? 'website' : undefined}
+          data-contact-action={item.website && (note.category === 'medical' || note.category === 'education') ? 'website' : undefined}
           className="inline-flex min-h-11 items-center gap-1 px-1 text-sm font-semibold text-brand-700 underline underline-offset-4"
         >
           {t(note.source, locale)}<ArrowUpRight className="size-4" aria-hidden="true" />

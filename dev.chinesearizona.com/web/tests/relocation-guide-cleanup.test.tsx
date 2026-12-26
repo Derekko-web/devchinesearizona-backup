@@ -90,7 +90,8 @@ describe('relocation guide hub lists each guide once (#624)', () => {
     const guidesSection = html.slice(start, html.indexOf('</section>', start));
     const guides = getGuides();
 
-    expect(guides.length).toBe(21);
+    expect(guides.length).toBe(22);
+    expect(guides.some((guide) => guide.slug === 'local-essentials')).toBe(true);
     // The old second list's heading; the hero button 「瀏覽全部指南」 stays and leads to the one list.
     expect(html).not.toContain('>全部指南<');
     expect(html).toContain('href="#relocation-guides"');

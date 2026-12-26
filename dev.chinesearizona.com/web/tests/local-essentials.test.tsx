@@ -7,6 +7,7 @@ import { applyBusinessDirectoryOverride } from '@/lib/business-directory-overrid
 import { getBusinessDirectionsUrl } from '@/lib/business-display';
 import { speaksChinese } from '@/lib/business-seo';
 import * as directory from '@/lib/directory';
+import { isPublicDirectoryBusiness, qualifiesForHomepageFeature, shouldNoIndexDirectoryBusiness } from '@/lib/directory-visibility';
 import { metricSurface } from '@/lib/directory-metrics';
 import { directoryLanguageNote } from '@/lib/listing-trust';
 import { withLocale } from '@/lib/routing';
@@ -79,7 +80,10 @@ describe('local guide (#685)', () => {
   });
 
   it('never invents an address or directions when there is a location hold', () => {
-    const listing = dental();
+    const listing = dental({ phone: '(602) 777-0101', verificationState: 'editor_verified' });
+    expect(isPublicDirectoryBusiness(listing)).toBe(true);
+    expect(shouldNoIndexDirectoryBusiness(listing)).toBe(true);
+    expect(qualifiesForHomepageFeature(listing)).toBe(false);
     expect(listing.website).toBeUndefined();
     expect(listing.coordinates).toBeUndefined();
     expect(listing.address).toBeUndefined();

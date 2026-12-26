@@ -76,7 +76,7 @@ export function applyBusinessDirectoryOverride(business: Business): Business {
 
   return {
     ...business,
-    ...(override.holdAddress ? { address: undefined, coordinates: undefined } : {}),
+    ...(override.holdAddress ? { address: undefined, coordinates: undefined, serviceAreaText: business.city } : {}),
     website: override.website === null ? undefined : (override.website ?? business.website),
     shortDescription: nextShortDescription,
     description: nextDescription,

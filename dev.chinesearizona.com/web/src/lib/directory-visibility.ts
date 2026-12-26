@@ -1,3 +1,4 @@
+import { needsAddressConfirmation } from '@/lib/business-directory-overrides';
 import { hasOwnerClaim } from '@/lib/listing-trust';
 import { normalizePhoneDigits } from '@/lib/phone';
 import type { Business } from '@/lib/types';
@@ -93,7 +94,7 @@ export function hasSubstantialDirectoryCopy(business: Business): boolean {
 }
 
 export function shouldNoIndexDirectoryBusiness(business: Business): boolean {
-  if (!isPublicDirectoryBusiness(business)) {
+  if (needsAddressConfirmation(business.slug) || !isPublicDirectoryBusiness(business)) {
     return true;
   }
 
@@ -109,6 +110,7 @@ export function shouldNoIndexDirectoryBusiness(business: Business): boolean {
 }
 
 export function qualifiesForHomepageFeature(business: Business): boolean {
+  if (needsAddressConfirmation(business.slug)) return false;
   return (
     (business.status ?? 'pending_review') === 'live' &&
     Boolean(
