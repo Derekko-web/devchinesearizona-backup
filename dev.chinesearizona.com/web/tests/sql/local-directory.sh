@@ -76,6 +76,8 @@ create table auth.users (
   id uuid primary key, email text, raw_user_meta_data jsonb, raw_app_meta_data jsonb,
   is_sso_user boolean default false, is_anonymous boolean default false, email_change text,
   phone_change text, phone text, confirmation_token text, recovery_token text,
+  reauthentication_token text, email_change_token_current text, email_change_token_new text,
+  phone_change_token text,
   email_confirmed_at timestamptz, deleted_at timestamptz, banned_until timestamptz, encrypted_password text
 );
 create table auth.identities (user_id uuid references auth.users(id), provider text);
@@ -148,7 +150,11 @@ if psql_cmd -c 'set role anon; select count(*) from public.businesses' 2>/dev/nu
 if psql_cmd -c 'set role service_role; delete from public.businesses' 2>/dev/null; then exit 1; fi
 [[ "$(psql_cmd -f "$dir/check-payment-history.sql")" == t ]]
 if psql_cmd -c 'set role service_role; update public.directory_ad_events set cost_cents=0' 2>/dev/null; then exit 1; fi
-psql_cmd -f "$dir/export-public.sql" | python3 -c 'import json,sys; assert len(json.load(sys.stdin)["listings"]) == 1'
+psql_cmd -f "$dir/export-public.sql" | python3 -c '
+import json, sys
+row, = json.load(sys.stdin)["listings"]
+assert row["slug"] == "rehearsal" and row["verification_state"] == "editor_verified"
+'
 pg_dump --format=custom --file="$tmp/test.dump" postgres
 createdb -T template0 recovery_test
 pg_restore --exit-on-error --single-transaction --dbname=recovery_test "$tmp/test.dump"

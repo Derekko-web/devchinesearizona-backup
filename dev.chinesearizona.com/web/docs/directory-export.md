@@ -17,16 +17,33 @@ Public copy and evidence belong in a private editorial batch. Keep the review no
 
 ## Prepare a release
 
-1. Use a trusted read-only connection to the intended environment. Never paste database
+1. Use a trusted read-only connection to the intended environment. The operator needs a
+   complete view of business categories, listings, ownership links, claim decisions and
+   the corresponding Auth account status. Use a protected copy if necessary. Do not grant
+   the website or a browser access to Auth tables for this operation. Never paste database
    credentials into a command line, a ticket or a public log. With libpq service configuration
-   already in place, set a restrictive umask and export outside Git and the document root.
+   already in place, set a restrictive umask and export to a **new** file outside Git and
+   the document root.
 
    ```sh
-   umask 077
-   psql -X -qAt -v ON_ERROR_STOP=1 -f scripts/directory/export-public.sql > "$PRIVATE_DIR/directory.candidate"
+   (
+     umask 077
+     set -C
+     psql -X -qAt -v ON_ERROR_STOP=1 -f scripts/directory/export-public.sql > "${PRIVATE_DIR:?}/directory.candidate"
+   )
    ```
 
+   The read-only transaction checks ownership before emitting any rows. Every assigned
+   owner needs a matching approved claim and an active, confirmed account. An orphan
+   `claimed` state, an assigned owner on an `unverified` row, a conflicting approval,
+   a mismatched recorded slug or incomplete access stops the export. Discard an incomplete
+   candidate. Preserve the previous file and reconcile any transfers privately before retrying.
+
 2. Independently check the source date, row count, exact slugs and active editorial holds.
+   Compare verified labels in both languages, including approved owners with only a city.
+   The export represents their `editor_verified` rows as `claimed` in the public file.
+   It leaves the database unchanged and includes no profile, claim or account identifiers.
+   This label cannot grant account access or reconstruct a private ownership link.
    Inspect free text for personal information, vendor support numbers, outdated hours and
    email addresses. Redact any emails from descriptions. Exclude listings under review.
    The file must contain only the projected columns. Every record must be live. Do not include

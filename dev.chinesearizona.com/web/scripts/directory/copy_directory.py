@@ -97,20 +97,23 @@ def verify_no_archives(db):
         raise StopCopy("Reconcile archived review, counter or payment history before migration.")
 
 
-def verify_access(db, google_login_reviewed):
+def verify_access(db, google_login_reviewed, confirmation_delivery_reviewed=False):
     # An Auth profile alone doesn't establish a usable sign-in method. A
     # missing password is normal for Google accounts. It must not strand them
     # on a target with only email/password sign-in.
-    password_missing, needs_google = db.execute("""
+    # Existing one-time links are intentionally discarded. An unconfirmed
+    # password account still needs a tested way to request a replacement.
+    password_missing, needs_google, needs_confirmation = db.execute("""
         with methods as (
-          select u.id,
+          select u.id, u.email_confirmed_at is not null as confirmed,
             bool_or(i.provider='email') is true and nullif(u.encrypted_password,'') is not null as password_login,
             bool_or(i.provider='google') is true as google_login
           from auth.users u left join auth.identities i on i.user_id=u.id
           group by u.id
         )
         select exists(select from methods where not password_login and not google_login),
-               exists(select from methods where not password_login and google_login)
+               exists(select from methods where not password_login and google_login),
+               exists(select from methods where password_login and not confirmed)
     """).fetchone()
     if password_missing:
         raise StopCopy("Resolve accounts without a supported login before migration.")
@@ -121,9 +124,15 @@ def verify_access(db, google_login_reviewed):
           select from public.businesses b
           left join public.profiles p on p.id=b.owner_profile_id
           left join auth.users u on u.id=p.auth_user_id
-          where b.owner_profile_id is not null and (
-            u.id is null or u.email_confirmed_at is null or u.deleted_at is not null or u.banned_until > now()
-          )
+          where (b.verification_state='claimed' and b.owner_profile_id is null)
+            or (b.owner_profile_id is not null and (
+              b.verification_state not in ('editor_verified','claimed')
+              or u.id is null or u.email_confirmed_at is null or u.deleted_at is not null or u.banned_until > now()
+              or not exists (
+                select from public.business_claims c where c.status='approved'
+                  and c.business_id=b.id and c.profile_id=b.owner_profile_id
+              )
+            ))
         ) or exists (
           select from public.business_claims c
           left join public.businesses b on b.id=c.business_id
@@ -134,6 +143,9 @@ def verify_access(db, google_login_reviewed):
         )
     """):
         raise StopCopy("Reconcile ownership and approved claims with active, confirmed owners first.")
+    if needs_confirmation and not confirmation_delivery_reviewed:
+        raise StopCopy("Verify confirmation delivery and resend on the isolated target before "
+                       "using --confirmation-delivery-reviewed for unconfirmed accounts.")
 
 
 def verify_charges(db, has_receipts):
@@ -171,7 +183,7 @@ def verify_external_data(source):
         raise StopCopy("Resolve storage references and media first.")
 
 
-def validate(source, target, *, google_login_reviewed=False):
+def validate(source, target, *, google_login_reviewed=False, confirmation_delivery_reviewed=False):
     verify_no_archives(source)
     verify_no_archives(target)
     if not scalar(target, """select exists (select from pg_roles
@@ -208,7 +220,7 @@ def validate(source, target, *, google_login_reviewed=False):
         fields = [name for name, shape in source_cols.items() if shape[0] == "NEVER"]
         plan.append((table, fields, count(source, table)))
     verify_staff(source)
-    verify_access(source, google_login_reviewed)
+    verify_access(source, google_login_reviewed, confirmation_delivery_reviewed)
     verify_external_data(source)
     verify_charges(source, any(table == "public.directory_checkout_receipts" for table, _, _ in plan))
     if not any(table == "public.businesses" and n for table, _, n in plan):
@@ -241,7 +253,7 @@ def copy_table(source, target, table, fields):
         target.execute("insert into public.auth_profiles select * from incoming_profiles")
 
 
-def run(apply=False, *, google_login_reviewed=False):
+def run(apply=False, *, google_login_reviewed=False, confirmation_delivery_reviewed=False):
     # verify-full checks remote source certificates; Unix sockets are local.
     with psycopg.connect(service="directory_source", sslmode="verify-full", connect_timeout=10,
                          options="-c default_transaction_read_only=on") as source, \
@@ -259,7 +271,8 @@ def run(apply=False, *, google_login_reviewed=False):
                 raise StopCopy("Initialize missing local table " + table)
         target.execute(sql.SQL("lock {} in access exclusive mode").format(
             sql.SQL(", ").join(map(identifier, TABLES))))
-        plan = validate(source, target, google_login_reviewed=google_login_reviewed)
+        plan = validate(source, target, google_login_reviewed=google_login_reviewed,
+                        confirmation_delivery_reviewed=confirmation_delivery_reviewed)
         print("Validated table count:", len(plan))
         if not apply:
             print("Preflight complete. No data copied.")
@@ -269,21 +282,24 @@ def run(apply=False, *, google_login_reviewed=False):
             if count(target, table) != expected:
                 raise StopCopy("Count mismatch for " + table)
         verify_staff(target)
-        verify_access(target, google_login_reviewed)
+        verify_access(target, google_login_reviewed, confirmation_delivery_reviewed)
         verify_charges(target, True)
         target.execute("set constraints all immediate")
     print("Committed the verified local copy. Keep both applications stopped until release checks pass.")
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--copy-to-empty-local", action="store_true",
                         help="After a verified source write freeze, copy data in one target transaction.")
     parser.add_argument("--google-login-reviewed", action="store_true",
                         help="Acknowledge a successful isolated Google login and callback test.")
+    parser.add_argument("--confirmation-delivery-reviewed", action="store_true",
+                        help="Acknowledge a successful isolated email confirmation and resend test.")
     args = parser.parse_args()
     try:
-        run(args.copy_to_empty_local, google_login_reviewed=args.google_login_reviewed)
+        run(args.copy_to_empty_local, google_login_reviewed=args.google_login_reviewed,
+            confirmation_delivery_reviewed=args.confirmation_delivery_reviewed)
     except StopCopy as exc:
         sys.exit("Copy stopped. " + str(exc))
     except Exception as exc:
