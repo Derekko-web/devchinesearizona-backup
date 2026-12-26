@@ -4,7 +4,8 @@ import { requireApiUser, withApiAuthSession } from '@/lib/api-auth';
 import { submitModerationReport } from '@/lib/directory-moderation';
 import { resolveLocale } from '@/lib/i18n';
 import { checkRateLimit } from '@/lib/rate-limit';
-import { recordAnalyticsEvent } from '@/lib/runtime-store';
+import { untagged } from '@/lib/directory-metrics';
+import { recordDirectoryMetric } from '@/lib/directory-metrics.server';
 import type { ModerationReport } from '@/lib/types';
 
 export async function POST(request: NextRequest) {
@@ -58,9 +59,9 @@ export async function POST(request: NextRequest) {
       message: locale === 'zh' ? '目前無法確認收到檢舉，請稍後再試。' : 'We could not confirm your report. Please try again later.',
     }, { status: 503 });
   }
-  const path =
-    body.entityType === 'business' ? '/business' : '/community';
-  recordAnalyticsEvent('report_submission', body.entitySlug, path);
+  await recordDirectoryMetric(request, 'report_submission', {
+    locale, surface: body.entityType === 'business' ? 'listing' : 'community', ...untagged,
+  });
 
   return json({
     message:

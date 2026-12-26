@@ -1,5 +1,10 @@
 import { Building2, X } from 'lucide-react';
 import Link from 'next/link';
+import { Suspense } from 'react';
+
+import { DirectorySearchMetric } from '@/components/directory/DirectoryMetricsTracker';
+import { searchMetric } from '@/lib/directory-metrics';
+import { directoryMetricsEnabled } from '@/lib/directory-metrics.server';
 
 import { CopySearchLink } from '@/components/CopySearchLink';
 import { DirectoryFilters } from '@/components/DirectoryFilters';
@@ -97,6 +102,9 @@ export async function DirectoryPageView({
   ]);
   const listings = directoryPage.businesses;
   const activeFilterCount = countActiveDirectoryFilters(filters);
+  const searchAction = site.key === 'arizona' && directoryMetricsEnabled()
+    ? searchMetric(requestedPage, Boolean(filters.q), Boolean(filters.city || filters.category || filters.language || filters.payment), directoryPage.totalCount)
+    : undefined;
   const categoryBySlug = categories.reduce<Record<string, (typeof categories)[number]>>((accumulator, category) => {
     accumulator[category.slug] = category;
     return accumulator;
@@ -253,6 +261,9 @@ export async function DirectoryPageView({
   return (
     <div className="flex-grow overflow-x-hidden bg-transparent text-[#261b15]">
       {homepageJsonLd ? <JsonLd data={homepageJsonLd} /> : null}
+      {searchAction ? (
+        <Suspense fallback={null}><DirectorySearchMetric type={searchAction} /></Suspense>
+      ) : null}
 
       {/* Results first (#600): a short heading, one search box with the filters
           folded behind a button on phones, then the listings. */}

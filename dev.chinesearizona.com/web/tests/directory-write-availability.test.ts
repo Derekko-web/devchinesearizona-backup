@@ -17,7 +17,7 @@ vi.mock('@/lib/api-auth', () => ({
 }));
 vi.mock('@/lib/directory', () => ({ getDirectoryCategories: vi.fn() }));
 vi.mock('@/lib/supabase', () => ({ getSupabaseServiceClient: service }));
-vi.mock('@/lib/runtime-store', () => ({ recordAnalyticsEvent: analytics }));
+vi.mock('@/lib/directory-metrics.server', () => ({ recordDirectoryMetric: analytics }));
 
 const claim = { businessName: 'Local shop', email: 'owner@shop.test', claimantName: 'Person', profileId: 'p' };
 const report = { entityType: 'business' as const, entitySlug: 'shop', reason: 'incorrect' };

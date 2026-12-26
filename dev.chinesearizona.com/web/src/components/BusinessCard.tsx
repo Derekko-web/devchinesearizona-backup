@@ -89,7 +89,7 @@ export function BusinessCard({
     'relative z-10 inline-flex items-center gap-1.5 rounded-[12px] border border-[#dfd0c0] bg-white px-3 py-1.5 text-sm font-semibold text-[#5f4c40] transition-colors hover:border-brand-200 hover:text-brand-700';
 
   return (
-    <article className="group relative flex flex-col gap-3 rounded-[18px] border border-[#e3d3c2] bg-[#fffdfa] p-4 shadow-[0_20px_48px_-44px_rgba(74,49,27,0.54)] transition-colors hover:border-brand-200">
+    <article data-contact-business={business.slug} className="group relative flex flex-col gap-3 rounded-[18px] border border-[#e3d3c2] bg-[#fffdfa] p-4 shadow-[0_20px_48px_-44px_rgba(74,49,27,0.54)] transition-colors hover:border-brand-200">
       <div className="flex items-start gap-3">
         {photo ? (
           <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-[14px] bg-[#eadccb] sm:h-20 sm:w-20">
@@ -119,7 +119,6 @@ export function BusinessCard({
             <TrackedLink
               href={detailHref}
               eventType="directory_click"
-              entitySlug={business.slug}
               // The link covers the whole card; the action buttons sit above it.
               className="after:absolute after:inset-0 after:rounded-[18px] after:content-[''] group-hover:text-brand-700 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-brand-300"
               data-directory-ad-click={enableSponsoredClickTracking ? 'true' : undefined}
@@ -148,13 +147,13 @@ export function BusinessCard({
       {phoneLink || directionsHref || menuHref || websiteHref ? (
         <div className="flex flex-wrap gap-2">
           {phoneLink ? (
-            <a href={phoneLink} className={actionClassName}>
+            <a href={phoneLink} data-contact-action="call" className={actionClassName}>
               <Phone className="h-3.5 w-3.5" aria-hidden="true" />
               {locale === 'zh' ? '致電' : 'Call'}
             </a>
           ) : null}
           {directionsHref ? (
-            <a href={directionsHref} target="_blank" rel="noreferrer" className={actionClassName}>
+            <a href={directionsHref} data-contact-action="directions" target="_blank" rel="noreferrer" className={actionClassName}>
               <Navigation className="h-3.5 w-3.5" aria-hidden="true" />
               {locale === 'zh' ? '路線' : 'Directions'}
             </a>
@@ -166,7 +165,7 @@ export function BusinessCard({
             </a>
           ) : null}
           {websiteHref ? (
-            <a href={websiteHref} target="_blank" rel="noreferrer" className={actionClassName}>
+            <a href={websiteHref} data-contact-action="website" target="_blank" rel="noreferrer" className={actionClassName}>
               <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
               {locale === 'zh' ? '網站' : 'Website'}
             </a>

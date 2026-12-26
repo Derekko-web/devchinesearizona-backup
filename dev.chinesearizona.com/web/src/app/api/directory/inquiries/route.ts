@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { INQUIRY_HONEYPOT_FIELD } from '@/lib/business-inquiry-fields';
 import { BusinessLeadError, parseBusinessInquiryInput, submitBusinessInquiry } from '@/lib/business-leads';
+import { isMetricContext } from '@/lib/directory-metrics';
+import { recordDirectoryMetric } from '@/lib/directory-metrics.server';
 import { resolveLocale } from '@/lib/i18n';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { getClientAddress } from '@/lib/request-url';
@@ -51,6 +53,10 @@ export async function POST(request: NextRequest) {
   try {
     const inquiry = parseBusinessInquiryInput(body, locale);
     await submitBusinessInquiry(inquiry);
+    const metrics = (body as Record<string, unknown>).metrics;
+    if (isMetricContext(metrics)) {
+      await recordDirectoryMetric(request, 'inquiry_saved', { ...metrics, locale, surface: 'listing' });
+    }
     return NextResponse.json({ message: successMessage(locale) });
   } catch (error) {
     if (error instanceof BusinessLeadError) {

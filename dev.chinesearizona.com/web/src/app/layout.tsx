@@ -1,5 +1,8 @@
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
+import { Suspense } from 'react';
+import { DirectoryMetricsTracker } from '@/components/directory/DirectoryMetricsTracker';
+import { directoryMetricsEnabled } from '@/lib/directory-metrics.server';
 import '@fontsource-variable/inter/wght.css';
 import '@fontsource-variable/noto-sans-tc/wght.css';
 import '@fontsource-variable/cormorant-garamond/wght.css';
@@ -80,6 +83,9 @@ export default async function RootLayout({
         className="flex min-h-screen flex-col bg-[#f5eee2] font-sans text-slate-800 antialiased"
         suppressHydrationWarning
       >
+        {site.key === 'arizona' && directoryMetricsEnabled() ? (
+          <Suspense fallback={null}><DirectoryMetricsTracker /></Suspense>
+        ) : null}
         <AuthProvider disabled={readOnly}>
           <AppShell readOnly={readOnly} snapshotDate={snapshot?.generatedAt} site={site} newsIsFresh={newsIsFresh} linkedCategorySlugs={linkedCategorySlugs}>
             {children}

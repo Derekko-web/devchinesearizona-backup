@@ -18,7 +18,7 @@ async function loadRoute(claim: { businessSlug?: string; businessName: string },
     withApiAuthSession: (response: Response) => response,
   }));
   vi.doMock('@/lib/rate-limit', () => ({ checkRateLimit: () => true }));
-  vi.doMock('@/lib/runtime-store', () => ({ recordAnalyticsEvent: vi.fn() }));
+  vi.doMock('@/lib/directory-metrics.server', () => ({ recordDirectoryMetric: vi.fn() }));
   vi.doMock('@/lib/claim-notifications', () => ({ notifyAdminOfBusinessClaim }));
   vi.doMock('@/lib/directory-moderation', () => ({
     submitBusinessClaim: vi.fn().mockResolvedValue({ id: 'c-1', claimantName: 'Grace', email: 'owner@example.com', gallery: [], status: 'pending', createdAt: '', ...claim }),

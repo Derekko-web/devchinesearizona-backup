@@ -164,7 +164,6 @@ export async function RelocationGuidePageView({ locale }: { locale: Locale }) {
                 <TrackedLink
                   href={withLocale(locale, `/relocation-guide/${movingGuide.slug}`)}
                   eventType="guide_click"
-                  entitySlug={movingGuide.slug}
                   className="inline-flex items-center justify-center gap-2 rounded-[16px] bg-brand-600 px-5 py-3 text-sm font-semibold text-white shadow-[0_22px_42px_-28px_rgba(187,61,41,0.9)] transition-colors hover:bg-brand-700"
                 >
                   {locale === 'zh' ? '先看 30 天清單' : 'Start with the 30-day checklist'}
@@ -247,7 +246,6 @@ export async function RelocationGuidePageView({ locale }: { locale: Locale }) {
               <TrackedLink
                 href={withLocale(locale, `/relocation-guide/${featuredGuide.slug}`)}
                 eventType="guide_click"
-                entitySlug={featuredGuide.slug}
                 className="group block overflow-hidden rounded-[22px] border border-[#dfcdbb] bg-white shadow-[0_26px_62px_-48px_rgba(74,48,28,0.55)]"
               >
                 <div className="relative h-64 bg-[#e6d7c7]">
@@ -312,7 +310,6 @@ export async function RelocationGuidePageView({ locale }: { locale: Locale }) {
                   key={guide.slug}
                   href={withLocale(locale, `/relocation-guide/${guide.slug}`)}
                   eventType="guide_click"
-                  entitySlug={guide.slug}
                   className="group grid gap-3 py-4 sm:grid-cols-[2.75rem_minmax(0,1fr)_auto] sm:items-center"
                 >
                   <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#f1e5d7] text-[#744836] transition-colors group-hover:bg-brand-600 group-hover:text-white">

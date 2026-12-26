@@ -2,6 +2,10 @@ import 'server-only';
 
 import { createHmac } from 'node:crypto';
 
+import { getBusinessDirectionsUrl, getBusinessMenuUrl } from '@/lib/business-display';
+import { rowToBusiness, type DirectoryBusinessRow } from '@/lib/directory';
+import { isPublicDirectoryBusiness } from '@/lib/directory-visibility';
+import { phoneHref } from '@/lib/phone';
 import { getBusinessDirectoryOverride } from '@/lib/business-directory-overrides';
 import { isReadOnlyDirectory } from '@/lib/directory-mode';
 import { notificationFailure, type StaffInboxOptions } from '@/lib/inquiry-notifications';
@@ -35,7 +39,6 @@ const NAME_MAX = 120;
 const EMAIL_MAX = 254;
 const PHONE_MAX = 40;
 const MESSAGE_MAX = 2000;
-const PAGE_PATH_MAX = 300;
 const EMAIL_PATTERN = /^[^\s@<>()[\]\\,;:"]+@[^\s@<>()[\]\\,;:"]+\.[^\s@<>()[\]\\,;:"]{2,}$/;
 
 export class BusinessLeadError extends Error {
@@ -86,6 +89,14 @@ export type BusinessInquiryInput = {
   pagePath?: string;
 };
 
+// Keep only a canonical public listing path matched to this exact business.
+// Never persist a query, fragment, off-site URL or arbitrary caller-supplied path.
+function listingPath(value: unknown, slug: string): string | undefined {
+  if (!/^[a-z0-9][a-z0-9-]{0,199}$/.test(slug)) return;
+  const path = readText(value).split(/[?#]/, 1)[0];
+  if (path.replace(/^\/(zh|en)(?=\/)/, '') === '/business/' + slug) return path;
+}
+
 export function parseBusinessInquiryInput(body: unknown, locale: Locale): BusinessInquiryInput {
   const record = body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
   const businessSlug = readText(record.businessSlug);
@@ -93,7 +104,6 @@ export function parseBusinessInquiryInput(body: unknown, locale: Locale): Busine
   const email = readText(record.email).toLowerCase();
   const phone = readText(record.phone);
   const message = readText(record.message);
-  const pagePath = readText(record.pagePath);
   const inquiryType = readText(record.inquiryType) || 'question';
 
   if (!businessSlug || !name || !email || !message) {
@@ -133,7 +143,7 @@ export function parseBusinessInquiryInput(body: unknown, locale: Locale): Busine
     phone: phone || undefined,
     message,
     locale,
-    pagePath: pagePath.startsWith('/') ? pagePath.slice(0, PAGE_PATH_MAX) : undefined,
+    pagePath: listingPath(record.pagePath, businessSlug),
   };
 }
 
@@ -286,7 +296,7 @@ export async function submitBusinessInquiry(inquiry: BusinessInquiryInput): Prom
       phone: inquiry.phone ?? null,
       message: inquiry.message,
       locale: inquiry.locale,
-      page_path: inquiry.pagePath ?? null,
+      page_path: listingPath(inquiry.pagePath, business.slug) ?? null,
     })
     .select('id')
     .single();
@@ -345,20 +355,19 @@ export async function submitBusinessInquiry(inquiry: BusinessInquiryInput): Prom
   return { id: inquiryId, notified: notifyError === null };
 }
 
-// One click per listing, per action, per visitor, per UTC day. The address is
-// hashed with a server secret so raw IPs are never stored.
+// One count per public address, listing, action and Arizona day. Include
+// the whole scope in the digest so it cannot identify the same visitor
+// across different actions, listings or days.
 export function buildContactClickDedupeKey(
   businessId: string,
   action: ContactAction,
   visitorAddress: string,
   now = new Date()
 ): string {
-  const visitor = createHmac('sha256', visitorDigestKey())
-    .update(visitorAddress.trim())
-    .digest('hex')
-    .slice(0, 32);
-
-  return ['contact-click', businessId, action, now.toISOString().slice(0, 10), visitor].join(':');
+  const day = new Date(now.getTime() - 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  return createHmac('sha256', visitorDigestKey())
+    .update(JSON.stringify(['contact-click', businessId, action, day, visitorAddress.trim()]))
+    .digest('hex');
 }
 
 export async function recordBusinessContactClick(input: {
@@ -371,17 +380,22 @@ export async function recordBusinessContactClick(input: {
     return { recorded: false };
   }
 
-  const { data: business, error } = await client
+  const { data, error } = await client
     .from('businesses')
-    .select('id')
+    .select('id, slug, name_en, city, address, service_area_text, phone, email, website, menu_url, search_aliases, description_en, short_description_en, status, verification_state, owner_profile:profiles!businesses_owner_profile_id_fkey(slug), category:business_categories(slug)')
     .eq('slug', input.businessSlug)
     .maybeSingle();
 
-  if (error || !business) {
+  if (error || !data) return { recorded: false };
+  const business = rowToBusiness(data as DirectoryBusinessRow);
+  if (!isPublicDirectoryBusiness(business) ||
+      (input.action === 'call' && !phoneHref(business.phone)) ||
+      (input.action === 'directions' && !getBusinessDirectionsUrl(business)) ||
+      (input.action === 'website' && (!business.website || business.website === getBusinessMenuUrl(business)))) {
     return { recorded: false };
   }
 
-  const businessId = (business as { id: string }).id;
+  const businessId = business.id;
   const { data: inserted, error: insertError } = await client
     .from('business_contact_clicks')
     .upsert(
@@ -432,7 +446,7 @@ type LeadCountRow = {
 };
 
 export async function getBusinessLeadCounts(
-  options: { businessIds?: string[]; since?: Date; limit?: number } = {}
+  options: { businessIds?: string[]; since?: Date; limit?: number; failOnError?: boolean } = {}
 ): Promise<BusinessLeadCounts[]> {
   if (options.businessIds && options.businessIds.length === 0) {
     return [];
@@ -440,6 +454,7 @@ export async function getBusinessLeadCounts(
 
   const client = getDataServiceClient();
   if (!client) {
+    if (options.failOnError) throw new Error('Listing activity unavailable.');
     return [];
   }
 
@@ -454,6 +469,7 @@ export async function getBusinessLeadCounts(
 
   const { data, error } = await query;
   if (error || !Array.isArray(data)) {
+    if (options.failOnError) throw new Error('Listing activity unavailable.');
     return [];
   }
 

@@ -21,7 +21,6 @@ import { eventStatus } from '@/lib/event-dates';
 import { t } from '@/lib/i18n';
 import { RadarUnavailableError } from '@/lib/radar-public-cache';
 import {
-  getAnalyticsSummary,
   getBusinessClaims,
   getEntityReportCount,
   getModerationReports,
@@ -871,12 +870,10 @@ export function getDashboardSnapshot(ownerSlug = 'grace-lin') {
 export function getAdminSnapshot() {
   const pendingClaims = getBusinessClaims().filter((claim) => claim.status === 'pending');
   const reports = getModerationReports();
-  const analytics = getAnalyticsSummary();
 
   return {
     pendingClaims,
     reports,
-    analytics,
     flaggedPosts: getCommunityPosts().filter((post) => post.reportCount > 0 || post.autoHidden),
     editors: profiles.filter((profile) => profile.role === 'editor' || profile.role === 'moderator' || profile.role === 'admin'),
   };

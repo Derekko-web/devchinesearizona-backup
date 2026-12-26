@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from 'react';
 
+import { browserMetricContext } from '@/lib/directory-metrics.client';
 import { INQUIRY_HONEYPOT_FIELD } from '@/lib/business-inquiry-fields';
 import type { Locale } from '@/lib/types';
 
@@ -32,6 +33,7 @@ export function BusinessInquiryForm({ businessName, businessSlug, locale, privac
     try {
       const response = await fetch('/api/directory/inquiries', {
         method: 'POST',
+        referrerPolicy: 'no-referrer',
         headers: {
           'Content-Type': 'application/json',
           'x-locale': locale,
@@ -41,6 +43,7 @@ export function BusinessInquiryForm({ businessName, businessSlug, locale, privac
           businessSlug,
           inquiryType,
           pagePath: window.location.pathname,
+          metrics: browserMetricContext(),
         }),
       });
       const data = (await response.json().catch(() => ({}))) as { message?: string };

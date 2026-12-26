@@ -7,6 +7,8 @@ import { BusinessClaimApprovalCard } from '@/components/admin/BusinessClaimAppro
 import { DiscoverArizonaAdminPanel } from '@/components/admin/DiscoverArizonaAdminPanel';
 import { RadarAdminPanel } from '@/components/admin/RadarAdminPanel';
 import { AdminLeadOverview } from '@/components/directory/BusinessLeadPanels';
+import { DirectoryMetricsPanel, searchViewTotal } from '@/components/admin/DirectoryMetricsPanel';
+import { getDirectoryMetricReport } from '@/lib/directory-metrics.server';
 import { getAdminSnapshot } from '@/lib/content';
 import { getDiscoverAdminQueue } from '@/lib/discover-arizona';
 import { getRadarAdminSnapshotAsync } from '@/lib/radar';
@@ -44,6 +46,7 @@ export async function AdminPageView({ locale }: { locale: Locale }) {
     adminDirectoryBusinesses,
     adminAdvertiseInquiries,
     adminAutoApprovedClaims,
+    metrics,
   ] = await Promise.all([
     Promise.resolve(getAdminSnapshot()),
     getPendingBusinessClaimsSnapshot().catch(() => null),
@@ -52,12 +55,13 @@ export async function AdminPageView({ locale }: { locale: Locale }) {
     getModerationReportsSnapshot().catch(() => null),
     getDiscoverAdminQueue(),
     getRadarAdminSnapshotAsync(),
-    getBusinessLeadCounts({ limit: 100 }),
+    getBusinessLeadCounts({ limit: 100, failOnError: true }).catch(() => null),
     getRecentBusinessInquiries({ limit: 20, failOnError: true }).catch(() => null),
     getAdminListingPlans(),
     getDirectoryBusinesses({}, { includeNonPublic: true, limit: 500 }),
     getRecentAdvertiseInquiries(20, { failOnError: true }).catch(() => null),
     getAutoApprovedClaims(20),
+    getDirectoryMetricReport(),
   ]);
   const discoverWriteEnabled = isDataServiceConfigured();
   const moderationQueueCount = moderationReports ? moderationReports.length + snapshot.flaggedPosts.length : null;
@@ -132,15 +136,15 @@ export async function AdminPageView({ locale }: { locale: Locale }) {
               className="rounded-2xl border border-slate-200 bg-slate-50 p-4 transition-colors hover:border-brand-300 hover:bg-white"
             >
               <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
-                {locale === 'zh' ? '平台訊號' : 'Platform signals'}
+                {locale === 'zh' ? '本月查詢' : 'Searches this month'}
               </p>
               <p className="mt-2 text-3xl font-bold text-slate-900">
-                {Object.keys(snapshot.analytics).length}
+                {searchViewTotal(metrics)}
               </p>
               <p className="mt-1 text-sm leading-6 text-slate-600">
                 {locale === 'zh'
-                  ? '近期事件追蹤與互動統計'
-                  : 'Recent event tracking and interaction stats'}
+                  ? '查看零結果、活動來源與點擊'
+                  : 'See empty results, campaign sources and taps'}
               </p>
             </a>
           </div>
@@ -434,40 +438,7 @@ export async function AdminPageView({ locale }: { locale: Locale }) {
         </details>
       </section>
 
-      <section id="admin-analytics" className="space-y-4">
-        <div className="space-y-2">
-          <h2 className="text-2xl font-bold text-slate-900">
-            {locale === 'zh' ? '平台訊號' : 'Platform signals'}
-          </h2>
-          <p className="max-w-3xl text-sm leading-6 text-slate-600">
-            {locale === 'zh'
-              ? '把較低頻的事件追蹤放在最後，保留可見性，但不搶前面的營運注意力。'
-              : 'Lower-frequency analytics stay visible at the end of the page without competing with the higher-priority operational work above.'}
-          </p>
-        </div>
-
-        <div className="rounded-3xl border border-slate-200 bg-white p-8 shadow-sm">
-          <h3 className="text-xl font-bold text-slate-900">
-            {locale === 'zh' ? '目前事件追蹤' : 'Current event tracking'}
-          </h3>
-          <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {Object.entries(snapshot.analytics).length === 0 ? (
-              <p className="text-sm text-slate-500">
-                {locale === 'zh'
-                  ? '互動事件還沒有累積；點擊商家、指南與社群內容後，這裡會開始顯示。'
-                  : 'Interaction events have not accumulated yet. Clicks from business, guide, and community surfaces will begin populating this area.'}
-              </p>
-            ) : (
-              Object.entries(snapshot.analytics).map(([key, value]) => (
-                <div key={key} className="rounded-2xl bg-slate-50 p-4">
-                  <p className="text-sm font-semibold text-slate-500">{key}</p>
-                  <p className="mt-2 text-3xl font-bold text-slate-900">{value}</p>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-      </section>
+      <DirectoryMetricsPanel rows={metrics} locale={locale} />
     </div>
   );
 }

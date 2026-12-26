@@ -21,7 +21,6 @@ import Link from 'next/link';
 
 import { BusinessImage } from '@/components/BusinessImage';
 import { BusinessCard } from '@/components/BusinessCard';
-import { BusinessContactClickTracker } from '@/components/directory/BusinessContactClickTracker';
 import { BusinessInquiryForm } from '@/components/forms/BusinessInquiryForm';
 import { BusinessCorrectionForm } from '@/components/forms/BusinessCorrectionForm';
 import { ReportIssueForm } from '@/components/forms/ReportIssueForm';
@@ -382,7 +381,7 @@ export async function BusinessDetailPageView({
           href={menuOrWebsiteHref}
           target="_blank"
           rel="noreferrer"
-          data-contact-action="website"
+          data-contact-action={menuHref ? undefined : 'website'}
           className="inline-flex h-11 items-center justify-center gap-2 rounded-md border border-[#d7cabe] bg-white px-4 text-sm font-semibold text-[#3d342e] transition hover:border-[#bd2730] hover:text-[#bd2730] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#bd2730]/25"
         >
           <Utensils className="h-4 w-4" aria-hidden="true" />
@@ -392,10 +391,9 @@ export async function BusinessDetailPageView({
     </>
   );
   return (
-    <div className="bg-[#f7f1e8] text-[#2c2722]">
+    <div data-contact-business={business.slug} className="bg-[#f7f1e8] text-[#2c2722]">
       <JsonLd data={localBusinessJsonLd} />
       <JsonLd data={breadcrumbJsonLd} />
-      {leadsEnabled ? <BusinessContactClickTracker businessSlug={business.slug} /> : null}
 
       <section className="relative overflow-hidden border-b border-[#ded5c9] bg-[#f7f1e8]">
         <div className="absolute right-0 top-20 hidden h-72 w-[28rem] rounded-l-[9rem] bg-[#f1bf97] opacity-80 lg:block" />
@@ -802,7 +800,7 @@ export async function BusinessDetailPageView({
                         href={contactWebsite}
                         target="_blank"
                         rel="noreferrer"
-                        data-contact-action="website"
+                        data-contact-action={contactWebsite === menuHref ? undefined : 'website'}
                         className="transition hover:text-[#bd2730]"
                       >
                         {contactWebsiteLabel}

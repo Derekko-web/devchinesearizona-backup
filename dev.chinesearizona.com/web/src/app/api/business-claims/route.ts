@@ -8,7 +8,8 @@ import { submitBusinessClaim } from '@/lib/directory-moderation';
 import { isReadOnlyDirectory } from '@/lib/directory-mode';
 import { resolveLocale } from '@/lib/i18n';
 import { checkRateLimit } from '@/lib/rate-limit';
-import { recordAnalyticsEvent } from '@/lib/runtime-store';
+import { untagged } from '@/lib/directory-metrics';
+import { recordDirectoryMetric } from '@/lib/directory-metrics.server';
 import { withLocale } from '@/lib/routing';
 
 export async function POST(request: NextRequest) {
@@ -100,11 +101,7 @@ export async function POST(request: NextRequest) {
     return json(unavailable, { status: 503 });
   }
 
-  try {
-    recordAnalyticsEvent('claim_submission', claim.businessSlug ?? 'new-business', '/add-business');
-  } catch {
-    // Analytics cannot change a saved request.
-  }
+  await recordDirectoryMetric(request, 'claim_submission', { locale, surface: 'claim', ...untagged });
 
   // Instant approval (#537) when the owner signed in with Google using the
   // listing's email on record. Only the token Supabase validated for this
