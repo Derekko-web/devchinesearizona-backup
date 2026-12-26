@@ -293,10 +293,11 @@ async function confirmReturnedPlanCheckout(
   try {
     return await confirmListingPlanCheckoutForProfile({
       checkoutSessionId: searchParams.session_id,
+      businessSlug: searchParams.business,
       profileId,
     });
-  } catch (error) {
-    console.error('[dashboard] Unable to confirm the returned plan checkout:', error);
+  } catch {
+    console.error('[dashboard] Unable to confirm the returned plan checkout.');
     return undefined;
   }
 }

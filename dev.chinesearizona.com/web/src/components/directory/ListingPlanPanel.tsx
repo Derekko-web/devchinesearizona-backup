@@ -28,7 +28,7 @@ type ListingPlanPanelProps = {
   states: ListingPlanOwnerState[];
 };
 
-type StatusMessage = { message: string; tone: 'error' | 'success' };
+type StatusMessage = { message: string; tone: 'error' | 'success' | 'pending' };
 
 const planDescriptions: Record<ListingPlanId, { en: string; zh: string }> = {
   'enhanced-listing': {
@@ -59,7 +59,7 @@ export function ListingPlanPanel({
   const zh = locale === 'zh';
   const [busy, setBusy] = useState<string | null>(null);
   const [status, setStatus] = useState<StatusMessage | null>(null);
-  const eligible = business.status === 'live' && business.verificationState !== 'unverified';
+  const eligible = business.status === 'live' && (business.verificationState === 'claimed' || business.verificationState === 'editor_verified');
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -152,7 +152,9 @@ export function ListingPlanPanel({
           className={`mt-4 rounded-xl border px-3 py-2 text-sm leading-6 ${
             status.tone === 'success'
               ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-              : 'border-rose-200 bg-rose-50 text-rose-700'
+              : status.tone === 'pending'
+                ? 'border-amber-200 bg-amber-50 text-amber-800'
+                : 'border-rose-200 bg-rose-50 text-rose-700'
           }`}
         >
           {status.message}

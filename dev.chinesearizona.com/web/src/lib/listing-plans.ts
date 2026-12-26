@@ -1,10 +1,11 @@
+import { randomUUID } from 'node:crypto';
+
 import type Stripe from 'stripe';
 
 import { getDirectoryAdsRuntimeMode, type DirectoryAdsRuntimeMode } from '@/lib/directory-ads';
 import {
   LISTING_PLAN_FOUNDING_LIMIT,
   SPONSORED_CATEGORY_PLAN_LIMIT,
-  addListingPlanTerm,
   findListingPlanOffer,
   isListingPlanId,
   isListingPlanInterval,
@@ -22,7 +23,10 @@ import { siteUrl } from '@/lib/seo';
 import { getStripeClient, isStripeConfigured } from '@/lib/stripe';
 import { getDataServiceClient, isDataServiceConfigured } from '@/lib/directory-database';
 import type { Business, Locale } from '@/lib/types';
-import { invalidateDirectoryCache } from '@/lib/directory-cache';
+import {
+  checkoutOrigin, checkoutOwnerEligible, directoryCheckoutReady, mockDirectoryCheckout,
+  reserveDirectoryCheckout, settleDirectoryCheckout, stripeKeyMode,
+} from '@/lib/directory-checkout';
 
 export type ListingPlanRow = {
   id: string;
@@ -111,7 +115,7 @@ export async function getListingPlanAvailability(): Promise<ListingPlanAvailabil
     return { mode, unavailableReason: 'configuration' };
   }
 
-  if (!(await isListingPlansSchemaReady())) {
+  if (!(await isListingPlansSchemaReady()) || !(await directoryCheckoutReady())) {
     return { mode: 'read_only', unavailableReason: 'schema' };
   }
 
@@ -142,8 +146,7 @@ export function getLivePlanIdsForBusiness(
 
     if (
       row.plan_id === 'sponsored-category' &&
-      row.scope_category &&
-      row.scope_category !== business.categorySlug
+      (!row.scope_category || row.scope_category !== business.categorySlug)
     ) {
       continue;
     }
@@ -172,6 +175,7 @@ export function applyListingPlansToBusinesses(
     return {
       ...business,
       paidPlans,
+      legacySponsored: business.legacySponsored ?? business.sponsored,
       // A sponsored category plan always carries the "Sponsored / 贊助" label.
       // It never touches `featured`, which editors choose and is never sold.
       sponsored: business.sponsored || paidPlans.includes('sponsored-category'),
@@ -179,21 +183,35 @@ export function applyListingPlansToBusinesses(
   });
 }
 
-async function listUnexpiredPlanRows(now = new Date()): Promise<ListingPlanRow[]> {
+async function listUnexpiredPlanRows(
+  now = new Date(),
+  purpose: 'public' | 'owner' | 'checkout' = 'owner'
+): Promise<ListingPlanRow[]> {
   const client = requireServiceClient();
-  const { data, error } = await client
-    .from(LISTING_PLAN_TABLE)
-    .select('*')
+  const table = client.from(LISTING_PLAN_TABLE);
+  const query = purpose === 'public'
+    ? table.select('*,business:businesses!inner(slug,owner_profile_id,status,verification_state)')
+    : table.select('*');
+  const { data, error } = await query
     .eq('status', 'active')
     .gt('ends_at', now.toISOString());
 
   if (error) {
+    if (purpose === 'checkout') throw new ListingPlanError('Unable to check plan availability.', 503);
     if (!isMissingTableError(error)) {
       console.error('[listing-plans] Unable to load listing plans:', error.message);
     }
     return [];
   }
 
+  if (purpose === 'public') {
+    type CurrentPlan = ListingPlanRow & {
+      business: { slug: string; owner_profile_id: string | null; status: string; verification_state: string };
+    };
+    return ((data ?? []) as unknown as CurrentPlan[]).filter((row) =>
+      row.business?.owner_profile_id === row.owner_profile_id && checkoutOwnerEligible(row.business)
+    );
+  }
   return (data ?? []) as ListingPlanRow[];
 }
 
@@ -204,7 +222,7 @@ export async function attachActiveListingPlans(businesses: Business[]): Promise<
 
   try {
     const now = new Date();
-    return applyListingPlansToBusinesses(businesses, await listUnexpiredPlanRows(now), now);
+    return applyListingPlansToBusinesses(businesses, await listUnexpiredPlanRows(now, 'public'), now);
   } catch (error) {
     console.error('[listing-plans] Unable to attach listing plans:', error);
     return businesses;
@@ -374,7 +392,7 @@ async function getOwnedLiveBusiness(profileId: string, businessSlug: string, loc
     );
   }
 
-  if (row.status !== 'live' || (row.verification_state ?? 'unverified') === 'unverified') {
+  if (!checkoutOwnerEligible(row)) {
     throw new ListingPlanError(
       text(
         locale,
@@ -402,7 +420,7 @@ function dashboardReturnUrl(
   outcome: 'success' | 'cancelled',
   baseUrl = siteUrl
 ) {
-  const url = new URL(withLocale(locale, '/dashboard'), baseUrl);
+  const url = new URL(withLocale(locale, '/dashboard'), checkoutOrigin(baseUrl));
   url.searchParams.set('listingPlan', outcome);
   url.searchParams.set('business', businessSlug);
   return url.toString();
@@ -413,96 +431,6 @@ function dashboardReturnUrl(
 // plan as soon as the owner is back (#449).
 function stripeSuccessUrl(locale: Locale, businessSlug: string, baseUrl = siteUrl) {
   return `${dashboardReturnUrl(locale, businessSlug, 'success', baseUrl)}&session_id={CHECKOUT_SESSION_ID}`;
-}
-
-function mockId(prefix: 'cs_test' | 'pi_test') {
-  return `${prefix}_listing_plan_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
-}
-
-// Saves one paid term. Safe to call twice for the same checkout: the second
-// call does nothing. A failed read or write throws, so the webhook answers
-// non-2xx and Stripe retries instead of a payment never turning a plan on.
-async function recordListingPlanPurchaseWrite(input: {
-  amountCents: number;
-  businessId: string;
-  checkoutSessionId: string;
-  founding: boolean;
-  interval: ListingPlanInterval;
-  ownerProfileId: string;
-  paymentIntentId?: string | null;
-  planId: ListingPlanId;
-  scopeCategory?: string | null;
-  now?: Date;
-}) {
-  const client = requireServiceClient();
-  const now = input.now ?? new Date();
-
-  const { data: existing, error: existingError } = await client
-    .from(LISTING_PLAN_TABLE)
-    .select('id')
-    .eq('stripe_checkout_session_id', input.checkoutSessionId)
-    .maybeSingle();
-  if (existingError) {
-    throw new Error('Unable to check whether this plan purchase was already saved.');
-  }
-  if (existing) {
-    return 'duplicate' as const;
-  }
-
-  const { data: business, error: businessError } = await client
-    .from('businesses')
-    .select('id')
-    .eq('id', input.businessId)
-    .maybeSingle();
-  if (businessError || !business) {
-    throw new Error('Unable to load the business for this plan purchase.');
-  }
-
-  const { data: latest, error: latestError } = await client
-    .from(LISTING_PLAN_TABLE)
-    .select('ends_at')
-    .eq('business_id', input.businessId)
-    .eq('plan_id', input.planId)
-    .eq('status', 'active')
-    .gt('ends_at', now.toISOString())
-    .order('ends_at', { ascending: false })
-    .limit(1);
-  if (latestError) {
-    throw new Error('Unable to load the current plan term.');
-  }
-
-  // Buying while a plan is running adds the new term after the current one.
-  const currentEnd = (latest as Array<{ ends_at: string }> | null)?.[0]?.ends_at;
-  const startsAt = currentEnd && new Date(currentEnd).getTime() > now.getTime() ? new Date(currentEnd) : now;
-  const endsAt = addListingPlanTerm(startsAt, input.interval);
-  const timestamp = now.toISOString();
-
-  const { error: insertError } = await client.from(LISTING_PLAN_TABLE).insert({
-    business_id: input.businessId,
-    owner_profile_id: input.ownerProfileId,
-    plan_id: input.planId,
-    billing_interval: input.interval,
-    amount_cents: input.amountCents,
-    founding: input.founding,
-    status: 'active',
-    scope_category: input.planId === 'sponsored-category' ? input.scopeCategory || null : null,
-    starts_at: startsAt.toISOString(),
-    ends_at: endsAt.toISOString(),
-    stripe_checkout_session_id: input.checkoutSessionId,
-    stripe_payment_intent_id: input.paymentIntentId ?? null,
-    created_at: timestamp,
-    updated_at: timestamp,
-  });
-
-  if (insertError) {
-    // Two deliveries of the same event raced; the other one saved it.
-    if (insertError.code === '23505') {
-      return 'duplicate' as const;
-    }
-    throw new Error('Unable to save the plan purchase.');
-  }
-
-  return 'saved' as const;
 }
 
 export async function createListingPlanCheckoutForProfile(input: {
@@ -537,7 +465,7 @@ export async function createListingPlanCheckoutForProfile(input: {
   const [ownRows, foundingRows, unexpiredRows] = await Promise.all([
     listRowsForBusinessIds([business.id]),
     listFoundingRows(),
-    listUnexpiredPlanRows(now),
+    listUnexpiredPlanRows(now, 'checkout'),
   ]);
   const [state] = buildListingPlanOwnerStates({
     business,
@@ -562,6 +490,7 @@ export async function createListingPlanCheckoutForProfile(input: {
   const amountCents = listingPlanPriceCents(offer, founding);
   const metadata = {
     checkout_kind: CHECKOUT_KIND,
+    checkout_ref: randomUUID(),
     plan_id: offer.planId,
     plan_interval: offer.interval,
     business_id: business.id,
@@ -573,17 +502,7 @@ export async function createListingPlanCheckoutForProfile(input: {
   };
 
   if (availability.mode === 'mock') {
-    await recordListingPlanPurchase({
-      amountCents,
-      businessId: business.id,
-      checkoutSessionId: mockId('cs_test'),
-      founding,
-      interval: offer.interval,
-      ownerProfileId: input.profileId,
-      paymentIntentId: mockId('pi_test'),
-      planId: offer.planId,
-      scopeCategory: metadata.scope_category,
-    });
+    await mockDirectoryCheckout(metadata);
 
     return {
       message: 'Test plan turned on in local development mode. No Stripe charge was created.',
@@ -628,6 +547,7 @@ export async function createListingPlanCheckoutForProfile(input: {
       },
     ],
     metadata,
+    payment_intent_data: { metadata: { checkout_ref: metadata.checkout_ref } },
     customer_email: input.userEmail ?? undefined,
     // Chinese-speaking owners pay on a Traditional Chinese checkout page.
     locale: locale === 'zh' ? 'zh-TW' : 'en',
@@ -638,42 +558,8 @@ export async function createListingPlanCheckoutForProfile(input: {
     throw new ListingPlanError('Stripe did not return a checkout URL.', 502);
   }
 
+  await reserveDirectoryCheckout(session, metadata);
   return { message: 'Plan checkout created.', mode: 'redirect', url: session.url };
-}
-
-async function finalizeListingPlanCheckout(
-  session: Stripe.Checkout.Session
-): Promise<ListingPlanCheckoutOutcome> {
-  const metadata = session.metadata ?? {};
-  if (metadata.checkout_kind !== CHECKOUT_KIND) {
-    return 'ignored';
-  }
-
-  // A delayed payment method (bank debit) completes checkout before the money
-  // arrives. The plan turns on when `checkout.session.async_payment_succeeded`
-  // reports the payment.
-  if (session.payment_status === 'unpaid') {
-    return 'pending';
-  }
-
-  const planId = metadata.plan_id;
-  const interval = metadata.plan_interval;
-  if (!isListingPlanId(planId) || !isListingPlanInterval(interval) || !metadata.business_id) {
-    console.error('[listing-plans] Checkout session has unusable plan metadata:', session.id);
-    return 'ignored';
-  }
-
-  return recordListingPlanPurchase({
-    amountCents: session.amount_total ?? Number(metadata.price_cents ?? 0),
-    businessId: metadata.business_id,
-    checkoutSessionId: session.id,
-    founding: metadata.founding === 'true',
-    interval,
-    ownerProfileId: metadata.owner_profile_id ?? '',
-    paymentIntentId: typeof session.payment_intent === 'string' ? session.payment_intent : null,
-    planId,
-    scopeCategory: metadata.scope_category || null,
-  });
 }
 
 const CHECKOUT_SESSION_ID_PATTERN = /^cs_(?:test|live)_[A-Za-z0-9]{1,250}$/;
@@ -684,11 +570,23 @@ const CHECKOUT_SESSION_ID_PATTERN = /^cs_(?:test|live)_[A-Za-z0-9]{1,250}$/;
 // owner the checkout was made for can trigger it.
 export async function confirmListingPlanCheckoutForProfile(input: {
   checkoutSessionId: string;
+  businessSlug?: string;
   profileId: string;
 }): Promise<ListingPlanCheckoutOutcome> {
-  if (!CHECKOUT_SESSION_ID_PATTERN.test(input.checkoutSessionId) || !isDataServiceConfigured()) {
+  if (!CHECKOUT_SESSION_ID_PATTERN.test(input.checkoutSessionId) ||
+      !input.checkoutSessionId.startsWith(`cs_${stripeKeyMode()}_`) || !isDataServiceConfigured()) {
     return 'ignored';
   }
+
+  // Only retrieve sessions that this owner actually started on this site.
+  const { data: receipt, error } = await requireServiceClient().from('directory_checkout_receipts')
+    .select('session_id,owner_profile_id')
+    .eq('session_id', input.checkoutSessionId)
+    .eq('owner_profile_id', input.profileId)
+    .eq('kind', CHECKOUT_KIND)
+    .eq('mode', stripeKeyMode())
+    .maybeSingle();
+  if (error || !receipt || receipt.owner_profile_id !== input.profileId) return 'ignored';
 
   const stripe = getStripeClient();
   if (!stripe) {
@@ -696,18 +594,21 @@ export async function confirmListingPlanCheckoutForProfile(input: {
   }
 
   const session = await stripe.checkout.sessions.retrieve(input.checkoutSessionId);
-  if (session.metadata?.owner_profile_id !== input.profileId) {
+  if (session.id !== input.checkoutSessionId || session.metadata?.owner_profile_id !== input.profileId ||
+      (input.businessSlug && session.metadata.business_slug !== input.businessSlug)) {
     return 'ignored';
   }
 
-  return finalizeListingPlanCheckout(session);
+  return settleDirectoryCheckout(CHECKOUT_KIND, session);
 }
 
 export async function handleListingPlanStripeEvent(event: Stripe.Event) {
   switch (event.type) {
     case 'checkout.session.completed':
     case 'checkout.session.async_payment_succeeded':
-      await finalizeListingPlanCheckout(event.data.object as Stripe.Checkout.Session);
+    case 'checkout.session.async_payment_failed':
+    case 'checkout.session.expired':
+      await settleDirectoryCheckout(CHECKOUT_KIND, event.data.object as Stripe.Checkout.Session, event.type);
       break;
     default:
       break;
@@ -785,14 +686,4 @@ export async function getAdminListingPlans(limit = 50): Promise<AdminListingPlan
       live: isListingPlanRowLive(row, now),
     })
   );
-}
-
-// Writes that change what a listing shows clear the shared directory cache (#524),
-// so the owner and visitors see the change on the next page load.
-export async function recordListingPlanPurchase(...args: Parameters<typeof recordListingPlanPurchaseWrite>) {
-  try {
-    return await recordListingPlanPurchaseWrite(...args);
-  } finally {
-    invalidateDirectoryCache();
-  }
 }

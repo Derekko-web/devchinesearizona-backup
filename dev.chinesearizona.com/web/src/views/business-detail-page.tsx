@@ -443,6 +443,11 @@ export async function BusinessDetailPageView({
                     {trustLabel}
                   </span>
                 )}
+                {business.sponsored ? (
+                  <span className="inline-flex items-center rounded-md bg-brand-50 px-2.5 py-1 text-xs font-semibold text-brand-700">
+                    {locale === 'zh' ? '贊助刊登' : 'Sponsored listing'}
+                  </span>
+                ) : null}
                 {popularityBadge ? (
                   // Hand-picked by our editors, not a popularity ranking (#393).
                   <span className="inline-flex items-center gap-1.5 rounded-md bg-[#d99633]/15 px-2.5 py-1 text-xs font-semibold text-[#8b5b19]">
