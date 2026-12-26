@@ -5,7 +5,7 @@ import { InquiryList } from '@/components/directory/BusinessLeadPanels';
 import { getRecentAdvertiseInquiries } from '@/lib/advertise-inquiries';
 import { authLoginOptions } from '@/lib/auth-login-options';
 import { getRecentBusinessInquiries } from '@/lib/business-leads';
-import { getAdminNotificationEmail, isEmailConfigured } from '@/lib/email';
+import { emailTransport, getAdminNotificationEmail, isEmailConfigured } from '@/lib/email';
 import { withLocale } from '@/lib/routing';
 import type { Locale } from '@/lib/types';
 
@@ -47,6 +47,11 @@ export async function StaffInbox({ search, locale }: { search: InboxSearch; loca
           {zh ? '收件匣只顯示已儲存的表單。寄件服務接受通知後，仍無法確認對方已收到。'
             : 'This inbox contains saved forms. A provider can accept a notification without delivering it to the recipient.'}
         </p>
+        {!mailOff && emailTransport() === 'capture' ? (
+          <p role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+            {zh ? '目前只擷取本機測試通知，並未對外寄信。' : 'Test capture only. Notifications stay on this computer.'}
+          </p>
+        ) : null}
         {mailOff ? (
           <p role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
             {zh ? '管理員通知尚未啟用。請每天查看此處和商家認領佇列。'

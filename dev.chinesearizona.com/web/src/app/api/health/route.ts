@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 
 import { getSnapshotInfo } from '@/lib/directory-availability';
 import { isReadOnlyDirectory } from '@/lib/directory-mode';
-import { getAdminNotificationEmail, isEmailConfigured } from '@/lib/email';
+import { emailTransport, getAdminNotificationEmail } from '@/lib/email';
 import { isStripeConfigured, getStripeWebhookSecret } from '@/lib/stripe';
 import { isSupabaseConfigured, isSupabaseServiceConfigured } from '@/lib/supabase';
 import { localImageStorageReady } from '@/lib/local-business-images';
@@ -45,6 +45,7 @@ export async function GET() {
     ? { ok: false, message: 'Hosted directory reads and account changes are paused.' }
     : await probeDirectoryDatabase();
 
+  const mail = emailTransport();
   const checks = {
     app: check('Next.js route handler responded.', true),
     siteUrl: check('NEXT_PUBLIC_SITE_URL is configured.', Boolean(envValue('NEXT_PUBLIC_SITE_URL'))),
@@ -70,16 +71,17 @@ export async function GET() {
     // Not required: inquiries and claims are saved and shown in /dashboard and
     // /admin without email, but nobody is emailed about them (#464).
     email: check(
-      isEmailConfigured()
-        ? 'Email sending (RESEND_API_KEY and EMAIL_FROM) is configured.'
-        : 'Email is off: RESEND_API_KEY or EMAIL_FROM is missing. Inquiries and claims are saved and shown in /dashboard and /admin, but nobody is emailed about them.',
-      isEmailConfigured(),
+      mail === 'smtp' ? 'SMTP notifications are configured. This check does not test delivery.'
+        : mail === 'resend' ? 'Resend notifications are configured. This check does not test delivery.'
+        : mail === 'capture' ? 'Local capture only. No notifications leave this test server.'
+        : 'Email alerts are disabled or incomplete. Check the staff inbox and claims queue because nobody is emailed.',
+      mail === 'smtp' || mail === 'resend',
       false
     ),
     adminNotificationEmail: check(
       getAdminNotificationEmail()
         ? 'ADMIN_NOTIFICATION_EMAIL is configured.'
-        : 'ADMIN_NOTIFICATION_EMAIL is missing, so new claims and inquiries on unclaimed listings have no one to email.',
+        : 'Admin email is missing or invalid. Check the staff inbox and claims queue.',
       Boolean(getAdminNotificationEmail()),
       false
     ),

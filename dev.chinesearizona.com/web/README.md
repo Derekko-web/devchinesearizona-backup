@@ -59,13 +59,10 @@ counts in `/dashboard`; staff see counts per listing and recent inquiries in
 `/admin`. Tables: `business_inquiries` and `business_contact_clicks`
 (`supabase/migrations/20261125_setup_business_leads.sql`).
 
-Inquiries are saved even when email is off. To email each one to the listing
-owner (or to the admin while the listing is unclaimed), set these in the
-server's `.env.local`:
-
-- `RESEND_API_KEY`: a Resend API key with a verified sending domain.
-- `EMAIL_FROM`: the sender, for example `ChineseArizona <leads@chinesearizona.com>`.
-- `ADMIN_NOTIFICATION_EMAIL`: where leads for unclaimed listings go.
+Inquiries are saved even when email is off. Staff can review saved forms at
+`/admin/inbox` and claims at `/admin`. Optional alerts use a configured SMTP
+relay or the existing Resend integration. See [Notification delivery and local
+tests](docs/notification-delivery.md) for server settings and a loopback-only check.
 
 Leads are free. Never bill per inquiry or per closed deal: for real estate and
 mortgage that is required by RESPA section 8, so sponsors there pay flat

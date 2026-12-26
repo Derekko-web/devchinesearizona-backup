@@ -144,6 +144,29 @@ describe('GET /api/health email checks (#464)', () => {
     expect(body.checks.adminNotificationEmail).toMatchObject({ ok: false, required: false });
   });
 
+  it('reports only SMTP capability without connecting to a relay or disclosing settings', async () => {
+    configureSupabase(await startFakeSupabase('healthy'));
+    vi.stubEnv('EMAIL_TRANSPORT', 'smtp');
+    vi.stubEnv('EMAIL_FROM', 'Directory <alerts@directory.example>');
+    vi.stubEnv('ADMIN_NOTIFICATION_EMAIL', 'staff@directory.example');
+    vi.stubEnv('SMTP_HOST', '127.0.0.1');
+    vi.stubEnv('SMTP_PORT', '2525');
+    vi.stubEnv('SMTP_USER', 'private-user');
+    vi.stubEnv('SMTP_PASSWORD', 'private-password');
+    vi.stubEnv('SMTP_LOCAL_CAPTURE', 'disabled');
+    vi.stubEnv('RESEND_API_KEY', '');
+    const body = await (await GET()).json();
+    expect(body.checks.email).toMatchObject({ ok: true, required: false });
+    expect(body.checks.email.message).toContain('SMTP notifications');
+    expect(JSON.stringify(body.checks.email)).not.toMatch(/Resend|private-|directory\.example|127\.0\.0\.1|2525/i);
+    vi.stubEnv('SMTP_USER', '');
+    vi.stubEnv('SMTP_PASSWORD', '');
+    vi.stubEnv('SMTP_LOCAL_CAPTURE', 'enabled');
+    const capture = await (await GET()).json();
+    expect(capture.checks.email).toMatchObject({ ok: false, required: false });
+    expect(capture.checks.email.message).toContain('Local capture only');
+  });
+
   it('shows email as on once Resend and the admin address are set', async () => {
     configureSupabase(await startFakeSupabase('healthy'));
     vi.stubEnv('RESEND_API_KEY', 're_test_key');
