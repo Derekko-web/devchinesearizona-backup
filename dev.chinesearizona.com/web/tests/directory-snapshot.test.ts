@@ -91,6 +91,22 @@ describe('an explicitly selected public directory export', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it('keeps the export on standby while local is selected and rechecks it on rollback', async () => {
+    publish();
+    vi.stubEnv('DIRECTORY_SOURCE', 'local');
+    vi.stubEnv('DIRECTORY_REST_SOCKET', join(dir, 'not-running.sock'));
+    vi.stubEnv('LOCAL_AUTH_PORT', '');
+    const local = await GET();
+    expect(local.status).toBe(503);
+    expect(await local.json()).toMatchObject({ mode: 'local', readOnly: false, ok: false });
+
+    vi.stubEnv('DIRECTORY_SOURCE', 'snapshot');
+    expect(await (await GET()).json()).toMatchObject({ mode: 'snapshot', readOnly: true, ok: true, snapshot: { rows: 2 } });
+    expect(await getDirectoryBusinessSlugs()).toEqual([row.slug, other.slug]);
+    rmSync(file);
+    expect((await GET()).status).toBe(503);
+  });
+
   it('rejects an apparently populated snapshot when every listing is on hold', async () => {
     publish({ listings: [held, { ...other, slug: 'tipsy-chicken-mesa' }] });
     expect(() => readDirectorySnapshot()).toThrow();

@@ -207,8 +207,9 @@ jobs:
           set -euo pipefail
 
           # Dev and production builds share 2 CPUs and no swap, so they never
-          # overlap. ops/deploy-prod/deploy-prod.sh takes the same lock.
-          exec 9>"$HOME/.chinesearizona-vps-build.lock"
+          # overlap. Match the trusted host setting used by deploy-prod.sh,
+          # including when the two release accounts have different homes.
+          exec 9>>"${VPS_BUILD_LOCK_FILE:-$HOME/.chinesearizona-vps-build.lock}"
           echo "Waiting for the VPS build lock."
           flock -w 1800 9
 

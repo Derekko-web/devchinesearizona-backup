@@ -12,6 +12,22 @@ Use the [read-only export](directory-export.md) while a source is unavailable. A
 - Auth listens on a separate loopback port. Serve only the narrow Next.js account gateway publicly. Do not forward the GoTrue listener, admin path, REST socket or database. Keep session tokens, mail links, submitted data, query strings and database connection details out of access logs and tracing. Use encrypted storage and tightly restricted database logs. PostgreSQL may log rejected rows on COPY errors.
 - The site uses a supported Node LTS for new installations. Qualify the same version for the build and running process. Preserve the previous environment and release for rollback.
 
+## Coordinate deployments on the shared host
+
+Development and production jobs and manual production rollback must contend for one
+host lock. The default lock is in the release account's home. When homes differ, explicitly
+provision one regular file in a trusted directory outside both checkouts and configure the
+same absolute `VPS_BUILD_LOCK_FILE` for **both noninteractive release shells** before a
+deployment. Application environment files are read too late. Grant lock-file access only
+to the two release identities. Neither account should be able to remove, replace or
+redirect the file. Verify the same device and inode and prove that a second locker waits
+in an isolated rehearsal. If the setting is unavailable or the file is busy, stop and
+resolve it before promotion. Never remove an active lock.
+
+Check that each identity can access its own approved Git source, build root, PM2 home,
+runtime and matching Node interpreter. Keep private configuration and database sockets
+separate. Retain the [reviewed read-only standby](directory-export.md) during cutover.
+
 ## Qualify the runtime before a change
 
 The older host uses Node 20.20.2. It is [out of support](https://nodejs.org/en/about/previous-releases). The deployment gate keeps the legacy build and adds a clean verification job on [Node 24.24.0 LTS](https://nodejs.org/download/release/v24.24.0/). That job also exercises a private, disposable PostgreSQL cluster using the standard runner binaries. Repeat the local schema and restore tests using the exact target PostgreSQL version. The CI job does not change the host.

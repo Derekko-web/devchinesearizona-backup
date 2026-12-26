@@ -85,7 +85,7 @@ is_legacy() {
 acquire_build_lock() {
   # Dev and production builds share 2 CPUs and no swap, so they never overlap.
   # Deploy Dev takes the same lock.
-  exec 9>"$LOCK_FILE"
+  exec 9>>"$LOCK_FILE"
   log "Waiting for the VPS build lock."
   if ! flock -w "$LOCK_WAIT_SECONDS" 9; then
     fail "Another VPS build held the lock for ${LOCK_WAIT_SECONDS}s."
@@ -436,6 +436,9 @@ cmd_rollback() {
   local target="${1:-}"
   local current
 
+  # Serialize manual recovery with the dev build and production activation.
+  # Automatic recovery is already inside cmd_deploy's critical section.
+  acquire_build_lock
   current="$(link_name "$CURRENT_LINK")"
   if [ -z "$current" ]; then
     fail "No current release; nothing to roll back."

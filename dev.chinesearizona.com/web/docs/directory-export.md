@@ -87,6 +87,19 @@ restored SHA, health, directory count and account availability afterward.
 
 ## First use and recovery
 
+Before a merge that can deploy development, stage its approved settings. Check that
+production has a separate copy and its own configuration before promotion. Hold other
+merges until the intended, still-current main revision passes Dev CI and the actual VPS
+deployment step. Confirm that exact revision is serving development, then select the
+same full SHA through the protected production workflow. A successful job that skipped
+deployment does not prove which revision is live.
+
+When the old hosted source is unavailable, a pre-selector build cannot restore directory
+service. The first promotion has no proven automatic fallback until a working, compatible
+release has been retained. Rehearse recovery on an isolated copy, agree on the downtime
+risk and keep writes paused. Stop if recovery requirements cannot be met. An unapproved
+build or an out-of-date file cannot serve as the emergency source.
+
 1. Keep dev and production separate. Stage the approved export outside Git and the document
    root under each site's service identity. Use a private, absolute, persistent
    `DIRECTORY_SNAPSHOT_PATH` in its approved environment file. Retain the prior configuration
@@ -174,8 +187,24 @@ If a backup would restore a withdrawn listing, keep the directory unavailable un
 Monitor the date and refresh before expiry. Run an independent read-only audit after any change.
 
 To restore writes, verify the destination schema, permissions, owner access and pending writes.
-Reconcile holds and corrections and compare slugs. Restore the matching build and environment
-together through the reviewed release process. Remove `DIRECTORY_SNAPSHOT_PATH` and explicitly
-set `DIRECTORY_SOURCE=local` for the private PostgreSQL service. Unset `DIRECTORY_SOURCE` only
-when returning to the hosted backend. Repeat the selected mode check against the restored SHA,
-then confirm a known live record and the previously paused controls.
+Reconcile holds and corrections and compare slugs. Use a **distinct reviewed commit** for
+the transition. Select `DIRECTORY_SOURCE=local` and `SMOKE_EXPECTED_DIRECTORY_MODE=local`
+with the approved count for private PostgreSQL. Unset the source only on a reviewed return
+to hosting and set the expected mode to `database`. Check that the exact serving SHA, mode,
+public origins, both languages and write controls agree before accepting submissions.
+
+**Keep the previous snapshot usable.** The saved record restores only the source, mode and
+minimum. A retained `DIRECTORY_SNAPSHOT_PATH` does not activate file reads in local mode.
+Keep the stable private path and a current, reviewed file available to the previous build
+throughout the rollback window. Keep any other required paths and credentials available
+under that site's identity. Test the previous build with its saved selectors and the intended
+shared configuration before changing traffic. Repeat after a file replacement or withdrawal.
+A lower count needs a new reviewed minimum and build. Never republish a withdrawn listing
+to pass a count check.
+
+Keep a protected copy of the complete recovery build, release record, runtime and private
+configuration. Production prunes old releases, and development rebuilds in its checkout.
+Check what is actually available before every promotion and commission a replacement
+standby before expiry or pruning. If a switch fails, freeze and reconcile new writes before
+reopening any writable source. Use the protected recovery procedure and retest the chosen
+mode. Retire the file path only after the last release depending on it has been retired.

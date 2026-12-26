@@ -19,7 +19,7 @@ const LEGACY = 'legacy-20260517';
 // Stand-ins for the VPS tools. pm2 "start" records which folder `current`
 // resolves to and the GIT_SHA it was given; curl answers from that record.
 const stubs: Record<string, string> = {
-  flock: '#!/usr/bin/env bash\nexit 0\n',
+  flock: '#!/usr/bin/env bash\nexit "${FLOCK_STATUS:-0}"\n',
   npm: `#!/usr/bin/env bash
 echo "npm $* sha=\${SMOKE_EXPECTED_GIT_SHA:-\${GIT_SHA:-}} base=\${SMOKE_BASE_URL:-} skip=\${SMOKE_SKIP_PUBLIC_DOMAINS:-} storage=\${RADAR_STORAGE_MODE:-unset} source=\${DIRECTORY_SOURCE:-default} mode=\${SMOKE_EXPECTED_DIRECTORY_MODE:-default} floor=\${SMOKE_MIN_DIRECTORY_COUNT:-default}" >> "$STUB_LOG"
 case "$1 \${2:-}" in
@@ -450,6 +450,21 @@ describe('production directory release settings', () => {
 });
 
 describe('deploy-prod.sh rollback', () => {
+  it('leaves both releases and the running process untouched if another build holds the lock', () => {
+    deploy(shas[0]);
+    deploy(shas[1]);
+    const before = stubLog();
+    const current = pm2State();
+    const result = run(['rollback'], { FLOCK_STATUS: '1' });
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('Another VPS build held the lock');
+    expect(stubLog()).toEqual(before);
+    expect(pm2State()).toEqual(current);
+    expect(link('current')).toBe(`releases/${shas[1]}`);
+    expect(link('previous')).toBe(`releases/${shas[0]}`);
+  });
+
   it('swaps current and previous without rebuilding', () => {
     deploy(shas[0]);
     deploy(shas[1]);
@@ -549,7 +564,8 @@ describe('VPS build lock', () => {
     const devWorkflow = fs.readFileSync(devWorkflowPath, 'utf8');
     const script = fs.readFileSync(scriptPath, 'utf8');
 
-    expect(devWorkflow).toContain('exec 9>"$HOME/.chinesearizona-vps-build.lock"');
+    expect(devWorkflow).toContain('exec 9>>"${VPS_BUILD_LOCK_FILE:-$HOME/.chinesearizona-vps-build.lock}"');
+    expect(script).toContain('exec 9>>"$LOCK_FILE"');
     expect(devWorkflow).toContain('flock -w 1800 9');
     expect(devWorkflow.indexOf('flock -w 1800 9')).toBeLessThan(devWorkflow.indexOf('npm run build'));
     expect(script).toContain('LOCK_FILE="${VPS_BUILD_LOCK_FILE:-$HOME/.chinesearizona-vps-build.lock}"');

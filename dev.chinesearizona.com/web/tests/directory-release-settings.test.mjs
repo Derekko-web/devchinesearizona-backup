@@ -81,6 +81,18 @@ describe('deployment directory settings', () => {
     expect(readFileSync(record, 'utf8')).toBe(original);
   });
 
+  it('restores only the snapshot selector after shared settings change, leaving its path private', () => {
+    const privatePath = 'DIRECTORY_SNAPSHOT_PATH=/private/DO_NOT_LOG_ME';
+    set('DIRECTORY_SOURCE=snapshot\nSMOKE_MIN_DIRECTORY_COUNT=29\n' + privatePath);
+    expect(run('record', { DIRECTORY_SOURCE: 'snapshot', SMOKE_MIN_DIRECTORY_COUNT: '29' }).status).toBe(0);
+    set('DIRECTORY_SOURCE=local\nSMOKE_EXPECTED_DIRECTORY_MODE=local\n' + privatePath);
+    const restored = run('restore');
+    expect(restored.status).toBe(0);
+    expect(restored.stdout).toBe('snapshot|snapshot|29\n');
+    expect(restored.stderr + readFileSync(record, 'utf8')).not.toContain('DO_NOT_LOG_ME');
+    expect(readFileSync(path.join(cwd, '.env.local'), 'utf8')).toContain(privatePath);
+  });
+
   it('checks for mid-build changes and validates a restored record before returning values to bash', () => {
     const built = { DIRECTORY_SOURCE: 'local', SMOKE_MIN_DIRECTORY_COUNT: '99' };
     set('DIRECTORY_SOURCE=snapshot\nSMOKE_MIN_DIRECTORY_COUNT=99');
