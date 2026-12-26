@@ -555,7 +555,9 @@ export async function BusinessDetailPageView({
                       className="inline-flex h-11 items-center justify-center gap-2 rounded-md border border-[#bd2730] bg-white px-4 text-sm font-semibold text-[#bd2730] transition hover:bg-[#bd2730] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#bd2730]/25"
                     >
                       <Mail className="h-4 w-4" aria-hidden="true" />
-                      {locale === 'zh' ? '詢價' : 'Request a quote'}
+                      {business.categorySlug === 'medical'
+                        ? (locale === 'zh' ? '詢問診所資訊' : 'Ask about this practice')
+                        : (locale === 'zh' ? '詢價' : 'Request a quote')}
                     </a>
                   ) : null}
                 </div>
@@ -776,6 +778,7 @@ export async function BusinessDetailPageView({
                 className="scroll-mt-24 rounded-lg border border-[#dfd4c8] bg-[#fbf7f0] p-5 shadow-[0_18px_45px_rgba(84,58,32,0.08)]"
               >
                 <BusinessInquiryForm
+                  medical={business.categorySlug === 'medical'}
                   businessName={displayName}
                   businessSlug={business.slug}
                   locale={locale}

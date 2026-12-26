@@ -93,7 +93,7 @@ export async function LocalEssentials({ locale }: { locale: Locale }) {
           </h1>
           <p className="mt-4 max-w-xl text-base leading-7 text-[#6a5040]">{t(guide.excerpt, locale)}</p>
         </div>
-        <Image src={guide.heroImage} width={660} height={292} alt="" unoptimized priority className="hidden w-full lg:block" />
+        <Image src={guide.heroImage} width={660} height={292} alt="" unoptimized priority className="hidden w-full mix-blend-multiply lg:block" />
       </header>
       <div className="border-y border-[#e6d6c5] bg-[#fffaf2] py-2">
         <div className="mx-auto max-w-6xl sm:px-5"><LocalGuideLinks locale={locale} inGuide /></div>
@@ -105,7 +105,7 @@ export async function LocalEssentials({ locale }: { locale: Locale }) {
           const listings = stop.listings.map((slug) => publicItems.get(slug)).filter((item): item is Business => Boolean(item));
           const search = buildDirectoryHref(locale, { q: t(stop.search, locale), city: id === 'dentists' ? 'Phoenix' : undefined });
           return (
-            <section id={id} key={id} aria-labelledby={`heading-${id}`} tabIndex={-1} className="scroll-mt-24 py-7 sm:py-11">
+            <section id={id} key={id} aria-labelledby={`heading-${id}`} className="scroll-mt-24 py-5 sm:py-10">
               <div className="flex flex-wrap items-center justify-between gap-x-2 text-sm">
                 <span className="font-semibold tracking-wide text-brand-700">0{index + 1}　{t(stop.city, locale)}</span>
                 <CopySearchLink locale={locale} href={withLocale(locale, `${essentialsPath}#${id}`)} copyLabel={zh ? '複製本節連結' : 'Copy section link'} />

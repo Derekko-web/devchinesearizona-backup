@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { BusinessInquiryForm } from '@/components/forms/BusinessInquiryForm';
 import { GuideSuggestion, LocalGuideLinks } from '@/components/LocalGuideLinks';
 import { essentialsPath, localEssentialsGuide, quickStops, stopIds } from '@/data/guides/local-essentials';
 import { applyBusinessDirectoryOverride } from '@/lib/business-directory-overrides';
@@ -89,6 +90,15 @@ describe('local guide (#685)', () => {
     expect(listing.address).toBeUndefined();
     expect(getBusinessDirectionsUrl(listing)).toBeUndefined();
     expect(getBusinessDirectionsUrl({ ...listing, address: '123 Old St' })).toBeUndefined();
+  });
+
+  it.each(['en', 'zh'] as const)('directs %s medical inquiries to general questions and names the inbox', (locale) => {
+    const html = renderToStaticMarkup(<BusinessInquiryForm businessName="Practice" businessSlug="sample" locale={locale} privacyHref="/privacy" medical />);
+    expect(html).toContain(locale === 'zh' ? '請勿填寫病情' : 'Keep symptoms');
+    expect(html).toContain(locale === 'zh' ? '網站人員' : 'visible to staff');
+    expect(html).not.toContain('Request a quote');
+    expect(html).not.toContain('索取報價');
+    expect(html).toContain('aria-describedby="inquiry-sample-avoid-private"');
   });
 
   it('distinguishes a named language from an advertisement and from English alone', () => {

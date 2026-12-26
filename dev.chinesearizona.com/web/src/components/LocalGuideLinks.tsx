@@ -25,14 +25,14 @@ export function LocalGuideLinks({ locale, inGuide = false }: { locale: Locale; i
         const content = (
           <>
             <StopIcon id={id} />
-            <span className="flex flex-col items-center gap-0.5 text-balance sm:items-start">
+            <span className="flex max-w-[12ch] flex-col items-center gap-0.5 text-balance sm:max-w-none sm:items-start">
               <span className="text-[13px] font-semibold leading-[1.35] sm:text-base">{t(stop.label, locale)}</span>
               <span className="hidden text-xs text-[#735c4b] sm:inline">{t(stop.city, locale)}</span>
             </span>
             <ArrowRight className="ml-auto hidden size-4 text-brand-700 lg:block" aria-hidden="true" />
           </>
         );
-        const style = 'flex flex-col items-center justify-start gap-2 rounded-sm px-1 py-2 text-center text-[#37241c] hover:bg-[#f9ecdc] hover:text-brand-700 sm:flex-row sm:justify-center sm:gap-3 sm:px-4 sm:text-left lg:px-8';
+        const style = 'flex flex-col items-center justify-start gap-2 px-1 py-2 text-center text-[#37241c] hover:bg-[#f9ecdc] hover:text-brand-700 sm:flex-row sm:justify-center sm:gap-3 sm:px-4 sm:text-left lg:px-8';
         return inGuide ? (
           <a key={id} className={style} href={`#${id}`}>{content}</a>
         ) : (
