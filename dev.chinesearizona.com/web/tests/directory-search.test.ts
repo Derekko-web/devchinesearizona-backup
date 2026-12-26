@@ -174,15 +174,18 @@ describe('search precision and hot pot (#622)', () => {
   });
 
   it('does not find a listing recorded as another profession by a mention in its description', () => {
-    expect(find('律師')).toEqual(['immigration-law', 'bar-association']);
-    expect(find('lawyer')).toEqual(['immigration-law', 'bar-association']);
-    expect(find('attorney')).toEqual(['immigration-law', 'bar-association']);
+    expect(find('律師')).toEqual(['immigration-law']);
+    expect(find('lawyer')).toEqual(['immigration-law']);
+    expect(find('attorney')).toEqual(['immigration-law']);
     expect(find('國語律師')).toEqual([]);
     expect(find('保險')).toEqual(['state-farm', 'insurance-plus-books']);
     expect(find('insurance')).toEqual(['state-farm', 'insurance-plus-books']);
     // Names, services and search aliases still count for another profession.
     expect(find('記帳')).toEqual(['insurance-plus-books']);
-    expect(find('移民律師')).toEqual(['immigration-law', 'bar-association']);
+    expect(find('移民律師')).toEqual(['immigration-law']);
+    expect(find('律師協會')).toEqual(['bar-association']);
+    expect(find('bar association')).toEqual(['bar-association']);
+    expect(find('法律').sort()).toEqual(['bar-association', 'immigration-law']);
   });
 
   it('leaves topic words alone: 投資 still finds a realtor who works with investors', () => {
@@ -235,6 +238,46 @@ describe('city, profession and spoken language together (#683)', () => {
     expect(find('医生')).toEqual(results);
     expect(find('doctor')).toEqual(results);
     expect(providers[1].slug).toBe('dentist');
+  });
+
+  it('keeps interpreters, public resources and immigration counsel distinct in either script', () => {
+    const base = { categorySlug: 'legal-finance', languages: ['Mandarin' as const] };
+    const rows = [
+      listing({ ...base, slug: 'visas', profession: 'attorney', searchAliases: ['Immigration', 'Family immigration', 'Employment visas'] }),
+      listing({ ...base, slug: 'family', profession: 'attorney', shortDescription: { en: 'Family law and divorce.' } }),
+      listing({ ...base, slug: 'employment', profession: 'attorney', searchAliases: ['employment litigation'] }),
+      listing({ ...base, slug: 'insurance', profession: 'insurance', description: { en: 'Insurance after immigration.' } }),
+      listing({ ...base, slug: 'legal-help', name: { en: 'Public Immigration Services' }, searchAliases: ['immigration interpreter'] }),
+      listing({ ...base, slug: 'court', name: { en: 'Court Interpretation Services' },
+        description: { en: 'Have your attorney file a request.' } }),
+      listing({ ...base, slug: 'translation', city: 'Tucson', languages: ['Cantonese'], searchAliases: ['法庭口譯'] }),
+      listing({ ...base, slug: 'bar', name: { en: 'Bar Association' }, searchAliases: ['律師協會'] }),
+    ];
+    for (const q of ['國語移民律師', '国语移民律师', 'Mandarin immigration attorney', '鳳凰城移民律師', 'immigration lawyers']) {
+      expect(find(q, rows), q).toEqual(['visas']);
+    }
+    expect(find('國語勞動法律師', rows)).toEqual(['employment']);
+    expect(find('雇佣律师', rows)).toEqual(['employment']);
+    expect(find('勞資糾紛', rows)).toEqual(['employment']);
+    expect(find('family law attorney', rows)).toEqual(['family']);
+    expect(find('家事律师', rows)).toEqual(['family']);
+    expect(find('离婚律师', rows)).toEqual(['family']);
+    expect(find('國語法庭口譯', rows)).toEqual(['court']);
+    expect(find('粤语法院翻译', rows)).toEqual(['translation']);
+    expect(find('Tucson court interpreter', rows)).toEqual(['translation']);
+    expect(find('immigration services', rows).sort()).toEqual(['legal-help', 'visas']);
+    expect(find('移民服務', rows).sort()).toEqual(['legal-help', 'visas']);
+    expect(find('律師協會', rows)).toEqual(['bar']);
+    expect(find('lawyers', rows).sort()).toEqual(['employment', 'family', 'visas']);
+    expect(find('國語律師', rows).sort()).toEqual(['employment', 'family', 'visas']);
+    expect(find('我想找會說國語的律師', rows).sort()).toEqual(['employment', 'family', 'visas']);
+    expect(find('專利律師', rows)).toEqual([]);
+    expect(find('律師專利', rows)).toEqual([]);
+    expect(find('專利律師', [...rows, listing({ ...base, slug: 'patent', profession: 'attorney',
+      searchAliases: ['專利'] })])).toEqual(['patent']);
+    for (const q of ['Cantonese immigration attorney', '商業律師', '車禍律師', '刑事律师', '遺囑律師', '法律援助', 'legal aid']) {
+      expect(find(q, rows), q).toEqual([]);
+    }
   });
 
   it('matches a Mesa plaza in both scripts and respects the service and branch', () => {

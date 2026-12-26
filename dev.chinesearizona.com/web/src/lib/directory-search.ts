@@ -67,6 +67,23 @@ function physicianSpecialty(terms: string[], evidence: RegExp): SearchConcept {
   };
 }
 
+// A court instruction to contact an attorney, or a bar association's
+// referral page, does not make the organization a law practice.
+function isLawPractice(business: Business, listing: SearchableListing) {
+  if (business.profession) return business.profession === 'attorney';
+  return business.categorySlug === 'legal-finance' &&
+    !/\b(?:association|referral|court|interpreters?)\b|協會|公會|法院|法庭|口譯/.test(listing.name.text) &&
+    /\b(?:law offices?|law firm|law group|lawyers?|attorneys?)\b|律師(?:樓|事務所)?/.test(listing.name.text);
+}
+
+function legalSpecialty(terms: string[], evidence: RegExp): SearchConcept {
+  return {
+    terms,
+    professions: ['attorney'],
+    requires: (business, listing) => isLawPractice(business, listing) && evidence.test(listing.all.text),
+  };
+}
+
 const SEARCH_CONCEPTS: SearchConcept[] = [
   { terms: ['醫療', '診所', '醫院', 'medical', 'clinic', 'hospital'], categories: ['medical'] },
   {
@@ -135,9 +152,83 @@ const SEARCH_CONCEPTS: SearchConcept[] = [
     keywords: ['insurance', '保險'],
   },
   {
-    terms: ['律師', '法律', 'lawyer', 'attorney'],
+    terms: ['律師', '律師事務所', '律師樓', 'lawyer', 'attorney', 'law firm', 'law office'],
     professions: ['attorney'],
-    keywords: ['attorney', 'lawyer', 'law office', 'law firm', 'law group', '律師'],
+    requires: isLawPractice,
+  },
+  legalSpecialty(
+    ['移民律師', '移民法律師', 'immigration lawyer', 'immigration attorney', 'immigration law firm'],
+    /\bimmigration\b|移民/
+  ),
+  legalSpecialty(
+    ['家事律師', '家庭律師', '家庭法律師', '家事法律師', 'family lawyer', 'family attorney', 'family law attorney', 'family law'],
+    /\bfamily (?:law|lawyer|attorney)\b|家事法|家庭法|家事律師|家庭律師/
+  ),
+  legalSpecialty(
+    ['勞動律師', '勞動法律師', '勞工律師', '勞資律師', '勞資糾紛', '僱傭律師', '就業律師', 'employment attorney', 'employment lawyer', 'labor lawyer', 'labor law'],
+    /\b(?:employment|labo[u]?r) (?:law|litigation|attorney|lawyer|dispute)|勞動法|勞資糾紛|勞工律師/
+  ),
+  legalSpecialty(
+    ['離婚律師', 'divorce lawyer', 'divorce attorney'],
+    /\bdivorce\b|離婚/
+  ),
+  legalSpecialty(
+    ['民事訴訟律師', 'civil litigation lawyer', 'civil litigation attorney'],
+    /\bcivil litigation\b|民事訴訟/
+  ),
+  legalSpecialty(
+    ['車禍律師', '交通事故律師', 'car accident lawyer', 'car accident attorney'],
+    /\b(?:car|auto|motor vehicle) (?:accident|crash)|車禍|交通事故/
+  ),
+  legalSpecialty(
+    ['公司律師', '商業律師', '商法律師', '企業律師', 'business lawyer', 'business attorney', 'corporate attorney', 'corporate lawyer'],
+    /\b(?:business|corporate) (?:law|formation|lawyer|attorney|litigation|purchases)|商業法|公司法|商業律師|公司律師|企業律師/
+  ),
+  legalSpecialty(
+    ['人身傷害律師', 'personal injury attorney', 'personal injury lawyer'],
+    /\bpersonal injury\b|\binjury claims\b|人身傷害/
+  ),
+  legalSpecialty(
+    ['遺產律師', '遺囑律師', '信託律師', 'probate lawyer', 'probate attorney', 'estate planning attorney', 'estate planning lawyer'],
+    /\b(?:probate|estate planning|wills and trusts|estates and trusts)\b|遺產|遺囑|信託/
+  ),
+  legalSpecialty(
+    ['刑事律師', '刑事辯護律師', 'criminal lawyer', 'criminal defense attorney', 'criminal defense lawyer'],
+    /\bcriminal (?:law|defen[cs]e|attorney|lawyer)|刑事(?:辯護|案件|律師)/
+  ),
+  {
+    terms: ['法律', '法律服務', '法律資源', 'legal services', 'legal resources'],
+    categories: ['legal-finance'],
+    requires: (business, listing) => isLawPractice(business, listing) ||
+      (business.categorySlug === 'legal-finance' &&
+        /bar association|legal (?:services|aid)|court|immigration services|律師協會|法院|法律援助|移民服務/.test(listing.services.text)),
+  },
+  {
+    terms: ['律師協會', '律師公會', 'bar association'],
+    requires: (business, listing) => business.categorySlug === 'legal-finance' &&
+      /bar association|律師協會|律師公會/.test(listing.services.text),
+  },
+  {
+    terms: ['移民服務', '移民協助', '移民援助', 'immigration help', 'immigration services'],
+    requires: (business, listing) => business.categorySlug === 'legal-finance' && (
+      isLawPractice(business, listing)
+        ? /\bimmigration\b|移民/.test(listing.all.text)
+        : !business.profession && /immigration (?:assistance|help|services)|移民(?:服務|協助|援助)/.test(listing.services.text)
+    ),
+  },
+  {
+    terms: ['法律援助', '法律扶助', '法律救助', '法援', 'legal aid', 'legal assistance'],
+    requires: (business, listing) => business.categorySlug === 'legal-finance' && !business.profession &&
+      /\blegal (?:aid|assistance)\b|法律(?:援助|扶助|救助)/.test(listing.services.text),
+  },
+  {
+    terms: ['法院口譯員', '法庭口譯員', '法庭口譯', '法院口譯', '法庭翻譯', '法院翻譯', 'court interpreter', 'court interpretation'],
+    requires: (_business, listing) =>
+      /\bcourt\b.{0,30}\binterpret|法[庭院](?:口|翻)譯/.test(listing.services.text),
+  },
+  {
+    terms: ['口譯', '口譯員', 'interpreter', 'interpretation'],
+    requires: (_business, listing) => /\binterpret(?:ers?|ation)\b|口譯/.test(listing.services.text),
   },
   {
     terms: ['理財', '理財顧問', '財務顧問', '財務規劃'],
@@ -311,17 +402,31 @@ function buildConceptIndex(context: DirectorySearchContext): ConceptIndex {
 function findChineseConcepts(text: string, index: ConceptIndex): SearchConcept[] {
   const found: SearchConcept[] = [];
   let position = 0;
+  let gapStart = 0;
+  const qualifiers: string[] = [];
   while (position < text.length) {
     let matched = 0;
     for (let length = Math.min(index.longestChineseTerm, text.length - position); length >= 1; length -= 1) {
       const concepts = index.byTerm.get(text.slice(position, position + length));
       if (concepts) {
+        if (position > gapStart) qualifiers.push(text.slice(gapStart, position));
+        gapStart = position + length;
         found.push(...concepts);
         matched = length;
         break;
       }
     }
     position += matched || 1;
+  }
+  // Never silently reduce an unfamiliar specialty such as patent law
+  // to every lawyer. Keep unmatched terms, apart from conversational
+  // connectors, as evidence required on the actual listing.
+  if (found.some((concept) => concept.requires === isLawPractice)) {
+    if (gapStart < text.length) qualifiers.push(text.slice(gapStart));
+    for (const gap of qualifiers) {
+      const word = gap.replace(/我想|請問|推薦|附近|有沒有|能否|尋找|會說|會講|專業|好的|找|的|說|講|嗎|有|好/g, '');
+      if (word) found.push({ terms: [word], requires: (_business, listing) => listing.all.text.includes(word) });
+    }
   }
   return found;
 }
