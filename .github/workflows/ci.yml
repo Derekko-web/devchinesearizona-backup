@@ -180,6 +180,35 @@ jobs:
           cat "$log_file" >&2
           exit 1
 
+  verify-supported-lts:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: dev.chinesearizona.com/web
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.24.0
+          cache: npm
+          cache-dependency-path: dev.chinesearizona.com/web/package-lock.json
+      - name: Verify the supported runtime with a clean install
+        run: |
+          set -euo pipefail
+          node --version
+          npm ci
+          npm run verify
+      - name: Rehearse the private database in a disposable local cluster
+        run: |
+          set -euo pipefail
+          export PATH="$(pg_config --bindir):$PATH"
+          postgres --version
+          bash tests/sql/local-directory.sh
+
   playwright-e2e:
     runs-on: ubuntu-24.04
     # A non-secret loopback origin lets Playwright exercise the configured
@@ -260,6 +289,7 @@ jobs:
     needs:
       - changes
       - verify
+      - verify-supported-lts
       - playwright-e2e
       - python-scraper-tests
     if: ${{ always() }}
@@ -268,6 +298,7 @@ jobs:
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
           VERIFY_RESULT: ${{ needs.verify.result }}
+          LTS_RESULT: ${{ needs.verify-supported-lts.result }}
           PLAYWRIGHT_E2E_RESULT: ${{ needs.playwright-e2e.result }}
           PYTHON_SCRAPER_RESULT: ${{ needs.python-scraper-tests.result }}
           PYTHON_SCRAPER_REQUIRED: ${{ needs.changes.outputs.python_scraper }}
@@ -307,6 +338,7 @@ jobs:
 
           require_success "changes" "$CHANGES_RESULT"
           require_success "verify" "$VERIFY_RESULT"
+          require_success "verify-supported-lts" "$LTS_RESULT"
           require_success "playwright-e2e" "$PLAYWRIGHT_E2E_RESULT"
           require_success_when_needed "python-scraper-tests" "$PYTHON_SCRAPER_RESULT" "$PYTHON_SCRAPER_REQUIRED"
 
