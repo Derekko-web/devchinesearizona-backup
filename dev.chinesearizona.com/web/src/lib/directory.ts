@@ -35,7 +35,7 @@ import { getPublicDataClient, getDataServiceClient } from '@/lib/directory-datab
 import { isReadOnlyDirectory, directoryFixturesEnabled } from '@/lib/directory-mode';
 import { readDirectorySnapshot } from '@/lib/directory-snapshot';
 import { getBusinessHoursState, normalize } from '@/lib/directory-hours';
-import { compareFeaturedSignals, compareListingsByOwnerAndDetail } from '@/lib/directory-ranking';
+import { compareFeaturedSignals, compareLastUpdated, compareListingsByOwnerAndDetail } from '@/lib/directory-ranking';
 import {
   isPublicDirectoryBusiness,
   qualifiesForHomepageFeature,
@@ -455,7 +455,6 @@ function getSnapshotBusinesses(): Business[] {
     const business = rowToBusiness({
       ...row,
       id: row.slug,
-      last_updated: row.last_updated ?? snapshot.generatedAt,
       category: {
         slug: category.slug, name_en: category.name.en, name_zh_tw: category.name.zh,
         description_en: category.description.en, description_zh_tw: category.description.zh, icon: category.icon,
@@ -553,7 +552,7 @@ export function rowToBusiness(row: DirectoryBusinessRow): Business {
     rating: parseNumber(row.rating) ?? 0,
     reviewCount: row.review_count ?? 0,
     priceRange: row.price_range ?? undefined,
-    lastUpdated: row.last_updated ?? new Date().toISOString(),
+    lastUpdated: row.last_updated ?? '',
     status: row.status ?? 'pending_review',
     verificationState,
     hours: parseHoursRows(row.hours_json),
@@ -610,8 +609,8 @@ function sortBusinesses(
   }
 
   if (sort === 'newest') {
-    const updatedDelta = new Date(right.lastUpdated).getTime() - new Date(left.lastUpdated).getTime();
-    if (Number.isFinite(updatedDelta) && updatedDelta !== 0) {
+    const updatedDelta = compareLastUpdated(left, right);
+    if (updatedDelta !== 0) {
       return updatedDelta;
     }
   }
@@ -632,7 +631,7 @@ type DirectorySupabaseQuery = {
   in(column: string, values: readonly unknown[]): DirectorySupabaseQuery;
   limit(count: number): DirectorySupabaseQuery;
   neq(column: string, value: unknown): DirectorySupabaseQuery;
-  order(column: string, options: { ascending: boolean }): DirectorySupabaseQuery;
+  order(column: string, options: { ascending: boolean; nullsFirst?: boolean }): DirectorySupabaseQuery;
   overlaps(column: string, value: readonly unknown[]): DirectorySupabaseQuery;
 };
 
@@ -697,7 +696,7 @@ export function applyDirectoryQuerySort<T extends Pick<DirectorySupabaseQuery, '
   }
 
   if (sort === 'newest') {
-    return query.order('last_updated', { ascending: false }).order('slug', { ascending: true }) as unknown as T;
+    return query.order('last_updated', { ascending: false, nullsFirst: false }).order('slug', { ascending: true }) as unknown as T;
   }
 
   // No rating or review_count: those numbers are not from reviews on this site.

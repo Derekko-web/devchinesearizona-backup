@@ -8,6 +8,15 @@ import {
 import { hasOwnerClaim } from '@/lib/listing-trust';
 import type { Business, Locale } from '@/lib/types';
 
+// Undated listings follow dated ones. Treating an unknown date as a tie
+// with every known date can produce cycles when a third record is present.
+export function compareLastUpdated(left: Business, right: Business): number {
+  const a = Date.parse(left.lastUpdated);
+  const b = Date.parse(right.lastUpdated);
+  if (Number.isFinite(a) && Number.isFinite(b)) return b - a;
+  return Number(Number.isFinite(b)) - Number(Number.isFinite(a));
+}
+
 export function compareFeaturedSignals(left: Business, right: Business, usePaidPromotion = false): number {
   const mostPopularDelta = compareMostPopularDirectoryBusinesses(left, right);
   if (mostPopularDelta !== 0) {

@@ -52,6 +52,7 @@ import type {
   SortOption,
 } from '@/lib/types';
 import { compareMostPopularDirectoryBusinesses } from '@/lib/directory-highlights';
+import { compareLastUpdated } from '@/lib/directory-ranking';
 import { compareListingsByOwnerAndDetail, getDirectoryBusinesses, isPublicDirectoryBusiness } from '@/lib/directory';
 import { matchesLanguageFilter } from '@/lib/listing-trust';
 
@@ -399,7 +400,8 @@ function filterBusinesses(
 
   return filtered.sort((left, right) => {
     if (sort === 'newest') {
-      return new Date(right.lastUpdated).getTime() - new Date(left.lastUpdated).getTime();
+      const updatedDelta = compareLastUpdated(left, right);
+      if (updatedDelta !== 0) return updatedDelta;
     }
 
     const mostPopularDelta = compareMostPopularDirectoryBusinesses(left, right);

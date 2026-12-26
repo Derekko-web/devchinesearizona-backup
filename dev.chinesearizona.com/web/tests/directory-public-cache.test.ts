@@ -131,8 +131,22 @@ describe('shared public directory rows', () => {
     await getDirectoryPage({ ...filters, sort: 'newest' });
     await getDirectoryPage(filters, 1, 24, { excludeSlug: 'beyond-cap' });
     expect(reads[3].get('order')).toBe('name_en.asc,slug.asc');
-    expect(reads[4].get('order')).toBe('last_updated.desc,slug.asc');
+    expect(reads[4].get('order')).toBe('last_updated.desc.nullslast,slug.asc');
     expect(reads[5].get('slug')).toBe('neq.beyond-cap');
+  });
+
+  it('puts missing and invalid dates after real dates in every input order', async () => {
+    const a = row('a', { last_updated: '2026-01-01T00:00:00Z' });
+    const b = row('b', { last_updated: 'unknown' });
+    const c = row('c', { last_updated: '2026-02-01T00:00:00Z' });
+    const d = row('d', { last_updated: null });
+    const e = row('e', { last_updated: '' });
+    for (const input of [[a, b, c, d, e], [c, a, b, e, d], [d, e, b, c, a]]) {
+      rows = input;
+      invalidateDirectoryCache();
+      const page = await getDirectoryPage({ city: 'Mesa', sort: 'newest' }, 1, 10, { site });
+      expect(slugs(page.businesses)).toEqual(['c', 'a', 'b', 'd', 'e']);
+    }
   });
 
   it.each(['en', 'zh'] as const)('keeps tied branches on the same pages for %s regardless of input order', async (locale) => {
