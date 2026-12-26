@@ -184,12 +184,18 @@ async function fetchEnglishTranslationBatch(texts: string[]): Promise<string[]> 
   return parts;
 }
 
+// Private installations and emergency exports must work without a live
+// translator. Prefer the saved translation, then the supplied source text.
+function onlineTranslationAllowed() {
+  return !['local', 'snapshot'].includes(process.env.DIRECTORY_SOURCE ?? '');
+}
+
 async function resolveChineseTranslations(texts: string[]): Promise<Map<string, string>> {
   const cache = await loadTranslationCacheState(chineseTranslationState);
   const uniqueTexts = Array.from(new Set(texts.filter(Boolean)));
   const missingTexts = uniqueTexts.filter((text) => !cache[cacheKey(text)]);
 
-  if (missingTexts.length > 0) {
+  if (missingTexts.length > 0 && onlineTranslationAllowed()) {
     const translatedTexts: string[] = [];
     let batch: string[] = [];
     let batchLength = 0;
@@ -238,7 +244,7 @@ async function resolveEnglishTranslations(texts: string[]): Promise<Map<string, 
   const uniqueTexts = Array.from(new Set(texts.filter(Boolean)));
   const missingTexts = uniqueTexts.filter((text) => !cache[cacheKey(text)]);
 
-  if (missingTexts.length > 0) {
+  if (missingTexts.length > 0 && onlineTranslationAllowed()) {
     const translatedTexts: string[] = [];
     let batch: string[] = [];
     let batchLength = 0;

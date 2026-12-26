@@ -1,0 +1,30 @@
+{
+  "kind": "published-radar",
+  "site": "arizona",
+  "version": 1,
+  "articles": [{
+    "id": "synthetic-legacy",
+    "slug": "synthetic-legacy",
+    "lane": "community",
+    "title": { "en": "Synthetic archive entry", "zh": "模擬存檔" },
+    "excerpt": { "en": "Archive test only", "zh": "僅供存檔測試" },
+    "body": [{ "en": "This is a previous fixture.", "zh": "這是先前的測試資料。" }],
+    "heroImage": "https://images.example.org/legacy.webp",
+    "heroImagePolicy": "source_allowed",
+    "category": "news",
+    "freshnessTier": "archive",
+    "sourcePolicy": "summary_link",
+    "sourceType": "local_media",
+    "sourceName": "Test archive",
+    "sourceUrl": "https://news.example.org/legacy",
+    "sourceLinks": [],
+    "relatedCategorySlugs": [],
+    "ctaBusinessSlugs": [],
+    "personaTargets": [],
+    "publishedAt": "2024-01-01T19:00:00.000Z",
+    "updatedAt": "2024-01-02T19:00:00.000Z",
+    "lastCheckedAt": "2024-01-03T19:00:00.000Z",
+    "isPublished": true,
+    "aiGeneratedSummary": false
+  }]
+}
