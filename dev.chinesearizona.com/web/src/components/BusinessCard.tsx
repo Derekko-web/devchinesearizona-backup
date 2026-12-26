@@ -93,7 +93,7 @@ export function BusinessCard({
     'relative z-10 inline-flex min-h-11 items-center gap-1.5 rounded-[12px] border border-[#dfd0c0] bg-white px-3 py-1.5 text-sm font-semibold text-[#5f4c40] transition-colors hover:border-brand-200 hover:text-brand-700';
 
   return (
-    <article data-contact-business={business.slug} className="group relative flex flex-col gap-3 rounded-[18px] border border-[#e3d3c2] bg-[#fffdfa] p-4 shadow-[0_20px_48px_-44px_rgba(74,49,27,0.54)] transition-colors hover:border-brand-200">
+    <article data-contact-business={business.slug} className="group relative flex min-w-0 flex-col gap-3 [overflow-wrap:anywhere] rounded-[18px] border border-[#e3d3c2] bg-[#fffdfa] p-4 shadow-[0_20px_48px_-44px_rgba(74,49,27,0.54)] transition-colors hover:border-brand-200">
       <div className="flex items-start gap-3">
         {photo ? (
           <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-[14px] bg-[#eadccb] sm:h-20 sm:w-20">

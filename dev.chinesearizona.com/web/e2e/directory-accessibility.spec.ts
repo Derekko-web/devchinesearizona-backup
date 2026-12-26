@@ -3,7 +3,7 @@ import axe from 'axe-core';
 
 // Run against the isolated fixture server in CI, or an already running private
 // rehearsal at PLAYWRIGHT_BASE_URL. No sign-in, mail, analytics or live forms.
-for (const width of [390, 1366]) {
+for (const width of [320, 390, 1366]) {
   for (const language of ['en', 'zh']) {
     test(`reader pages render and have accessible text and links (${language}, ${width}px)`, async ({ page, baseURL }) => {
       const errors: string[] = [];
@@ -16,7 +16,12 @@ for (const width of [390, 1366]) {
       });
 
       const prefix = language === 'zh' ? '/zh' : '';
-      for (const path of [prefix || '/', prefix + '/business']) {
+      // The privacy disclosure prints a long URL. Check actual reflow as well
+      // as the small update dates on all three policies linked in the footer.
+      const paths = width === 320
+        ? ['/privacy', '/terms', '/editorial-policy'].map((path) => prefix + path)
+        : [prefix || '/', prefix + '/business'];
+      for (const path of paths) {
         const response = await page.goto(path);
         expect(response?.status()).toBe(200);
         await expect(page.locator('main h1').first()).toBeVisible();

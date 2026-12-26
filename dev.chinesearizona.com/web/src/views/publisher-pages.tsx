@@ -38,7 +38,7 @@ export async function PublisherPageView({
               {page.description}
             </p>
             {page.updatedLabel ? (
-              <p className="mt-5 text-sm font-medium text-[#8a7668]">{page.updatedLabel}</p>
+              <p className="mt-5 text-sm font-medium text-[#6f5d51]">{page.updatedLabel}</p>
             ) : null}
           </div>
 
@@ -174,7 +174,7 @@ function renderLinkedText(value: string) {
       {value.slice(0, index)}
       <a
         href={googlePartnerUrl}
-        className="font-semibold text-brand-700 underline decoration-brand-300 underline-offset-4"
+        className="[overflow-wrap:anywhere] font-semibold text-brand-700 underline decoration-brand-300 underline-offset-4"
         rel="noreferrer"
         target="_blank"
       >
