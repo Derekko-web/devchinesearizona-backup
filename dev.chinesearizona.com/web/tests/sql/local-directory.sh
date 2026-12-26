@@ -7,6 +7,9 @@ unset PGHOSTADDR PGUSER PGDATABASE PGSERVICE PGSERVICEFILE PGPORT PGOPTIONS PGPA
 tmp="$(mktemp -d /tmp/directory-test.XXXXXXXX)"
 export PGHOST="$tmp" PGUSER=postgres PGPORT=55483 PGDATABASE=postgres PGDATA="$tmp/data"
 cleanup() {
+  if [[ -f "$tmp/replacement/data/postmaster.pid" ]]; then
+    pg_ctl -D "$tmp/replacement/data" -m fast -w stop > /dev/null || return
+  fi
   if [[ -f "$PGDATA/postmaster.pid" ]]; then
     pg_ctl -D "$PGDATA" -m fast -w stop > /dev/null || return
   fi
@@ -21,6 +24,46 @@ psql_cmd() {
   psql -X -qAt -v ON_ERROR_STOP=1 "$@"
 }
 dir=scripts/directory
+
+# The first restore above uses the source cluster's existing roles. Rebuild them
+# independently here, after the synthetic transfer has populated empty_copy.
+restore_private_fixture() (
+  local fresh="$tmp/replacement"
+  local archive="$tmp/after-copy.dump"
+  pg_dump --format=custom --file="$archive" empty_copy
+  mkdir -m 700 "$fresh"
+  unset PGSERVICEFILE
+  export PGHOST="$fresh" PGDATA="$fresh/data" PGDATABASE=postgres
+  initdb --encoding=UTF8 --locale=C --auth-host=reject --auth-local=trust \
+    -D "$PGDATA" -U postgres > /dev/null
+  pg_ctl -D "$PGDATA" -o "-c listen_addresses='' -k $fresh -p $PGPORT -c unix_socket_permissions=0700" \
+    -l "$fresh/server.log" -w start > /dev/null
+  [[ "$(psql_cmd -c 'show data_directory')" == "$(cd "$PGDATA" && pwd -P)" ||
+     "$(psql_cmd -c 'show data_directory')" == "$PGDATA" ]]
+  createdb -T template0 cold_copy
+  # Without the service roles a restore must fail atomically, even after
+  # pg_restore starts creating objects. Never drop owner or ACL restoration.
+  if pg_restore --exit-on-error --single-transaction --dbname=cold_copy "$archive" \
+      > "$fresh/missing-roles.log" 2>&1; then
+    echo "Restore unexpectedly succeeded without service roles." >&2
+    exit 1
+  fi
+  [[ "$(psql_cmd -d cold_copy -c "select to_regnamespace('auth') is null
+    and not exists(select from pg_tables where schemaname='public')")" == t ]]
+  # init-roles also creates a schema. Run it in the maintenance database so
+  # the application database remains empty for the archive's schema section.
+  psql_cmd -d postgres -f "$dir/init-roles.sql"
+  pg_restore --exit-on-error --single-transaction --dbname=cold_copy "$archive"
+  export PGDATABASE=cold_copy
+  psql_cmd -f tests/sql/clean-restore.sql
+  [[ "$(psql_cmd -U directory_api -c 'set role service_role; select public.directory_write_ready()')" == t ]]
+  if psql_cmd -U directory_api -c 'select count(*) from public.businesses' 2>/dev/null; then exit 1; fi
+  if psql_cmd -U directory_api -c 'set role service_role; select count(*) from auth.users' 2>/dev/null; then exit 1; fi
+  if psql_cmd -U directory_api -c 'set role service_role; delete from public.businesses where false' 2>/dev/null; then exit 1; fi
+  [[ "$(psql_cmd -U supabase_auth_admin -c 'show search_path')" == auth ]]
+  echo "Fresh cluster restore, account continuity, service role boundaries and atomic refusal passed."
+)
+
 for suite in directory-corrections claim-review directory-checkout directory-metrics; do
   psql_cmd -f "tests/sql/$suite.sql" > "$tmp/$suite.log"
   [[ "$(psql_cmd -c "select count(*) from pg_tables where schemaname = 'public'")" == 0 ]]
@@ -115,5 +158,6 @@ if [[ ${1:-} == --copy ]]; then
   export PGSERVICEFILE="$tmp/pg_service.conf"
   printf '[directory_source]\ndbname=postgres\n[directory_target]\ndbname=empty_copy\n' > "$PGSERVICEFILE"
   python3 -B tests/sql/directory-copy.py
+  restore_private_fixture
 fi
 echo "Local PostgreSQL schema, intake, permissions and restore passed."
