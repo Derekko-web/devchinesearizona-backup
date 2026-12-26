@@ -29,7 +29,11 @@ export async function POST(request: NextRequest) {
       sessionId?: string;
     };
 
-    if (!body.businessId || !body.campaignId || !body.eventType || !body.pagePath || !body.sessionId) {
+    if (typeof body?.businessId !== 'string' || !body.businessId || body.businessId.length > 80 ||
+        typeof body.campaignId !== 'string' || !body.campaignId || body.campaignId.length > 80 ||
+        (body.eventType !== 'impression' && body.eventType !== 'click') ||
+        typeof body.pagePath !== 'string' || !/^\/[a-z0-9/-]{1,240}$/i.test(body.pagePath) ||
+        typeof body.sessionId !== 'string' || !/^[a-z0-9_-]{1,80}$/i.test(body.sessionId)) {
       return NextResponse.json(
         {
           message:
@@ -50,18 +54,12 @@ export async function POST(request: NextRequest) {
       visitorAddress,
     });
 
-    return NextResponse.json(result);
-  } catch (error) {
+    // This is a public tracking endpoint. Only acknowledge the event.
+    return NextResponse.json({ recorded: result.recorded, billed: result.billed });
+  } catch {
     return NextResponse.json(
-      {
-        message:
-          error instanceof Error
-            ? error.message
-            : locale === 'zh'
-              ? '目前無法記錄贊助事件。'
-              : 'Unable to record the sponsored placement event right now.',
-      },
-      { status: 400 }
+      { message: locale === 'zh' ? '目前無法記錄贊助事件。' : 'Unable to record the sponsored placement event right now.' },
+      { status: 503 }
     );
   }
 }
