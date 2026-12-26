@@ -35,9 +35,8 @@ export async function GET() {
   const readOnly = isReadOnlyDirectory();
   const local = isLocalDirectory();
   const login = authLoginOptions();
-  const authRequired = local && Boolean(envValue('LOCAL_AUTH_PORT') || envValue('NEXT_PUBLIC_AUTH_ORIGIN') || login.emailDelivery || login.googleLogin);
   const [authReady, writesReady] = await Promise.all([
-    authRequired ? probeLocalAuth() : false,
+    local ? probeLocalAuth() : false,
     local ? probeLocalDirectoryWrites() : false,
   ]);
   const snapshot = readOnly ? getSnapshotInfo() : null;
@@ -56,7 +55,7 @@ export async function GET() {
     ...(local ? {
       localImages: check('Local business image storage is configured.', await localImageStorageReady(), Boolean(envValue('DIRECTORY_IMAGE_ROOT'))),
       writes: check(writesReady ? 'Directory write roles and migrations are ready.' : 'Directory write capabilities are missing.', writesReady),
-      accountService: check(authReady ? 'Local account service answered.' : 'Local accounts are disabled or unavailable.', authReady, authRequired),
+      accountService: check(authReady ? 'Local account service answered.' : 'Local accounts are disabled or unavailable.', authReady),
       postgres: check(supabaseProbe.message, supabaseProbe.ok),
       stableAnalyticsKey: check('A separate visitor digest key is set.', Boolean(envValue('DIRECTORY_VISITOR_KEY')), false),
     } : {

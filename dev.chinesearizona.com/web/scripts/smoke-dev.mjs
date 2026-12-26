@@ -7,7 +7,7 @@ const DEFAULT_TIMEOUT_MS = 15_000;
 const MIN_CITY_DIRECTORY_COUNT = 200;
 const REQUIRED_DIRECTORY_PROBES = {
   database: ['supabasePublic', 'supabaseReachable'],
-  local: ['postgres', 'writes'],
+  local: ['postgres', 'writes', 'accountService'],
   snapshot: ['publicSnapshot'],
 };
 

@@ -15,6 +15,8 @@ beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), 'ca-'));
   socket = join(directory, 'db');
   vi.stubEnv('DIRECTORY_SOURCE', 'local');
+  vi.stubEnv('LOCAL_AUTH_PORT', undefined);
+  vi.stubEnv('NEXT_PUBLIC_AUTH_ORIGIN', undefined);
   vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'https://chinesearizona.com');
   vi.stubEnv('DIRECTORY_REST_SOCKET', socket);
   vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://previous-host.invalid');
@@ -75,9 +77,14 @@ describe('local PostgreSQL transport', () => {
         res.end(req.url?.includes('directory_write_ready') ? 'true' : '[{"slug":"test"}]');
       });
     });
+    vi.stubEnv('LOCAL_AUTH_PORT', '44888');
+    vi.stubEnv('NEXT_PUBLIC_AUTH_ORIGIN', 'https://chinesearizona.com');
+    const auth = vi.fn(async () => Response.json({ name: 'GoTrue' }));
+    vi.stubGlobal('fetch', auth);
     const response = await GET();
+    expect(auth).toHaveBeenCalledWith('http://127.0.0.1:44888/health', expect.any(Object));
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ ok: true, mode: 'local', readOnly: false, checks: { postgres: { ok: true } } });
+    expect(await response.json()).toMatchObject({ ok: true, mode: 'local', readOnly: false, checks: { postgres: { ok: true }, accountService: { required: true, ok: true } } });
     const client = getDataServiceClient();
     expect(client).toBeTruthy();
     const result = await client!.from('businesses').insert({ slug: 'test' }).select('slug');
@@ -91,6 +98,27 @@ describe('local PostgreSQL transport', () => {
     expect(seen[1].headers.apikey).toBeUndefined();
     expect(JSON.stringify(seen)).not.toContain('unused-in-local-mode');
   });
+
+  it.each([undefined, 'https://different.example', 'https://chinesearizona.com'])(
+    'rejects an unconfigured, mismatched or unavailable account service (%s) with healthy data',
+    async (origin) => {
+      await listen((request, res) => {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(request.url?.includes('directory_write_ready') ? 'true' : '[{"slug":"test"}]');
+      });
+      vi.stubEnv('NEXT_PUBLIC_AUTH_ORIGIN', origin);
+      if (origin) vi.stubEnv('LOCAL_AUTH_PORT', '44888');
+      const auth = vi.fn(async () => Response.json({ name: 'unavailable' }, { status: 503 }));
+      vi.stubGlobal('fetch', auth);
+
+      const response = await GET();
+      expect(response.status).toBe(503);
+      expect(await response.json()).toMatchObject({ ok: false, checks: {
+        postgres: { ok: true }, writes: { ok: true }, accountService: { required: true, ok: false },
+      } });
+      expect(auth).toHaveBeenCalledTimes(origin === 'https://chinesearizona.com' ? 1 : 0);
+    }
+  );
 
   it('fails readiness when reads still work but write grants or review migrations are missing', async () => {
     await listen((req, res) => {

@@ -141,7 +141,7 @@ export_release_env() {
     sha="$name"
   fi
   if [ -f "$RELEASES_DIR/$name/.build-time" ]; then
-    build_time="$(cat "$RELEASES_DIR/$name/.build-time")"
+    build_time="$(cat "$RELEASES_DIR/$name/.build-time")" || return 1
   fi
 
   export GIT_SHA="$sha"
@@ -206,9 +206,9 @@ build_release() {
 
   log "Building $sha in $release while the live site keeps serving."
   if ! (
-    cd "$release"
-    export_runtime_env
-    export_release_env "$sha"
+    cd "$release" || exit 1
+    export_runtime_env || exit 1
+    export_release_env "$sha" || exit 1
     # set -e is off inside `if !`, so chain the steps explicitly.
     directory_release_settings prepare "$sha" &&
       npm ci && npm run build &&
@@ -221,31 +221,51 @@ build_release() {
   touch "$release/.deploy-complete"
 }
 
+check_release() {
+  local name="$1" release="$RELEASES_DIR/$1"
+  if is_legacy "$name"; then
+    [ -f "$release/node_modules/next/dist/bin/next" ]
+    return
+  fi
+  [ -f "$release/.deploy-complete" ] && [ -s "$release/.build-time" ] &&
+    [ -s "$release/.next/BUILD_ID" ] && [ -f "$release/node_modules/next/dist/bin/next" ] &&
+    [ -f "$release/main-ecosystem.config.cjs" ] || return 1
+  case "$DIRECTORY_SOURCE" in
+    snapshot|local)
+      # Exercise the exact cached or newly built candidate, including on recovery.
+      # Never log the private environment, data paths or internal Next diagnostics.
+      (
+        cd "$release" || exit 1
+        export_runtime_env || exit 1
+        export_release_env "$name" || exit 1
+        node scripts/directory/check-release.mjs >/dev/null 2>&1
+      ) || return 1
+      ;;
+  esac
+}
+
 point_current_at() {
   local name="$1"
-  ln -sfn "releases/$name" "$CURRENT_LINK"
   if [ -f "$RELEASES_DIR/$name/main-ecosystem.config.cjs" ]; then
-    cp "$RELEASES_DIR/$name/main-ecosystem.config.cjs" "$PM2_CONFIG"
+    cp "$RELEASES_DIR/$name/main-ecosystem.config.cjs" "$PM2_CONFIG" || return 1
   fi
-  if [ ! -f "$PM2_CONFIG" ]; then
-    fail "Missing $PM2_CONFIG."
-  fi
+  [ -f "$PM2_CONFIG" ] || return 1
+  ln -sfn "releases/$name" "$CURRENT_LINK" || return 1
+  [ "$(link_name "$CURRENT_LINK")" = "$name" ] || return 1
   log "current -> releases/$name"
 }
 
 restart_app() {
   local name="$1"
-  export_runtime_env
-  export_release_env "$name"
+  export_runtime_env || return 1
+  export_release_env "$name" || return 1
   # delete + start so pm2 resolves `current` again. A reload can keep the old
   # working directory. In fork mode both cost the same short restart.
-  # `9>&-` keeps the build lock out of a pm2 daemon that pm2 may spawn here;
-  # a daemon holding it would block every later build.
+  # `9>&-` keeps the build lock out of a pm2 daemon that pm2 may spawn here.
   if pm2 describe "$PM2_APP" >/dev/null 2>&1 9>&-; then
-    pm2 delete "$PM2_APP" 9>&-
+    pm2 delete "$PM2_APP" 9>&- || return 1
   fi
-  pm2 start "$PM2_CONFIG" --only "$PM2_APP" 9>&-
-  pm2 save 9>&-
+  pm2 start "$PM2_CONFIG" --only "$PM2_APP" 9>&- || return 1
 }
 
 health_git_sha() {
@@ -301,7 +321,7 @@ smoke_release() {
     skip_city_domains=0
   fi
   (
-    cd "$RELEASES_DIR/$name"
+    cd "$RELEASES_DIR/$name" || exit 1
     SMOKE_BASE_URL="$SITE_URL" \
       SMOKE_SKIP_PUBLIC_DOMAINS="$skip_city_domains" \
       SMOKE_EXPECTED_GIT_SHA="$name" \
@@ -313,7 +333,9 @@ go_live() {
   local name="$1"
   point_current_at "$name" || return 1
   restart_app "$name" || return 1
-  wait_until_serving "$name" && smoke_release "$name"
+  wait_until_serving "$name" || return 1
+  smoke_release "$name" || return 1
+  pm2 save 9>&- || return 1
 }
 
 repair_local_articles() {
@@ -361,13 +383,28 @@ cmd_deploy() {
   require_sha "$sha"
   acquire_build_lock
   bootstrap
+  before="$(link_name "$CURRENT_LINK")"
+  # build_release removes incomplete folders. Never rebuild a serving folder.
+  if [ "$before" = "$sha" ] && [ ! -f "$RELEASES_DIR/$sha/.deploy-complete" ]; then
+    fail "Current release lacks its build marker. The live site was not touched."
+  fi
   build_release "$sha"
   # Reject a cached build with changed settings before moving the live link.
   directory_release_settings activate "$sha" || fail "Review the release settings and use a fresh build. The live site was not touched."
 
-  before="$(link_name "$CURRENT_LINK")"
   if [ -n "$before" ] && [ "$before" != "$sha" ] && ! (directory_release_settings restore "$before"); then
     fail "Cannot verify the rollback settings for $before. The live site was not touched."
+  fi
+
+  check_release "$sha" || fail "Candidate build or directory readiness failed. The live site was not touched."
+
+  if [ "$before" = "$sha" ]; then
+    export_runtime_env
+    export_release_env "$sha"
+    wait_until_serving "$sha" && smoke_release "$sha" ||
+      fail "The current release failed its recheck. PM2 was not restarted."
+    log "Rechecked $sha without a restart."
+    return 0
   fi
 
   # `previous` only moves once the new release passes its checks.
@@ -387,7 +424,7 @@ cmd_deploy() {
   fi
 
   log "Deploy of $sha failed its checks; switching back to $before."
-  if directory_release_settings restore "$before" && go_live "$before"; then
+  if directory_release_settings restore "$before" && check_release "$before" && go_live "$before"; then
     log "Switched back to $before. The site is serving the release it had before this deploy."
   else
     log "The switch back to $before also failed its checks. Check $SITE_URL now."
@@ -426,6 +463,7 @@ cmd_rollback() {
   log "Rolling back from $current to $target."
   # A rollback restores the old build's choices after a shared env change.
   directory_release_settings restore "$target" || fail "Missing or invalid settings for $target. The live site was not touched."
+  check_release "$target" || fail "Rollback build or directory readiness failed. The live site was not touched."
   if ! go_live "$target"; then
     fail "Rollback to $target failed its checks. Check $SITE_URL now."
   fi

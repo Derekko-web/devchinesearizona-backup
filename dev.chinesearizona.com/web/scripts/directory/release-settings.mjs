@@ -1,6 +1,6 @@
 // Called from the verified release's web directory. Never source an environment
 // file in a shell or forward its contents to npm, PM2, or the workflow log.
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { parseEnv } from 'node:util';
 
@@ -44,17 +44,31 @@ function saved(file) {
 function resolve(action, file) {
   if (action === 'restore') return saved(file);
   const settings = configured();
+  // Never replace a known release's rollback settings, even on a rebuild.
+  let existing;
+  try {
+    existing = saved(file);
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  if (existing && JSON.stringify(existing) !== JSON.stringify(settings)) throw new Error();
   if (action === 'prepare') return settings;
   if (action === 'record') {
     const built = checked(...keys.map((key) => process.env[key] ?? ''));
     if (JSON.stringify(built) !== JSON.stringify(settings)) throw new Error();
+    if (existing) return settings;
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
     const candidate = file + '.' + process.pid;
     writeFileSync(candidate, JSON.stringify(settings) + '\n', { mode: 0o600, flag: 'wx' });
-    renameSync(candidate, file);
+    // Publish atomically without clobbering a record created concurrently.
+    try {
+      linkSync(candidate, file);
+    } finally {
+      unlinkSync(candidate);
+    }
     return settings;
   }
-  if (action === 'activate' && JSON.stringify(saved(file)) === JSON.stringify(settings)) {
+  if (action === 'activate' && existing) {
     return settings;
   }
   throw new Error();

@@ -67,6 +67,20 @@ describe('deployment directory settings', () => {
     expect(existsSync(record)).toBe(false);
   });
 
+  it('keeps an existing record immutable even if settings change after prepare', () => {
+    const env = { DIRECTORY_SOURCE: 'snapshot', SMOKE_MIN_DIRECTORY_COUNT: '25' };
+    set('DIRECTORY_SOURCE=snapshot\nSMOKE_MIN_DIRECTORY_COUNT=25');
+    expect(run('record', env).status).toBe(0);
+    const original = readFileSync(record, 'utf8');
+    expect(run('record', env).status).toBe(0);
+    expect(run('activate').status).toBe(0);
+    set('DIRECTORY_SOURCE=local\nSMOKE_MIN_DIRECTORY_COUNT=25');
+    expect(run('prepare').status).toBe(1);
+    expect(run('record', { ...env, DIRECTORY_SOURCE: 'local' }).status).toBe(1);
+    expect(run('restore').stdout).toBe('snapshot|snapshot|25\n');
+    expect(readFileSync(record, 'utf8')).toBe(original);
+  });
+
   it('checks for mid-build changes and validates a restored record before returning values to bash', () => {
     const built = { DIRECTORY_SOURCE: 'local', SMOKE_MIN_DIRECTORY_COUNT: '99' };
     set('DIRECTORY_SOURCE=snapshot\nSMOKE_MIN_DIRECTORY_COUNT=99');

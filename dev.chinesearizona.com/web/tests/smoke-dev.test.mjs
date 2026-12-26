@@ -166,7 +166,7 @@ describe('Arizona release mode checks', () => {
     ...common,
     mode: 'local',
     readOnly: false,
-    checks: { postgres: passing, writes: passing, accountService: paused },
+    checks: { postgres: passing, writes: passing, accountService: passing },
   };
   const snapshot = {
     ...common,
@@ -212,6 +212,9 @@ describe('Arizona release mode checks', () => {
     ['optional writes', { checks: { postgres: passing, writes: { ok: true, required: false } } }],
     ['missing postgres', { checks: { writes: passing } }],
     ['failed postgres', { checks: { postgres: { ok: false, required: true }, writes: passing } }],
+    ['missing account check', { checks: { postgres: passing, writes: passing } }],
+    ['optional account check', { checks: { ...local.checks, accountService: { ok: true, required: false } } }],
+    ['disabled accounts', { checks: { ...local.checks, accountService: paused } }],
     ['required account outage', {
       checks: { ...local.checks, accountService: { ok: false, required: true } },
     }],

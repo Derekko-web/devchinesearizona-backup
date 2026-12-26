@@ -69,10 +69,11 @@ can run the legacy checks but cannot qualify a new source. Keep the existing pro
 release workflow and approvals. The job checks the deployed SHA as well as the approved
 directory settings. The other cities keep their existing checks.
 
-On a successful build the workflow records only the three validated settings in
+For each build the workflow records only the three validated settings in
 `directory-releases/<sha>.json` under that site's private runtime data root. Keep the
-record with the corresponding release through the rollback window. A cached production
-build whose settings have changed cannot be promoted again. Build a new reviewed SHA.
+record with the corresponding release through the rollback window. The release record is immutable. A changed source, expected mode or minimum
+requires a fresh reviewed SHA. Both workflows recheck the serving SHA without a rebuild
+or restart when these settings match. A conflicting repeat deployment stops.
 Browser-visible settings such as a changed public origin also require a fresh build.
 
 Before changing source, verify the previous backend and its access settings will still work
@@ -83,6 +84,41 @@ count from that build's record. A pre-selector release reverts to its hosted def
 If other environment settings changed incompatibly, restore the matching private
 configuration through the approved environment procedure before rolling back. Confirm the
 restored SHA, health, directory count and account availability afterward.
+
+## First use and recovery
+
+1. Keep dev and production separate. Stage the approved export outside Git and the document
+   root under each site's service identity. Use a private, absolute, persistent
+   `DIRECTORY_SNAPSHOT_PATH` in its approved environment file. Retain the prior configuration
+   and any files needed for rollback. A release never uploads an export or changes account,
+   billing, email or database configuration.
+2. For a first read-only release, set `DIRECTORY_SOURCE=snapshot`,
+   `SMOKE_EXPECTED_DIRECTORY_MODE=snapshot` and a reviewed `SMOKE_MIN_DIRECTORY_COUNT`
+   for the publicly visible set. Use a fresh reviewed commit. For a full private release,
+   use `local` for both mode values, follow [local-directory.md](local-directory.md) and
+   qualify the real account service and providers first.
+3. Keep the normal verified-main dev deployment and protected production approval.
+   Both run `node scripts/directory/check-release.mjs` for snapshot and local candidates
+   after the build, before restarting PM2. It uses an ephemeral loopback listener with
+   a request token. It verifies the build manifest’s deployment ID against the target SHA.
+   It checks the candidate’s actual health and rendered English and
+   Chinese listing counts using synthetic GET requests. It follows no redirects. A local
+   release needs writable PostgreSQL and a responding same-origin GoTrue service. A
+   snapshot needs a valid current file, paused writes and both read-only notices.
+   The public smoke checks still run after activation. PM2 saves only after they pass.
+4. A pre-selector release can revert to its hosted defaults. For an existing selector-based
+   release, preserve its original settings record. A missing or conflicting record stops
+   the operation. Restore a verified original record from a protected backup. Do not guess
+   values or overwrite it. A snapshot or local rollback also needs the preflight command
+   in the target build, its working dependencies and compatible private runtime settings.
+   When an older target lacks these, prepare a fresh reviewed recovery build with that
+   command before the switch.
+5. Dev still builds in its existing checkout. A failed preparation attempts to restore
+   the prior checkout and any replaced build without restarting PM2. An activation failure
+   rebuilds the previous version, verifies it and restarts only after all steps succeed.
+   A failed recovery or stale SHA requires operator review. Keep writes paused, reconcile
+   any accepted changes, and verify the actual serving SHA, dependency files and settings
+   before retrying. A failed recovery does not certify continued availability.
 
 ## Check the intended release mode manually
 
@@ -114,8 +150,8 @@ checks and cannot certify the backend. Never infer the promotion target from the
 response. Omit `SMOKE_SKIP_PUBLIC_DOMAINS` for the normal cross-domain release check.
 
 - `local` requires a writable directory and passing required PostgreSQL and write capability
-  probes. A healthy read-only export fails this gate. Account service checks apply whenever
-  required by the deployment.
+  probes. It also requires the account service to be configured and responsive.
+  A healthy read-only export fails this gate.
 - `snapshot` requires a current, nonempty export, paused writes and the read-only notice in
   both languages. GET requests to `/add-business` and `/api/directory/inquiries` must return
   the expected 503 messages with a positive Retry-After delay. No form or lead is submitted.

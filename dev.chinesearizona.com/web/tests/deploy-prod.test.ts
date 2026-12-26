@@ -23,10 +23,10 @@ const stubs: Record<string, string> = {
   npm: `#!/usr/bin/env bash
 echo "npm $* sha=\${SMOKE_EXPECTED_GIT_SHA:-\${GIT_SHA:-}} base=\${SMOKE_BASE_URL:-} skip=\${SMOKE_SKIP_PUBLIC_DOMAINS:-} storage=\${RADAR_STORAGE_MODE:-unset} source=\${DIRECTORY_SOURCE:-default} mode=\${SMOKE_EXPECTED_DIRECTORY_MODE:-default} floor=\${SMOKE_MIN_DIRECTORY_COUNT:-default}" >> "$STUB_LOG"
 case "$1 \${2:-}" in
-  "ci "*) mkdir -p node_modules ;;
+  "ci "*) mkdir -p node_modules/next/dist/bin; touch node_modules/next/dist/bin/next ;;
   "run build")
     if [ "$(basename "$PWD")" = "\${FAIL_BUILD_SHA:-none}" ]; then exit 1; fi
-    mkdir -p .next ;;
+    mkdir -p .next; echo synthetic > .next/BUILD_ID ;;
   "run smoke:dev")
     if [ "$SMOKE_EXPECTED_GIT_SHA" = "\${FAIL_SMOKE_SHA:-none}" ]; then exit 1; fi ;;
 esac
@@ -103,6 +103,12 @@ function releaseWithSettings(label: string) {
   const selector = 'scripts/directory/release-settings.mjs';
   writeFile(path.join(repoDir, 'dev.chinesearizona.com', 'web', selector),
     fs.readFileSync(path.join(process.cwd(), selector), 'utf8'));
+  writeFile(path.join(repoDir, 'dev.chinesearizona.com', 'web', 'scripts/directory/check-release.mjs'), `
+    import { appendFileSync } from 'node:fs';
+    const { STUB_LOG, DIRECTORY_SOURCE, GIT_SHA, FAIL_CHECK_SHA } = process.env;
+    appendFileSync(STUB_LOG, 'check ' + GIT_SHA + ' ' + DIRECTORY_SOURCE + '\\n');
+    if (FAIL_CHECK_SHA === GIT_SHA) process.exit(1);
+  `);
   return commit(label);
 }
 
@@ -278,8 +284,21 @@ describe('deploy-prod.sh deploy', () => {
     deploy(shas[0]);
 
     expect(stubLog().match(/^npm ci/gm)).toHaveLength(1);
+    expect(stubLog().match(/^pm2 start/gm)).toHaveLength(1);
+    expect(stubLog().match(/^npm run smoke:dev/gm)).toHaveLength(2);
     expect(link('current')).toBe(`releases/${shas[0]}`);
     expect(link('previous')).toBe(`releases/${LEGACY}`);
+  });
+
+  it('never clears an incomplete folder that is still serving', () => {
+    deploy(shas[0]);
+    const before = stubLog();
+    fs.unlinkSync(path.join(release(shas[0]), '.deploy-complete'));
+    const result = run(['deploy', shas[0]]);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('lacks its build marker');
+    expect(stubLog()).toBe(before);
+    expect(fs.existsSync(path.join(release(shas[0]), '.next', 'BUILD_ID'))).toBe(true);
   });
 
   it('keeps the three newest releases plus current and previous', () => {
@@ -368,6 +387,50 @@ describe('production directory release settings', () => {
     expect(run(['rollback']).status).toBe(0);
     expect(smokes().at(-1)).toContain('source=local mode=local floor=200');
     expect(stubLog().match(/^npm run build/gm)).toHaveLength(2);
+  });
+
+  it.each(['snapshot', 'local'])('checks %s before switching a new or cached release', (mode) => {
+    const sha = releaseWithSettings('candidate');
+    approve('DIRECTORY_SOURCE=' + mode);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const result = run(['deploy', sha], { FAIL_CHECK_SHA: sha });
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain('readiness failed');
+      expect(link('current')).toBe('releases/' + LEGACY);
+      expect(stubLog()).not.toContain('pm2 delete');
+      expect(stubLog()).not.toContain('pm2 start');
+    }
+    expect(stubLog().match(/^check /gm)).toHaveLength(2);
+    expect(stubLog().match(/^npm run build/gm)).toHaveLength(1);
+  });
+
+  it('leaves the current release untouched when the rollback target fails its probe or lacks a build', () => {
+    const first = releaseWithSettings('first');
+    const second = releaseWithSettings('second');
+    approve('DIRECTORY_SOURCE=snapshot');
+    deploy(first);
+    deploy(second);
+    const before = pm2State();
+    expect(run(['rollback'], { FAIL_CHECK_SHA: first }).status).not.toBe(0);
+    fs.unlinkSync(path.join(release(first), '.next', 'BUILD_ID'));
+    expect(run(['rollback']).status).not.toBe(0);
+    expect(pm2State()).toEqual(before);
+    expect(link('current')).toBe('releases/' + second);
+    expect(stubLog().match(/^pm2 start/gm)).toHaveLength(2);
+  });
+
+  it('does not restart an unhealthy recovery target or persist the failed deployment', () => {
+    const first = releaseWithSettings('first');
+    const second = releaseWithSettings('second');
+    approve('DIRECTORY_SOURCE=snapshot');
+    deploy(first);
+    approve('DIRECTORY_SOURCE=local');
+    const result = run(['deploy', second], { FAIL_CHECK_SHA: first, FAIL_SMOKE_SHA: second });
+    expect(result.status).not.toBe(0);
+    expect(result.stdout).toContain('also failed its checks');
+    expect(stubLog().match(/^pm2 start/gm)).toHaveLength(2);
+    expect(stubLog().match(/^pm2 save/gm)).toHaveLength(1);
+    expect(stubLog().trim().split('\n').at(-1)).toBe('check ' + first + ' snapshot');
   });
 
   it('does not switch to a release with a missing rollback record', () => {
