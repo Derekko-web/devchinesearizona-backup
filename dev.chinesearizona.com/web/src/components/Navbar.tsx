@@ -85,9 +85,11 @@ function ChineseArizonaLogoMark() {
 // News is linked only while its newest story is at most 30 days old (issue #546).
 export default function Navbar({
   site = defaultSiteProfile,
+  readOnly = false,
   newsIsFresh = false,
 }: {
   site?: SiteProfile;
+  readOnly?: boolean;
   newsIsFresh?: boolean;
 }) {
   const pathname = usePathname();
@@ -238,13 +240,14 @@ export default function Navbar({
                 <LocaleSwitcher currentLocale={locale} />
               </Suspense>
 
+              {!readOnly && <>
               <Link
                 href={withLocale(locale, '/add-business')}
                 className="inline-flex h-11 items-center gap-2 rounded-[16px] bg-brand-600 px-4 text-sm font-semibold text-white shadow-[0_20px_40px_-24px_rgba(187,61,41,0.9)] transition-colors hover:bg-brand-700"
               >
                 <span className="flex flex-col items-start leading-none">
                   <span>{locale === 'zh' ? '新增商家' : 'Add Business'}</span>
-                  <span className="mt-1 text-[10px] font-medium tracking-[0.08em] text-white/85">
+                  <span className="mt-1 text-[10px] font-medium tracking-[0.08em] text-white">
                     {oppositeCopy(locale, 'Add Business', '新增商家')}
                   </span>
                 </span>
@@ -259,9 +262,10 @@ export default function Navbar({
               >
                 <Heart className="h-4.5 w-4.5 transition-colors group-hover:fill-current" aria-hidden="true" />
               </Link>
+              </>}
             </div>
 
-            <div className="hidden items-center gap-3 md:flex">
+            {!readOnly && <div className="hidden items-center gap-3 md:flex">
               {isLoading ? (
                 <div
                   aria-hidden="true"
@@ -339,7 +343,7 @@ export default function Navbar({
                   </div>
                 </div>
               )}
-            </div>
+            </div>}
 
             <button
               type="button"
@@ -400,7 +404,7 @@ export default function Navbar({
                 </div>
               </div>
 
-              <div className="grid gap-2">
+              {!readOnly && <div className="grid gap-2">
                 <Link
                   href={withLocale(locale, '/add-business')}
                   className="inline-flex h-11 items-center justify-center gap-2 rounded-[24px] bg-brand-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-brand-700"
@@ -477,7 +481,7 @@ export default function Navbar({
                     </Link>
                   </div>
                 )}
-              </div>
+              </div>}
             </div>
           </div>
         ) : null}

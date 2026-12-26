@@ -30,6 +30,13 @@
   color-scheme: light;
 }
 
+/* Prefer built-in Traditional Chinese faces, with the self-hosted font
+   covering devices and individual glyphs that need it. */
+:root[data-site="arizona"] {
+  --font-noto-sans-tc: "PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC",
+    "Noto Sans TC", "Heiti TC", "Noto Sans TC Variable";
+}
+
 body {
   background:
     radial-gradient(circle at top left, rgba(255, 243, 228, 0.88), transparent 26%),

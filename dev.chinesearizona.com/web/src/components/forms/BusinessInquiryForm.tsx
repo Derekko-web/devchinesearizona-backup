@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from 'react';
 
+import { browserMetricContext } from '@/lib/directory-metrics.client';
 import { INQUIRY_HONEYPOT_FIELD } from '@/lib/business-inquiry-fields';
 import type { Locale } from '@/lib/types';
 
@@ -10,6 +11,7 @@ type BusinessInquiryFormProps = {
   businessSlug: string;
   locale: Locale;
   privacyHref: string;
+  medical?: boolean;
 };
 
 type SubmitState = { kind: 'idle' } | { kind: 'sending' } | { kind: 'sent'; message: string } | { kind: 'error'; message: string };
@@ -17,7 +19,7 @@ type SubmitState = { kind: 'idle' } | { kind: 'sending' } | { kind: 'sent'; mess
 const inputClassName =
   'w-full rounded-md border border-[#d7cabe] bg-white px-3 py-2.5 text-sm text-[#2c2722] placeholder:text-[#a29586] focus:border-[#bd2730] focus:outline-none focus:ring-2 focus:ring-[#bd2730]/20';
 
-export function BusinessInquiryForm({ businessName, businessSlug, locale, privacyHref }: BusinessInquiryFormProps) {
+export function BusinessInquiryForm({ businessName, businessSlug, locale, privacyHref, medical = false }: BusinessInquiryFormProps) {
   const [inquiryType, setInquiryType] = useState<'question' | 'quote'>('question');
   const [state, setState] = useState<SubmitState>({ kind: 'idle' });
   const zh = locale === 'zh';
@@ -32,6 +34,7 @@ export function BusinessInquiryForm({ businessName, businessSlug, locale, privac
     try {
       const response = await fetch('/api/directory/inquiries', {
         method: 'POST',
+        referrerPolicy: 'no-referrer',
         headers: {
           'Content-Type': 'application/json',
           'x-locale': locale,
@@ -41,12 +44,13 @@ export function BusinessInquiryForm({ businessName, businessSlug, locale, privac
           businessSlug,
           inquiryType,
           pagePath: window.location.pathname,
+          metrics: browserMetricContext(),
         }),
       });
       const data = (await response.json().catch(() => ({}))) as { message?: string };
       const message = data.message ?? (zh ? '目前無法送出訊息，請稍後再試。' : 'Unable to send your message right now.');
 
-      if (!response.ok) {
+      if (!response.ok || typeof data.message !== 'string' || !data.message.trim()) {
         setState({ kind: 'error', message });
         return;
       }
@@ -70,16 +74,23 @@ export function BusinessInquiryForm({ businessName, businessSlug, locale, privac
     <form onSubmit={handleSubmit} className="relative space-y-3">
       <div>
         <h2 className="text-lg font-semibold text-[#2c2722]">
-          {zh ? '詢價' : 'Ask a question / Request a quote'}
-          <span className="ml-2 text-sm font-medium text-[#9a8d80]">
-            {zh ? 'Ask a question / Request a quote' : '詢價'}
+          {medical ? (zh ? '詢問診所資訊' : 'Ask about this practice') : zh ? '詢價' : 'Ask a question / Request a quote'}
+          <span className="ml-2 text-sm font-medium text-[#705e52]">
+            {medical ? (zh ? 'Ask about this practice' : '詢問診所資訊') : zh ? 'Ask a question / Request a quote' : '詢價'}
           </span>
         </h2>
         <p className="mt-1 text-sm leading-6 text-[#6d6258]">
-          {zh ? `免費。我們會把你的訊息轉給 ${businessName}。` : `Free. We pass your message to ${businessName}.`}
+          {zh
+            ? `訊息會存入本網站的收件匣，網站人員與已認領商家的業主可以查看。若需及時回覆，請直接聯絡 ${businessName}。`
+            : `The directory inbox is visible to staff and the approved listing owner. For a time-sensitive request, contact ${businessName} directly.`}
         </p>
       </div>
 
+      {medical ? (
+        <p id={`${idPrefix}-avoid-private`} className="rounded-xl bg-[#f2e6d5] p-3 text-sm leading-6 text-[#5d4231]">
+          {zh ? '僅供詢問一般資訊，例如服務語言或營業時間。請勿填寫病情、病歷或保險資料。' : 'Ask general questions about languages or office hours. Keep symptoms, medical records and insurance details out of this form.'}
+        </p>
+      ) : (
       <div role="radiogroup" aria-label={zh ? '詢問類型' : 'Request type'} className="grid grid-cols-2 gap-2">
         {typeOptions.map((option) => (
           <button
@@ -98,6 +109,7 @@ export function BusinessInquiryForm({ businessName, businessSlug, locale, privac
           </button>
         ))}
       </div>
+      )}
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
         <div>
@@ -143,10 +155,12 @@ export function BusinessInquiryForm({ businessName, businessSlug, locale, privac
         <textarea
           id={`${idPrefix}-message`}
           name="message"
+          aria-describedby={medical ? `${idPrefix}-avoid-private` : undefined}
           required
           maxLength={2000}
           rows={4}
           placeholder={
+            medical ? (zh ? '哪一天有提供國語服務？' : 'Which days is Mandarin available?') :
             inquiryType === 'quote'
               ? zh
                 ? '需要什麼服務？時間、地點、預算？'

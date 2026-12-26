@@ -7,6 +7,7 @@ import { firstArizonaSummerGuide } from './first-arizona-summer-home';
 import { firstHomeMetroPhoenixGuide } from './first-home-metro-phoenix';
 import { healthInsuranceArizonaGuide } from './health-insurance-arizona';
 import { immigrationLegalHelpGuide } from './immigration-legal-help-arizona';
+import { localEssentialsGuide } from './local-essentials';
 import { lunarNewYear2027Guide } from './lunar-new-year-2027';
 import { rentingArizonaGuide } from './renting-arizona-tenant-rights';
 import { startBusinessArizonaGuide } from './start-business-arizona';
@@ -29,6 +30,7 @@ export const newcomerGuides: Guide[] = [
   chineseSpeakingDoctorDentistGuide,
   chineseClassesForKidsGuide,
   arrivingForTsmcGuide,
+  localEssentialsGuide,
 ];
 
 // Dated, time-bound pages (events, seasons). Kept apart from the evergreen

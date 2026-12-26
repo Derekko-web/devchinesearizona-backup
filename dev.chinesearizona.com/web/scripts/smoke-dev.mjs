@@ -5,6 +5,11 @@ import { pathToFileURL } from 'node:url';
 const DEFAULT_BASE_URL = 'https://dev.chinesearizona.com';
 const DEFAULT_TIMEOUT_MS = 15_000;
 const MIN_CITY_DIRECTORY_COUNT = 200;
+const REQUIRED_DIRECTORY_PROBES = {
+  database: ['supabasePublic', 'supabaseReachable'],
+  local: ['postgres', 'writes', 'accountService'],
+  snapshot: ['publicSnapshot'],
+};
 
 const ARIZONA_FALLBACK_MARKERS = [
   'Phoenix, AZ',
@@ -30,10 +35,18 @@ export function parseBooleanFlag(value) {
   return ['1', 'true', 'yes', 'on'].includes(value.toLowerCase());
 }
 
-export function extractDirectoryCounts(body) {
-  return Array.from(body.matchAll(/Showing\s+1-24\s+of\s+(\d+)/g), (match) =>
-    Number(match[1])
-  ).filter((count) => Number.isFinite(count));
+export function extractDirectoryCounts(body, locale = 'en') {
+  const pattern = locale === 'zh'
+    ? /顯示\s+1-(\d+)，共\s+(\d+)\s+筆/g
+    : /Showing\s+1-(\d+)\s+of\s+(\d+)/g;
+  const counts = [];
+  for (const [, end, total] of body.matchAll(pattern)) {
+    const count = Number(total);
+    if (Number.isSafeInteger(count) && count > 0 && Number(end) === Math.min(24, count)) {
+      counts.push(count);
+    }
+  }
+  return counts;
 }
 
 export function extractDeployIds(body) {
@@ -58,6 +71,67 @@ function expectedGitShaFromEnv(env) {
     env.NEXT_PUBLIC_GIT_SHA ||
     undefined
   );
+}
+
+function expectedDirectoryModeFromEnv(env) {
+  const mode = env.SMOKE_EXPECTED_DIRECTORY_MODE?.trim() || env.DIRECTORY_SOURCE?.trim();
+  if (!mode) return undefined;
+  if (!Object.hasOwn(REQUIRED_DIRECTORY_PROBES, mode)) {
+    throw new Error('Expected directory mode must be local, snapshot or database.');
+  }
+  return mode;
+}
+
+function directoryChecks(origin, mode, env) {
+  if (!mode) {
+    // Older deployments predate both the mode field and the read-only banner.
+    return [route(origin, '/business', {
+      id: 'dev:business-directory',
+      requiredText: ['ChineseArizona', 'Showing 1-24'],
+    })];
+  }
+
+  const snapshot = mode === 'snapshot';
+  const minimum = Number(env.SMOKE_MIN_DIRECTORY_COUNT || (snapshot ? 1 : 24));
+  if (!Number.isSafeInteger(minimum) || minimum <= 0) {
+    throw new Error('SMOKE_MIN_DIRECTORY_COUNT must be a positive integer.');
+  }
+  const checks = ['en', 'zh'].map((locale) => {
+    const zh = locale === 'zh';
+    const notice = zh ? '帳號與資料更新暫停' : 'Account changes are paused.';
+    return route(origin, zh ? '/zh/business' : '/business', {
+      id: zh ? 'dev:chinese-business-directory' : 'dev:business-directory',
+      locale,
+      minDirectoryCount: minimum,
+      requiredText: snapshot ? ['ChineseArizona', notice] : ['ChineseArizona'],
+      forbiddenText: snapshot ? [] : [notice],
+    });
+  });
+
+  if (snapshot) {
+    // Read the middleware responses with GET. Never submit a form or create a lead.
+    const paused = {
+      kind: 'text',
+      expectedStatuses: [503],
+      followRedirects: false,
+      expectPaused: true,
+    };
+    checks.push(
+      route(origin, '/add-business', {
+        ...paused,
+        id: 'dev:paused-owner-page',
+        expectedContentType: 'text/html',
+        requiredText: ['Accounts and listing changes are paused'],
+      }),
+      route(origin, '/api/directory/inquiries', {
+        ...paused,
+        id: 'dev:paused-inquiries',
+        expectedContentType: 'application/json',
+        requiredText: ['Directory changes are paused.'],
+      })
+    );
+  }
+  return checks;
 }
 
 function timeoutMsFromEnv(env) {
@@ -134,6 +208,7 @@ function citySiteChecks({ brand, detail, directoryCities, directoryOrigin, newsP
 export function buildSmokeChecks(env = process.env) {
   const baseUrl = normalizeOrigin(env.SMOKE_BASE_URL || env.DEV_SITE_URL || DEFAULT_BASE_URL);
   const skipPublicDomains = parseBooleanFlag(env.SMOKE_SKIP_PUBLIC_DOMAINS);
+  const expectedDirectoryMode = expectedDirectoryModeFromEnv(env);
   const austinUrl = normalizeOrigin(env.SMOKE_AUSTIN_URL || 'https://chineseaustin.com');
   const losAngelesUrl = normalizeOrigin(
     env.SMOKE_LOS_ANGELES_URL || 'https://chineselosangeles.com'
@@ -151,10 +226,7 @@ export function buildSmokeChecks(env = process.env) {
       id: 'dev:chinese-home',
       requiredText: ['ChineseArizona'],
     }),
-    route(baseUrl, '/business', {
-      id: 'dev:business-directory',
-      requiredText: ['ChineseArizona', 'Showing 1-24'],
-    }),
+    ...directoryChecks(baseUrl, expectedDirectoryMode, env),
     redirect(baseUrl, '/directory', '/business', 'dev:directory-redirect'),
     route(baseUrl, '/news', {
       id: 'dev:news',
@@ -162,6 +234,8 @@ export function buildSmokeChecks(env = process.env) {
     }),
     route(baseUrl, '/api/health', {
       checkDeployId: false,
+      expectedDirectoryMode,
+      followRedirects: !expectedDirectoryMode,
       id: 'dev:health',
       kind: 'health',
     }),
@@ -265,7 +339,7 @@ function addTextAssertions(result, body, check) {
   }
 
   if (check.minDirectoryCount !== undefined) {
-    const counts = extractDirectoryCounts(body);
+    const counts = extractDirectoryCounts(body, check.locale);
     const maxCount = counts.length > 0 ? Math.max(...counts) : 0;
     result.directoryCounts = counts;
     result.maxDirectoryCount = maxCount;
@@ -295,8 +369,50 @@ async function readBody(response, kind) {
   return response.text();
 }
 
-function addHealthAssertions(result, body, expectedGitSha) {
-  result.healthOk = Boolean(body.ok);
+function addModeAssertions(result, body, expected) {
+  const snapshot = expected === 'snapshot';
+  result.expectedDirectoryMode = expected;
+  result.mode = body.mode;
+  result.readOnly = body.readOnly;
+  if (body.mode !== expected) {
+    result.errors.push(`Directory mode ${body.mode} does not match expected ${expected}`);
+  }
+  if (body.readOnly !== snapshot) {
+    result.errors.push(`Expected readOnly=${snapshot} for directory mode ${expected}`);
+  }
+  for (const name of REQUIRED_DIRECTORY_PROBES[expected]) {
+    const probe = body.checks?.[name];
+    if (probe?.required !== true || probe.ok !== true) {
+      result.errors.push(`Expected a passing required health check for ${name}`);
+    }
+  }
+
+  const writes = body.checks?.writes;
+  if (expected === 'database' && writes?.ok === false) {
+    result.errors.push('Directory writes are paused');
+  }
+  if (!snapshot) return;
+  if (writes?.ok !== false || writes.required !== false) {
+    result.errors.push('Snapshot must report paused writes');
+  }
+  const { rows, generatedAt } = body.snapshot || {};
+  result.snapshotRows = rows;
+  result.snapshotGeneratedAt = generatedAt;
+  if (!Number.isSafeInteger(rows) || rows <= 0) {
+    result.errors.push('Snapshot row count is missing or invalid');
+  }
+  // Match the export reader's 30-day limit and five minutes of allowed clock skew.
+  const timestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
+  const age = typeof generatedAt === 'string' && timestamp.test(generatedAt)
+    ? Date.now() - Date.parse(generatedAt)
+    : NaN;
+  if (!Number.isFinite(age) || age < -300_000 || age > 30 * 86_400_000) {
+    result.errors.push('Snapshot date is missing, invalid or outside the freshness window');
+  }
+}
+
+function addHealthAssertions(result, body, expectedGitSha, expectedMode) {
+  result.healthOk = body.ok === true;
   result.gitSha = body.gitSha;
   result.buildTime = body.buildTime;
   result.uptimeSeconds = body.uptimeSeconds;
@@ -304,6 +420,7 @@ function addHealthAssertions(result, body, expectedGitSha) {
   if (!result.healthOk) {
     result.errors.push('Health endpoint returned ok=false');
   }
+  if (expectedMode) addModeAssertions(result, body, expectedMode);
 
   if (expectedGitSha && body.gitSha !== expectedGitSha) {
     result.errors.push(`Health gitSha ${body.gitSha} does not match expected ${expectedGitSha}`);
@@ -389,9 +506,17 @@ export async function runSmokeCheck(check, options) {
       const body = await readBody(response, check.kind);
 
       if (check.kind === 'health') {
-        addHealthAssertions(result, body, expectedGitSha);
+        addHealthAssertions(result, body, expectedGitSha, check.expectedDirectoryMode);
       } else {
         addTextAssertions(result, body, check);
+        if (check.expectPaused) {
+          if (!/^[1-9]\d*$/.test(response.headers.get('retry-after') || '')) {
+            result.errors.push('Paused response must include a positive Retry-After delay');
+          }
+          if (check.expectedContentType === 'application/json' && JSON.parse(body)?.ok !== false) {
+            result.errors.push('Paused API must return ok=false');
+          }
+        }
       }
     }
   } catch (error) {

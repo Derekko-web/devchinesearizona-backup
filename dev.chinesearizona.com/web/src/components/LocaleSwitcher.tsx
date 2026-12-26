@@ -65,6 +65,13 @@ function LocaleOption({ href, isActive, shortLabel, fullLabel }: LocaleOptionPro
   return (
     <a
       href={href}
+      onClick={(event) => {
+        // Carry only known public guide anchors. Never carry a login or recovery fragment.
+        const { pathname, hash } = window.location;
+        if (/^\/(?:zh\/)?relocation-guide\/local-essentials\/?$/.test(pathname)) {
+          event.currentTarget.href = href + (/^#(?:dentists|schools|mekong)$/.test(hash) ? hash : '');
+        }
+      }}
       className={className}
       aria-label={fullLabel}
       title={fullLabel}

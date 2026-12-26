@@ -33,6 +33,8 @@ async function loadRoute(options: { allowed?: boolean; submit?: ReturnType<typeo
   const checkRateLimit = vi.fn(() => options.allowed ?? true);
   const submitBusinessInquiry = options.submit ?? vi.fn().mockResolvedValue({ id: 'inquiry-1', notified: true });
 
+  const recordDirectoryMetric = vi.fn();
+  vi.doMock('@/lib/directory-metrics.server', () => ({ recordDirectoryMetric }));
   vi.doMock('@/lib/rate-limit', () => ({ checkRateLimit }));
   vi.doMock('@/lib/business-leads', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@/lib/business-leads')>()),
@@ -40,7 +42,7 @@ async function loadRoute(options: { allowed?: boolean; submit?: ReturnType<typeo
   }));
 
   const { POST } = await import('@/app/api/directory/inquiries/route');
-  return { POST, checkRateLimit, submitBusinessInquiry };
+  return { POST, checkRateLimit, submitBusinessInquiry, recordDirectoryMetric };
 }
 
 describe('business inquiries route', () => {
@@ -80,6 +82,23 @@ describe('business inquiries route', () => {
       locale: 'en',
       pagePath: '/en/business/elite-az-realty-team',
     });
+  });
+
+  it('strips query and fragment, ignores arbitrary paths and attributes only a durable inquiry', async () => {
+    const { POST, submitBusinessInquiry, recordDirectoryMetric } = await loadRoute();
+    const metrics = { source: 'qr', campaign: 'newcomers', locale: 'en', surface: 'listing' };
+    const pagePath = validBody.pagePath + '?q=private#private';
+    await POST(inquiryRequest({ ...validBody, pagePath, metrics }));
+    expect(submitBusinessInquiry.mock.calls[0][0].pagePath).toBe(validBody.pagePath);
+    expect(recordDirectoryMetric).toHaveBeenCalledWith(expect.any(Request), 'inquiry_saved', metrics);
+    for (const path of ['//other.site', '/en/business/wrong-business', '/admin?secret', '/zh/business/abc/../../']) {
+      await POST(inquiryRequest({ ...validBody, pagePath: path }));
+      expect(submitBusinessInquiry.mock.calls.at(-1)?.[0].pagePath).toBeUndefined();
+    }
+    await POST(inquiryRequest({ ...validBody, metrics, company_website: 'spam' }));
+    submitBusinessInquiry.mockRejectedValueOnce(new Error('unable to save'));
+    await POST(inquiryRequest({ ...validBody, metrics }));
+    expect(recordDirectoryMetric).toHaveBeenCalledTimes(1);
   });
 
   it('pretends to succeed for bots that fill the hidden honeypot field, and saves nothing', async () => {
