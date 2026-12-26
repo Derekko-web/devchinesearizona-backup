@@ -34,14 +34,14 @@ export function DirectoryFilterDisclosure({
           aria-expanded={open}
           aria-controls="directory-filter-panel"
           className={[
-            'inline-flex shrink-0 items-center justify-center gap-1.5 rounded-[14px] border px-3 text-sm font-semibold transition-colors lg:hidden',
+            'inline-flex shrink-0 items-center justify-center gap-1.5 rounded-[14px] border px-2.5 text-sm sm:px-3 font-semibold transition-colors lg:hidden',
             open || activeCount > 0
               ? 'border-brand-200 bg-brand-50 text-brand-800'
               : 'border-[#dfd0c0] bg-[#fffdfa] text-[#5f4c40]',
           ].join(' ')}
         >
-          <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
-          {label}
+          <SlidersHorizontal className="hidden h-4 w-4 max-[360px]:block sm:block" aria-hidden="true" />
+          {label === 'Filters' ? <span className="max-[360px]:sr-only">{label}</span> : label}
           {activeCount > 0 ? (
             <span className="ml-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-brand-600 px-1.5 text-xs font-semibold text-white">
               {activeCount}

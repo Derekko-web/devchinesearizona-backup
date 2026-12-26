@@ -5,6 +5,7 @@ import { AdSidebarRail } from '@/components/AdSidebarRail';
 import { DiscoverArticleImage } from '@/components/DiscoverArticleImage';
 import { EmptyState } from '@/components/EmptyState';
 import { resolveLocalizedTextList } from '@/lib/article-localization';
+import { isNewsFresh } from '@/lib/news-freshness';
 import { getCurrentArticlesAsync } from '@/lib/content';
 import { getRadarHeroImageFallback } from '@/lib/radar';
 import { shouldRenderAdSensePlacement } from '@/lib/adsense';
@@ -118,6 +119,7 @@ export async function CommunityRadarPageView({
   const allFeedArticles = allCurrentArticles.filter((article) =>
     activeLane ? article.radarLane === activeLane : true
   );
+  const mostRecent = allFeedArticles[0]?.publishedAt;
   const totalFeedArticles = allFeedArticles.length;
   const totalFeedPages = Math.max(1, Math.ceil(totalFeedArticles / RADAR_FEED_PAGE_SIZE));
   const currentFeedPage = Math.min(requestedPage, totalFeedPages);
@@ -219,6 +221,14 @@ export async function CommunityRadarPageView({
                 </h2>
               </div>
             </div>
+
+            {mostRecent && !isNewsFresh([mostRecent]) ? (
+              <p className="border-l-2 border-brand-500 pl-4 text-base leading-7 text-[#6f5a4a]">
+                {locale === 'zh'
+                  ? `新聞存檔。此區最近一篇報導於 ${formatDate(mostRecent, locale)} 發布。請向原始來源確認最新資訊。`
+                  : `News archive. The most recent story here was published on ${formatDate(mostRecent, locale)}. Check the original sources for updates.`}
+              </p>
+            ) : null}
 
             {feedArticles.length === 0 ? (
               <EmptyState
