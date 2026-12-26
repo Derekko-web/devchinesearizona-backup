@@ -38,6 +38,48 @@ URLs. Other metros keep their own datasets. Do not use this mode to accept leads
    Run the repository's normal review and release workflow. Environment settings belong to the
    respective service manager. Never copy an export into a public directory or commit it.
 
+## Check the intended release mode
+
+Run these read-only checks from the web checkout against the reviewed candidate. Set
+`CANDIDATE_URL` to its origin and `REVIEWED_SHA` to the Git SHA baked into the build.
+Set `PUBLIC_MINIMUM` to the approved floor for **visible** Arizona listings. Health reports
+the snapshot count before visibility filtering, so those numbers can differ.
+
+```sh
+SMOKE_BASE_URL="${CANDIDATE_URL:?}" SMOKE_EXPECTED_GIT_SHA="${REVIEWED_SHA:?}" \
+  SMOKE_EXPECTED_DIRECTORY_MODE=snapshot SMOKE_MIN_DIRECTORY_COUNT="${PUBLIC_MINIMUM:?}" \
+  SMOKE_SKIP_PUBLIC_DOMAINS=1 npm run smoke:dev
+```
+
+For the full local PostgreSQL release, run the same check with the local target.
+
+```sh
+SMOKE_BASE_URL="${CANDIDATE_URL:?}" SMOKE_EXPECTED_GIT_SHA="${REVIEWED_SHA:?}" \
+  SMOKE_EXPECTED_DIRECTORY_MODE=local SMOKE_MIN_DIRECTORY_COUNT="${PUBLIC_MINIMUM:?}" \
+  SMOKE_SKIP_PUBLIC_DOMAINS=1 npm run smoke:dev
+```
+
+Export the expected mode **in the process running the smoke script**. The plain Node command
+does not load Next.js environment files. An explicit `SMOKE_EXPECTED_DIRECTORY_MODE` wins
+over an exported `DIRECTORY_SOURCE`. Without either variable, the script keeps the legacy
+checks and cannot certify the backend. Never infer the promotion target from the health
+response. Omit `SMOKE_SKIP_PUBLIC_DOMAINS` for the normal cross-domain release check.
+
+- `local` requires a writable directory and passing required PostgreSQL and write capability
+  probes. A healthy read-only export fails this gate. Account service checks apply whenever
+  required by the deployment.
+- `snapshot` requires a current, nonempty export, paused writes and the read-only notice in
+  both languages. GET requests to `/add-business` and `/api/directory/inquiries` must return
+  the expected 503 messages with a positive Retry-After delay. No form or lead is submitted.
+- `database` verifies a writable hosted directory and its required public and connectivity
+  probes. Use this target only for a reviewed return to the hosted source.
+
+All three targets verify the first page in both languages. The default visible floor is one
+for a staged snapshot and 24 for either database. Use the reviewed floor during promotion
+to catch a partial import. The other city domains retain their independent minimum of 200.
+These GET checks do not exercise an actual write. Verify a controlled inquiry and its inbox
+delivery in the isolated development environment before promotion.
+
 ## Withdrawals and rollback
 
 The optional top-level suppressedSlugs array removes entries immediately. To correct or withdraw a
@@ -47,8 +89,9 @@ data. Readers check file identity and expiry on every access. An export expires 
 If a backup would restore a withdrawn listing, keep the directory unavailable until corrected.
 Monitor the date and refresh before expiry. Run an independent read-only audit after any change.
 
-To return to database mode first verify public credentials, owner access and all pending writes on
-the correct environment. Reconcile holds and corrections, compare slugs, test an inquiry, then
-remove DIRECTORY_SOURCE and DIRECTORY_SNAPSHOT_PATH through the reviewed release process.
-Confirm the database health probe, a known live record and all paused controls. Never infer
-database recovery from a healthy read-only snapshot.
+To restore writes, verify the destination schema, permissions, owner access and pending writes.
+Reconcile holds and corrections and compare slugs. Restore the matching build and environment
+together through the reviewed release process. Remove `DIRECTORY_SNAPSHOT_PATH` and explicitly
+set `DIRECTORY_SOURCE=local` for the private PostgreSQL service. Unset `DIRECTORY_SOURCE` only
+when returning to the hosted backend. Repeat the selected mode check against the restored SHA,
+then confirm a known live record and the previously paused controls.
