@@ -5,7 +5,9 @@ const dns = require('node:dns').promises;
 const fs = require('node:fs');
 const net = require('node:net');
 const path = require('node:path');
-const cheerio = require('cheerio');
+const { parseDocument } = require('htmlparser2');
+const { selectAll, selectOne } = require('css-select');
+const { textContent, getInnerHTML } = require('domutils');
 const { Agent } = require('undici');
 
 const {
@@ -399,24 +401,28 @@ function stripHtml(value) {
     return '';
   }
 
-  return cheerio
-    .load(`<article>${normalized}</article>`)('article')
-    .text()
-    .replace(/\s+/g, ' ')
-    .trim();
+  return textContent(parseDocument(normalized)).replace(/\s+/g, ' ').trim();
 }
 
-function readElementText($, element, selector) {
-  return stripHtml($(element).find(selector).first().text());
+// RSS and Atom preserve the case of tag names such as pubDate. A description
+// may be CDATA containing markup, so keep the raw value for image extraction.
+const feedOptions = { xmlMode: true };
+
+function feedText(element, selector) {
+  const node = selectOne(selector, element, feedOptions);
+  return node ? textContent(node) : '';
 }
 
-function readElementAttr($, element, selector, attribute) {
-  return String($(element).find(selector).first().attr(attribute) || '').trim();
+function readElementText(element, selector) {
+  return stripHtml(feedText(element, selector));
 }
 
-function readAtomLink($, element) {
-  const alternate = $(element).find('link[rel="alternate"]').first().attr('href');
-  return String(alternate || $(element).find('link').first().attr('href') || '').trim();
+function readElementAttr(element, selector, attribute) {
+  return selectOne(selector, element, feedOptions)?.attribs[attribute]?.trim() || '';
+}
+
+function readAtomLink(element) {
+  return readElementAttr(element, 'link[rel="alternate"]', 'href') || readElementAttr(element, 'link', 'href');
 }
 
 function normalizeFeedDate(value) {
@@ -509,10 +515,10 @@ function collectJsonLdImageCandidates(value, output, imageContext = false) {
   collectJsonLdImageCandidates(value['@graph'], output, false);
 }
 
-function readJsonLdImageCandidates($) {
+function readJsonLdImageCandidates(document) {
   const candidates = [];
-  $('script[type="application/ld+json"]').each((_index, element) => {
-    const text = $(element).contents().text() || $(element).text();
+  selectAll('script[type="application/ld+json"]', document).forEach((element) => {
+    const text = textContent(element);
     try {
       collectJsonLdImageCandidates(JSON.parse(text), candidates, false);
     } catch (_error) {
@@ -523,25 +529,21 @@ function readJsonLdImageCandidates($) {
 }
 
 function extractImageFromHtml(value, baseUrl = '') {
-  const $ = cheerio.load(String(value || ''));
-  const candidates = [
-    ...$('img, source')
-      .map((_index, element) => [
-        $(element).attr('src'),
-        $(element).attr('data-src'),
-        $(element).attr('data-original'),
-        $(element).attr('data-lazy-src'),
-        srcsetCandidates($(element).attr('srcset')),
-        srcsetCandidates($(element).attr('data-srcset')),
-      ])
-      .get(),
-  ];
+  const document = parseDocument(String(value || ''));
+  const candidates = selectAll('img, source', document).flatMap(({ attribs }) => [
+    attribs.src,
+    attribs['data-src'],
+    attribs['data-original'],
+    attribs['data-lazy-src'],
+    srcsetCandidates(attribs.srcset),
+    srcsetCandidates(attribs['data-srcset']),
+  ]);
 
   return firstNormalizedImageUrl(candidates, baseUrl);
 }
 
-function readMetaContent($, selector) {
-  return String($(selector).first().attr('content') || '').trim();
+function readMetaContent(document, selector) {
+  return selectOne(selector, document)?.attribs.content?.trim() || '';
 }
 
 function feedSourceUrl(source) {
@@ -638,47 +640,45 @@ function uniqueTexts(values) {
 }
 
 function extractArticlePayload(html, fallback = {}) {
-  const $ = cheerio.load(String(html || ''));
+  const document = parseDocument(String(html || ''));
+  const heading = selectOne('h1', document);
+  const body = selectOne('article, main', document) || selectOne('body', document) || document;
   const baseUrl = fallback.canonicalUrl || fallback.sourceUrl || '';
   const title =
-    readMetaContent($, 'meta[property="og:title"]') ||
-    readMetaContent($, 'meta[name="twitter:title"]') ||
-    normalizePlainText($('h1').first().text()) ||
+    readMetaContent(document, 'meta[property="og:title"]') ||
+    readMetaContent(document, 'meta[name="twitter:title"]') ||
+    normalizePlainText(heading ? textContent(heading) : '') ||
     fallback.titleEn ||
     '';
   const description =
-    readMetaContent($, 'meta[property="og:description"]') ||
-    readMetaContent($, 'meta[name="description"]') ||
+    readMetaContent(document, 'meta[property="og:description"]') ||
+    readMetaContent(document, 'meta[name="description"]') ||
     fallback.feedExcerpt ||
     '';
   const publishedAt =
-    normalizeFeedDate(readMetaContent($, 'meta[property="article:published_time"]')) ||
+    normalizeFeedDate(readMetaContent(document, 'meta[property="article:published_time"]')) ||
     fallback.sourcePublishedAt;
   const heroImage = firstNormalizedImageUrl(
     [
-      readMetaContent($, 'meta[property="og:image"]'),
-      readMetaContent($, 'meta[property="og:image:secure_url"]'),
-      readMetaContent($, 'meta[name="twitter:image"]'),
-      readMetaContent($, 'meta[name="twitter:image:src"]'),
-      $('link[rel="image_src"]').first().attr('href'),
-      readJsonLdImageCandidates($),
-      extractImageFromHtml($('article, main').first().html() || $('body').html(), baseUrl),
+      readMetaContent(document, 'meta[property="og:image"]'),
+      readMetaContent(document, 'meta[property="og:image:secure_url"]'),
+      readMetaContent(document, 'meta[name="twitter:image"]'),
+      readMetaContent(document, 'meta[name="twitter:image:src"]'),
+      selectOne('link[rel="image_src"]', document)?.attribs.href,
+      readJsonLdImageCandidates(document),
+      extractImageFromHtml(getInnerHTML(body), baseUrl),
       fallback.heroImage,
     ],
     baseUrl
   );
   const legacyHeroImage =
-    readMetaContent($, 'meta[property="og:image"]') ||
-    readMetaContent($, 'meta[name="twitter:image"]') ||
+    readMetaContent(document, 'meta[property="og:image"]') ||
+    readMetaContent(document, 'meta[name="twitter:image"]') ||
     fallback.heroImage ||
     '';
   const selectors = ['.entry-content p', 'article p', 'main p', '[class*=content] p'];
   const paragraphs = uniqueTexts(
-    selectors.flatMap((selector) =>
-      $(selector)
-        .map((_index, element) => $(element).text())
-        .get()
-    )
+    selectors.flatMap((selector) => selectAll(selector, document).map((element) => textContent(element)))
   )
     .filter((paragraph) => paragraph.length >= 40)
     .filter(
@@ -736,7 +736,7 @@ function parseFeedItems(xml, source, options = {}) {
   const now = options.now || new Date().toISOString();
   const lookbackHours = Number.isFinite(options.lookbackHours) ? options.lookbackHours : 168;
   const maxItems = Number.isFinite(options.maxItems) ? Math.max(1, Math.floor(options.maxItems)) : 10;
-  const $ = cheerio.load(xml, { xmlMode: true });
+  const document = parseDocument(xml, feedOptions);
   const context = laneContext(source.lane, options.siteConfig || RADAR_CITY);
   const drafts = [];
 
@@ -779,46 +779,48 @@ function parseFeedItems(xml, source, options = {}) {
     return true;
   }
 
-  $('item').each((_index, item) => {
-    const canonicalUrl = readElementText($, item, 'link');
+  for (const item of selectAll('item', document, feedOptions)) {
+    if (drafts.length >= maxItems) break;
+    const canonicalUrl = readElementText(item, 'link');
     const descriptionHtml =
-      $(item).find('description').first().text() ||
-      $(item).find('content\\:encoded').first().text();
-    return pushDraft({
-      title: readElementText($, item, 'title'),
+      feedText(item, 'description') ||
+      feedText(item, 'content\\:encoded');
+    pushDraft({
+      title: readElementText(item, 'title'),
       canonicalUrl,
-      sourcePublishedAt: readElementText($, item, 'pubDate'),
+      sourcePublishedAt: readElementText(item, 'pubDate'),
       descriptionHtml,
-      category: readElementText($, item, 'category'),
+      category: readElementText(item, 'category'),
       heroImage: [
-        readElementAttr($, item, 'media\\:content', 'url') ||
-          readElementAttr($, item, 'media\\:thumbnail', 'url'),
-        readElementAttr($, item, 'enclosure', 'url'),
-        readElementAttr($, item, 'itunes\\:image', 'href'),
+        readElementAttr(item, 'media\\:content', 'url') ||
+          readElementAttr(item, 'media\\:thumbnail', 'url'),
+        readElementAttr(item, 'enclosure', 'url'),
+        readElementAttr(item, 'itunes\\:image', 'href'),
         extractImageFromHtml(descriptionHtml, canonicalUrl),
       ],
     });
-  });
+  }
 
-  $('entry').each((_index, entry) => {
-    const canonicalUrl = readAtomLink($, entry);
+  for (const entry of selectAll('entry', document, feedOptions)) {
+    if (drafts.length >= maxItems) break;
+    const canonicalUrl = readAtomLink(entry);
     const descriptionHtml =
-      $(entry).find('summary').first().text() || $(entry).find('content').first().text();
-    return pushDraft({
-      title: readElementText($, entry, 'title'),
+      feedText(entry, 'summary') || feedText(entry, 'content');
+    pushDraft({
+      title: readElementText(entry, 'title'),
       canonicalUrl,
       sourcePublishedAt:
-        readElementText($, entry, 'published') || readElementText($, entry, 'updated'),
+        readElementText(entry, 'published') || readElementText(entry, 'updated'),
       descriptionHtml,
-      category: String($(entry).find('category').first().attr('term') || '').trim(),
+      category: readElementAttr(entry, 'category', 'term'),
       heroImage: [
-        readElementAttr($, entry, 'media\\:content', 'url') ||
-          readElementAttr($, entry, 'media\\:thumbnail', 'url'),
-        String($(entry).find('link[rel="enclosure"][type^="image/"]').first().attr('href') || '').trim(),
+        readElementAttr(entry, 'media\\:content', 'url') ||
+          readElementAttr(entry, 'media\\:thumbnail', 'url'),
+        readElementAttr(entry, 'link[rel="enclosure"][type^="image/"]', 'href'),
         extractImageFromHtml(descriptionHtml, canonicalUrl),
       ],
     });
-  });
+  }
 
   return drafts;
 }

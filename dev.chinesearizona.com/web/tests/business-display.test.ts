@@ -78,8 +78,22 @@ describe('business display helpers', () => {
     ).toBeUndefined();
   });
 
-  it('generates directions links from precise listing coordinates', () => {
-    expect(getBusinessDirectionsUrl(businessFixture())).toBe(
+  it.each(['Arizona', 'AZ'])('uses the published suite before any stored point in %s', (state) => {
+    const address = '123 Main St #7 & 8, Mesa, AZ 85210';
+    const url = getBusinessDirectionsUrl(businessFixture({ address: '  ' + address + ' ' }), state);
+    expect(new URL(url!).searchParams.get('destination')).toBe(address);
+    expect(new URL(url!).searchParams.size).toBe(2);
+  });
+
+  it.each([undefined, '', '  ', 'Chandler', 'East Valley', 'P.O. Box 345', 'Post Office Box 23'])(
+    'omits an Arizona route without a visit address (%s) even with a point',
+    (address) => {
+      expect(getBusinessDirectionsUrl(businessFixture({ address, serviceAreaText: 'East Valley' }))).toBeUndefined();
+    }
+  );
+
+  it('preserves precise coordinate directions outside Arizona', () => {
+    expect(getBusinessDirectionsUrl(businessFixture(), 'TX')).toBe(
       'https://www.google.com/maps/dir/?api=1&destination=33.3029%2C-111.8413'
     );
   });

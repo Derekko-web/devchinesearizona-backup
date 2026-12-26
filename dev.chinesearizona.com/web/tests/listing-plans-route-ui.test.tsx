@@ -112,6 +112,40 @@ describe('listing plan checkout route', () => {
 describe('ListingPlanPanel', () => {
   const liveBusiness = { slug: 'lotus-kitchen', status: 'live' as const, verificationState: 'claimed' as const };
 
+  it('shows owner receipts after leaving checkout and blocks duplicate payment attempts', async () => {
+    const { ListingPlanPanel } = await import('@/components/directory/ListingPlanPanel');
+    const render = (locale: 'en' | 'zh') => renderToStaticMarkup(
+      <ListingPlanPanel available business={liveBusiness} locale={locale} states={[
+        { planId: 'enhanced-listing', foundingPrice: false, soldOut: false,
+          payment: { state: 'partial_refund', amountCents: 19900, refundedCents: 2000, test: false } },
+        { planId: 'sponsored-category', foundingPrice: false, soldOut: false,
+          payment: { state: 'pending', amountCents: 5900, refundedCents: 0, test: true } },
+      ]} />
+    );
+    const en = render('en');
+    expect(en).toContain('Test · $59 payment pending');
+    expect(en).toContain('$20 refunded from a $199 payment');
+    expect(en.match(/disabled=""/g)).toHaveLength(2);
+    const zh = render('zh');
+    expect(zh).toContain('測試 · $59 付款處理中');
+    expect(zh).toContain('已退還 $20');
+  });
+
+  it('shows an unconfirmed checkout in both languages without allowing a second term', async () => {
+    const { ListingPlanPanel } = await import('@/components/directory/ListingPlanPanel');
+    for (const locale of ['en', 'zh'] as const) {
+      const html = renderToStaticMarkup(
+        <ListingPlanPanel available business={liveBusiness} locale={locale} states={[
+          { planId: 'enhanced-listing', foundingPrice: false, soldOut: false },
+          { planId: 'sponsored-category', foundingPrice: false, soldOut: false,
+            payment: { state: 'created', amountCents: 5900, refundedCents: 0, test: false } },
+        ]} />
+      );
+      expect(html).toContain(locale === 'en' ? 'checkout awaiting confirmation' : '結帳尚未確認');
+      expect(html.match(/disabled=""/g)).toHaveLength(2);
+    }
+  });
+
   it('shows founding prices, an active term with a renew button, and a sold-out category', async () => {
     const { ListingPlanPanel } = await import('@/components/directory/ListingPlanPanel');
     const html = renderToStaticMarkup(
