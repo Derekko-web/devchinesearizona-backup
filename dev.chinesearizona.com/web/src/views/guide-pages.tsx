@@ -302,7 +302,7 @@ export async function RelocationGuidePageView({ locale }: { locale: Locale }) {
                   {locale === 'zh' ? '指南庫' : 'Guide library'}
                 </p>
               </div>
-              <span className="text-sm font-medium text-[#8a7566]">
+              <span className="text-sm font-medium text-[#705e52]">
                 {locale === 'zh' ? `${guideList.length} 份指南` : `${guideList.length} guides`}
               </span>
             </div>
@@ -662,7 +662,7 @@ export async function GuideDetailPageView({ locale, slug }: { locale: Locale; sl
                           className="inline-flex items-center gap-1.5 rounded-full border border-[#e3d3c2] bg-white px-3.5 py-2 text-sm font-semibold text-[#2b1f18] transition-colors hover:border-brand-200 hover:text-brand-700"
                         >
                           {t(item.definition.label, locale)}
-                          <span className="text-xs font-medium text-[#9a8575]">{item.count}</span>
+                          <span className="text-xs font-medium text-[#705e52]">{item.count}</span>
                         </Link>
                       </li>
                     ))}
@@ -711,7 +711,7 @@ export async function GuideDetailPageView({ locale, slug }: { locale: Locale; sl
                     >
                       <span>
                         <span className="block font-semibold text-[#2b1f18] group-hover:text-brand-700">{t(resource.label, locale)}</span>
-                        <span className="text-xs text-[#887264]">{resource.source}</span>
+                        <span className="text-xs text-[#705e52]">{resource.source}</span>
                       </span>
                       <ExternalLink className="mt-0.5 h-4 w-4 flex-shrink-0 text-brand-700" aria-hidden="true" />
                     </a>
@@ -729,7 +729,7 @@ export async function GuideDetailPageView({ locale, slug }: { locale: Locale; sl
                   {relatedEvents.map((event) => (
                     <Link key={event.slug} href={withLocale(locale, `/community/events/${event.slug}`)} className="block py-3 text-sm hover:text-brand-700">
                       <div className="font-semibold text-[#2b1f18]">{t(event.title, locale)}</div>
-                      <div className="mt-1 text-[#887264]">{formatDateTime(event.startDate, locale)}</div>
+                      <div className="mt-1 text-[#705e52]">{formatDateTime(event.startDate, locale)}</div>
                     </Link>
                   ))}
                 </div>

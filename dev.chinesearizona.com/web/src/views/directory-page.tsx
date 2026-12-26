@@ -242,7 +242,7 @@ export async function DirectoryPageView({
             {locale === 'zh' ? '上一頁' : 'Previous page'}
           </Link>
         ) : (
-          <span className="inline-flex items-center rounded-[14px] border border-[#eadfd4] bg-[#fffaf3] px-4 py-2 text-sm font-semibold text-[#c0ab9a]">
+          <span className="inline-flex items-center rounded-[14px] border border-[#eadfd4] bg-[#fffaf3] px-4 py-2 text-sm font-semibold text-[#705e52]">
             {locale === 'zh' ? '上一頁' : 'Previous page'}
           </span>
         )}

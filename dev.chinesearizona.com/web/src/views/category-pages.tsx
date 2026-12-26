@@ -88,7 +88,7 @@ function CategoryCityFilters({
         ? 'bg-brand-600 text-white shadow-[0_14px_28px_-22px_rgba(187,61,41,0.9)]'
         : 'bg-[#f2e6d9] text-[#5f4b3f] hover:bg-[#ecdbc9] hover:text-brand-700'
     }`;
-  const countClassName = (active: boolean) => `text-xs font-medium ${active ? 'text-white/80' : 'text-[#9a8575]'}`;
+  const countClassName = (active: boolean) => `text-xs font-medium ${active ? 'text-white' : 'text-[#705e52]'}`;
   const slug = summary.category.slug;
 
   return (
@@ -142,7 +142,7 @@ function SponsoredCategorySpots({
         <span className="text-xs font-bold uppercase tracking-[0.2em] text-brand-700">
           {locale === 'zh' ? '贊助' : 'Sponsored'}
         </span>
-        <span className="text-xs font-semibold text-[#a3826f]" lang={locale === 'zh' ? 'en' : 'zh-Hant'}>
+        <span className="text-xs font-semibold text-[#705e52]" lang={locale === 'zh' ? 'en' : 'zh-Hant'}>
           {locale === 'zh' ? 'Sponsored' : '贊助'}
         </span>
       </h2>
@@ -309,7 +309,7 @@ function ListingPager({
             {previousLabel}
           </Link>
         ) : (
-          <span className="inline-flex items-center rounded-[14px] border border-[#eadfd4] bg-[#fffaf3] px-4 py-2 text-sm font-semibold text-[#c0ab9a]">
+          <span className="inline-flex items-center rounded-[14px] border border-[#eadfd4] bg-[#fffaf3] px-4 py-2 text-sm font-semibold text-[#705e52]">
             {previousLabel}
           </span>
         )}
@@ -431,7 +431,7 @@ export async function MetroCategoryPageView({
           <CategoryCityFilters locale={locale} site={site} summary={summary} />
           {professionLinks.length > 0 ? (
             <nav aria-labelledby="category-professions" className="space-y-2" data-testid="category-professions">
-              <h2 id="category-professions" className="text-sm font-semibold uppercase tracking-[0.16em] text-[#8a7566]">
+              <h2 id="category-professions" className="text-sm font-semibold uppercase tracking-[0.16em] text-[#705e52]">
                 {locale === 'zh' ? '依專業瀏覽' : 'Browse by profession'}
               </h2>
               <div className="flex flex-wrap gap-2">
@@ -442,7 +442,7 @@ export async function MetroCategoryPageView({
                     className="inline-flex items-center gap-1.5 rounded-full border border-[#e3d3c2] bg-white px-3.5 py-2 text-sm font-semibold text-[#5f4b3f] transition-colors hover:border-brand-200 hover:text-brand-700"
                   >
                     {t(item.definition.label, locale)}
-                    <span className="text-xs font-medium text-[#9a8575]">{item.count}</span>
+                    <span className="text-xs font-medium text-[#705e52]">{item.count}</span>
                   </Link>
                 ))}
               </div>
@@ -539,7 +539,7 @@ export async function MetroCategoryPageView({
                     className="inline-flex items-center gap-1.5 rounded-full border border-[#e3d3c2] bg-white px-3.5 py-2 text-sm font-semibold text-[#5f4b3f] transition-colors hover:border-brand-200 hover:text-brand-700"
                   >
                     {getMetroCategoryHeading(item.category, locale)}
-                    <span className="text-xs font-medium text-[#9a8575]">{item.count}</span>
+                    <span className="text-xs font-medium text-[#705e52]">{item.count}</span>
                   </Link>
                 ))}
               </div>

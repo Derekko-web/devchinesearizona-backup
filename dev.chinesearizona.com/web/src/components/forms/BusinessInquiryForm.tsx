@@ -75,7 +75,7 @@ export function BusinessInquiryForm({ businessName, businessSlug, locale, privac
       <div>
         <h2 className="text-lg font-semibold text-[#2c2722]">
           {medical ? (zh ? '詢問診所資訊' : 'Ask about this practice') : zh ? '詢價' : 'Ask a question / Request a quote'}
-          <span className="ml-2 text-sm font-medium text-[#9a8d80]">
+          <span className="ml-2 text-sm font-medium text-[#705e52]">
             {medical ? (zh ? 'Ask about this practice' : '詢問診所資訊') : zh ? 'Ask a question / Request a quote' : '詢價'}
           </span>
         </h2>

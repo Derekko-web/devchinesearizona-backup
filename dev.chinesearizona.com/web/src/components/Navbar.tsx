@@ -247,7 +247,7 @@ export default function Navbar({
               >
                 <span className="flex flex-col items-start leading-none">
                   <span>{locale === 'zh' ? '新增商家' : 'Add Business'}</span>
-                  <span className="mt-1 text-[10px] font-medium tracking-[0.08em] text-white/85">
+                  <span className="mt-1 text-[10px] font-medium tracking-[0.08em] text-white">
                     {oppositeCopy(locale, 'Add Business', '新增商家')}
                   </span>
                 </span>

@@ -532,7 +532,7 @@ function PublishedEventLink({ event, locale }: { event: Event; locale: Locale })
     >
       <span className="min-w-0">
         <span className="block truncate text-sm font-semibold text-[#2e221c]">{copy(locale, event.title)}</span>
-        <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-[#806d61]">
+        <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-[#705e52]">
           <span>{formatEventDate(event, locale)}</span>
           <span>{event.city}</span>
         </span>
@@ -592,7 +592,7 @@ export function CommunityPageView({ locale, site = defaultSiteProfile }: Communi
     pastEvents.length > 0 ? (
       <div className="rounded-[24px] border border-[#e3d3c2] bg-[#f9f1e7] p-5" data-testid="past-events">
         <h3 className="text-sm font-semibold text-[#6d584c]">{copy(locale, { en: 'Past events', zh: '已結束的活動' })}</h3>
-        <div className="mt-4 space-y-3 opacity-80">
+        <div className="mt-4 space-y-3">
           {pastEvents.map((event) => (
             <PublishedEventLink key={event.slug} event={event} locale={locale} />
           ))}

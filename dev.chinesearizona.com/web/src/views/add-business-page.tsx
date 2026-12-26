@@ -199,7 +199,7 @@ export async function AddBusinessPageView({
               <>
                 <div className="border-y border-[#d9cbbd] bg-[#f7f1e8]">
                   <div className="border-b border-[#ded2c5] p-5">
-                    <p className="text-xs font-semibold tracking-[0.16em] text-[#8b8176]">
+                    <p className="text-xs font-semibold tracking-[0.16em] text-[#705e52]">
                       {locale === 'zh' ? '上架流程' : 'LISTING WORKFLOW'}
                     </p>
                     <h2 className="mt-2 text-2xl font-semibold leading-tight tracking-tight text-[#2c2722] [font-family:var(--font-display)]">
@@ -280,7 +280,7 @@ export async function AddBusinessPageView({
         <div className="mx-auto max-w-7xl px-4 pb-5 pt-5 sm:px-6 sm:pb-6 sm:pt-8 lg:px-8">
           <Link
             href={withLocale(locale, '/business')}
-            className="text-xs font-semibold text-[#8b8176] transition-colors hover:text-[#bd2730]"
+            className="text-xs font-semibold text-[#705e52] transition-colors hover:text-[#bd2730]"
           >
             {directoryLabel}
           </Link>

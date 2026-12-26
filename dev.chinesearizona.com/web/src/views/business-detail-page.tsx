@@ -362,7 +362,7 @@ export async function BusinessDetailPageView({
         >
           <Phone className="h-4 w-4" aria-hidden="true" />
           {primaryActionLabel}
-          <span className="text-white/80">{business.phone}</span>
+          <span className="text-white">{business.phone}</span>
         </a>
       ) : null}
 
@@ -644,7 +644,7 @@ export async function BusinessDetailPageView({
                     }`}
                   >
                     {locale === 'zh' ? item.zh : item.en}
-                    <span className="ml-2 text-xs text-[#9a8d80]">{locale === 'zh' ? item.en : item.zh}</span>
+                    <span className="ml-2 text-xs text-[#705e52]">{locale === 'zh' ? item.en : item.zh}</span>
                   </a>
                 ))}
               </div>

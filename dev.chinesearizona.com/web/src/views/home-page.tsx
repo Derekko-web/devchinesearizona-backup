@@ -221,7 +221,7 @@ function HomeSectionHeading({
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="flex items-baseline gap-3">
         <h2 className="text-[1.72rem] font-semibold tracking-tight text-[#261b15] sm:text-[1.85rem]">{title}</h2>
-        <span className="text-[13px] leading-none text-[#8d7768]">{subtitle}</span>
+        <span className="text-[13px] leading-none text-[#705e52]">{subtitle}</span>
       </div>
 
       {href && hrefLabel ? (
@@ -554,7 +554,7 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
                         placeholder={copy(locale, 'Search businesses or services', '搜尋商家、服務或關鍵字')}
                         className="w-full bg-transparent text-base font-medium text-[#3a2b23] outline-none placeholder:text-[#8f7a6d] md:text-[13px]"
                       />
-                      <span className="mt-1 block text-[11px] leading-none text-[#ab978a]">
+                      <span className="mt-1 block text-[11px] leading-none text-[#705e52]">
                         {oppositeCopy(locale, 'Search businesses, services, and keywords', '搜尋商家、服務與關鍵字')}
                       </span>
                     </span>
@@ -588,7 +588,7 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
                     <Search className="h-4.5 w-4.5" />
                     <span className="flex flex-col items-start leading-none">
                       <span className="text-base font-semibold">{copy(locale, 'Search', '搜尋')}</span>
-                      <span className="mt-1 text-[10px] font-medium tracking-[0.08em] text-white/80">
+                      <span className="mt-1 text-[10px] font-medium tracking-[0.08em] text-white">
                         {oppositeCopy(locale, 'Search', '搜尋')}
                       </span>
                     </span>
@@ -630,7 +630,7 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
                     </p>
                     <p className="text-[13px] font-medium text-[#3a2b23]">{copy(locale, 'Listed businesses', '收錄商家')}</p>
                     {/* Break only between words, never leaving 領 alone on a line (#603). */}
-                    <p className="text-xs text-[#8b786c] [word-break:keep-all] [overflow-wrap:anywhere]">
+                    <p className="text-xs text-[#705e52] [word-break:keep-all] [overflow-wrap:anywhere]">
                       {site.key === 'arizona' && isReadOnlyDirectory()
                         ? copy(locale, 'Browse by city', '可依城市瀏覽')
                         : locale === 'zh' ? (
@@ -769,7 +769,7 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
                   >
                     <span className="flex flex-col leading-none">
                       <span className="text-[13px] font-semibold">{copy(locale, 'Explore all areas', '探索所有區域')}</span>
-                      <span className="mt-1 text-[11px] text-[#8d7768]">
+                      <span className="mt-1 text-[11px] text-[#705e52]">
                         {oppositeCopy(locale, 'Explore all areas', '探索所有區域')}
                       </span>
                     </span>
@@ -834,7 +834,7 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
                       </div>
                       <div>
                         <p className="text-[13px] font-semibold leading-tight text-[#30241d]">{copy(locale, tile.labelEn, tile.labelZh)}</p>
-                        <p className="mt-1 text-[11px] leading-tight text-[#8a776a]">{oppositeCopy(locale, tile.labelEn, tile.labelZh)}</p>
+                        <p className="mt-1 text-[11px] leading-tight text-[#705e52]">{oppositeCopy(locale, tile.labelEn, tile.labelZh)}</p>
                       </div>
                     </Link>
                   );
@@ -874,7 +874,7 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
                   >
                     <span className="flex flex-col items-start leading-none">
                       <span>{copy(locale, 'Explore Relocation Guide', '查看搬家指南')}</span>
-                      <span className="mt-1 text-[10px] font-medium tracking-[0.06em] text-white/80">
+                      <span className="mt-1 text-[10px] font-medium tracking-[0.06em] text-white">
                         {oppositeCopy(locale, 'Explore Relocation Guide', '查看搬家指南')}
                       </span>
                     </span>

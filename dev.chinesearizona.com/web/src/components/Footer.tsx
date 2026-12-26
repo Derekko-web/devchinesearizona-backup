@@ -111,7 +111,7 @@ export default function Footer({
               <div className="min-w-0">
                 <h4 className="flex flex-wrap items-center gap-1.5 text-[12px] font-semibold tracking-tight text-[#2d211b]">
                   <span>{locale === 'zh' ? '訂閱社區資訊' : 'Stay Connected'}</span>
-                  <span className="text-[10px] font-medium text-[#8b7768]">
+                  <span className="text-[10px] font-medium text-[#705e52]">
                     {locale === 'zh' ? 'Stay Connected' : '訂閱社區資訊'}
                   </span>
                 </h4>
@@ -144,7 +144,7 @@ export default function Footer({
               <Link
                 key={item.slug}
                 href={withLocale(locale, `/business/category/${item.slug}`)}
-                className="transition-colors hover:text-brand-600"
+                className="inline-flex min-h-9 min-w-9 items-center justify-center transition-colors hover:text-brand-600 sm:min-h-8"
               >
                 {item.label}
               </Link>
@@ -156,7 +156,7 @@ export default function Footer({
             <Link
               key={item.href}
               href={withLocale(locale, item.href)}
-              className="transition-colors hover:text-brand-600"
+              className="inline-flex min-h-9 min-w-9 items-center justify-center transition-colors hover:text-brand-600 sm:min-h-8"
             >
               {item.label}
             </Link>
