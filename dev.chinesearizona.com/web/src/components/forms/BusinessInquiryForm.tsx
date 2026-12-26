@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from 'react';
 
+import { browserMetricContext } from '@/lib/directory-metrics.client';
 import { INQUIRY_HONEYPOT_FIELD } from '@/lib/business-inquiry-fields';
 import type { Locale } from '@/lib/types';
 
@@ -32,6 +33,7 @@ export function BusinessInquiryForm({ businessName, businessSlug, locale, privac
     try {
       const response = await fetch('/api/directory/inquiries', {
         method: 'POST',
+        referrerPolicy: 'no-referrer',
         headers: {
           'Content-Type': 'application/json',
           'x-locale': locale,
@@ -41,12 +43,13 @@ export function BusinessInquiryForm({ businessName, businessSlug, locale, privac
           businessSlug,
           inquiryType,
           pagePath: window.location.pathname,
+          metrics: browserMetricContext(),
         }),
       });
       const data = (await response.json().catch(() => ({}))) as { message?: string };
       const message = data.message ?? (zh ? '目前無法送出訊息，請稍後再試。' : 'Unable to send your message right now.');
 
-      if (!response.ok) {
+      if (!response.ok || typeof data.message !== 'string' || !data.message.trim()) {
         setState({ kind: 'error', message });
         return;
       }

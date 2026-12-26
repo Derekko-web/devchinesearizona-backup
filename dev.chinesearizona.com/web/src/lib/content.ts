@@ -16,9 +16,11 @@ import {
   sfBayLocalArticles,
 } from '@/data/platform-data';
 import type { ImportedArticle } from '@/data/platform-data';
+import { lunarNewYear2027Guide, lunarNewYearGuideAt } from '@/data/guides/lunar-new-year-2027';
+import { eventStatus } from '@/lib/event-dates';
 import { t } from '@/lib/i18n';
+import { RadarUnavailableError } from '@/lib/radar-public-cache';
 import {
-  getAnalyticsSummary,
   getBusinessClaims,
   getEntityReportCount,
   getModerationReports,
@@ -50,7 +52,7 @@ import type {
   SortOption,
 } from '@/lib/types';
 import { compareMostPopularDirectoryBusinesses } from '@/lib/directory-highlights';
-import { compareListingsByOwnerAndDetail } from '@/lib/directory';
+import { compareListingsByOwnerAndDetail, getDirectoryBusinesses, isPublicDirectoryBusiness } from '@/lib/directory';
 import { matchesLanguageFilter } from '@/lib/listing-trust';
 
 type BusinessFilters = {
@@ -123,7 +125,9 @@ function readGeneratedArticles(
     }
 
     const payload = fs.readFileSync(filePath, 'utf-8');
-    const articles = (JSON.parse(payload) as ImportedArticle[]).map(normalizeImportedArticle);
+    const articles = (JSON.parse(payload) as (ImportedArticle & { isPublished?: boolean })[])
+      .filter((article) => article.isPublished === undefined || article.isPublished === true)
+      .map(normalizeImportedArticle);
 
     return {
       cache: {
@@ -151,7 +155,7 @@ function readLocalArticles(): Article[] {
     return result.articles;
   }
 
-  if (localArticlesCache?.articles) {
+  if (localArticlesCache?.path === filePath) {
     return localArticlesCache.articles;
   }
 
@@ -195,6 +199,10 @@ function getAllArticles(): Article[] {
 }
 
 function getLocalArticlesForSite(site: SiteProfile = defaultSiteProfile): Article[] {
+  return getLocalEditorialArticles(site).filter((article) => Date.parse(article.publishedAt) <= Date.now());
+}
+
+function getLocalEditorialArticles(site: SiteProfile): Article[] {
   if (site.key === 'austin') {
     return austinLocalArticles;
   }
@@ -446,7 +454,8 @@ export function getBusinessBySlug(
 }
 
 export function getBusinessReviews(slug: string): Review[] {
-  return reviews.filter((review) => review.businessSlug === slug);
+  // Sample authors belong only to the demo dashboard.
+  return reviews.filter((review) => review.businessSlug === slug && getPublicProfileBySlug(review.authorSlug));
 }
 
 export function getCityCategoryLanding(city: string, category: string, locale: Locale) {
@@ -463,13 +472,15 @@ export function getCityCategoryLanding(city: string, category: string, locale: L
   };
 }
 
-export function getGuides(): Guide[] {
-  return guides.sort(
-    (left, right) => new Date(right.updatedAt).getTime() - new Date(left.updatedAt).getTime()
-  );
+export function getGuides(now: Date = new Date()): Guide[] {
+  return guides
+    .map((guide) => guide.slug === lunarNewYear2027Guide.slug ? lunarNewYearGuideAt(now) : guide)
+    .filter((guide) => guide.slug !== lunarNewYear2027Guide.slug || guide.relatedEventSlugs.length > 0)
+    .sort((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt));
 }
 
-export function getGuideBySlug(slug: string): Guide | undefined {
+export function getGuideBySlug(slug: string, now: Date = new Date()): Guide | undefined {
+  if (slug === lunarNewYear2027Guide.slug) return lunarNewYearGuideAt(now);
   return guides.find((guide) => guide.slug === slug);
 }
 
@@ -487,7 +498,7 @@ export async function getArticlesAsync(
     sortArticlesNewestFirst([
       ...getLocalArticlesForSite(site),
       ...getImportedArticlesForSite(site),
-      ...(await getPublishedRadarArticlesAsArticlesAsync(undefined, { site })),
+      ...(await getPublishedRadarArticlesAsArticlesAsync(limit, { site })),
     ])
   );
 
@@ -514,7 +525,7 @@ export async function getCurrentArticlesAsync(
   const articles = dedupeArticlesBySlug(
     sortArticlesNewestFirst([
       ...getLocalArticlesForSite(site),
-      ...(await getPublishedRadarArticlesAsArticlesAsync(undefined, { site })),
+      ...(await getPublishedRadarArticlesAsArticlesAsync(limit, { site })),
     ])
   );
 
@@ -725,14 +736,20 @@ export async function getArticleBySlugAsync(
   slug: string,
   site: SiteProfile = defaultSiteProfile
 ): Promise<Article | undefined> {
-  const radarArticle = await getRadarArticleBySlugAsync(slug, { site });
-  if (radarArticle?.isPublished) {
-    return radarArticleToArticle(radarArticle, { site });
-  }
-
-  return [...getLocalArticlesForSite(site), ...getImportedArticlesForSite(site)].find(
+  // The editorial files have their own publishing process. Their existing
+  // pages stay reachable even if the separate news service is unavailable.
+  const editorial = () => [...getLocalArticlesForSite(site), ...getImportedArticlesForSite(site)].find(
     (article) => article.slug === slug
   );
+  try {
+    const radarArticle = await getRadarArticleBySlugAsync(slug, { site });
+    return radarArticle?.isPublished ? radarArticleToArticle(radarArticle, { site }) : editorial();
+  } catch (error) {
+    if (!(error instanceof RadarUnavailableError)) throw error;
+    const article = editorial();
+    if (!article) throw error;
+    return article;
+  }
 }
 
 export function isLegacyArticle(
@@ -744,47 +761,25 @@ export function isLegacyArticle(
 }
 
 export function getEvents(): Event[] {
-  return events.sort(
-    (left, right) => new Date(left.startDate).getTime() - new Date(right.startDate).getTime()
-  );
-}
-
-const ARIZONA_UTC_OFFSET_MS = 7 * 60 * 60 * 1000; // Arizona keeps UTC-7 all year.
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-// When an event is over: its end time, or without one, the end of its start
-// day in Arizona.
-function eventEndsAt(event: Pick<Event, 'startDate' | 'endDate'>): number {
-  const end = Date.parse(event.endDate ?? '');
-  if (!Number.isNaN(end)) {
-    return end;
-  }
-  const start = Date.parse(event.startDate);
-  if (Number.isNaN(start)) {
-    return Number.NaN;
-  }
-  return Math.floor((start - ARIZONA_UTC_OFFSET_MS) / DAY_MS) * DAY_MS + DAY_MS + ARIZONA_UTC_OFFSET_MS;
+  return events
+    .filter((event) => eventStatus(event) !== 'undated')
+    .sort((left, right) => Date.parse(left.startDate) - Date.parse(right.startDate));
 }
 
 export function isPastEvent(event: Pick<Event, 'startDate' | 'endDate'>, now: Date = new Date()): boolean {
-  const endsAt = eventEndsAt(event);
-  return !Number.isNaN(endsAt) && endsAt <= now.getTime();
+  return eventStatus(event, now) === 'past';
 }
 
-// Soonest first (#554).
 export function getUpcomingEvents(now: Date = new Date()): Event[] {
-  return getEvents().filter((event) => !isPastEvent(event, now));
+  return getEvents().filter((event) => eventStatus(event, now) === 'upcoming');
 }
 
-// Most recent first.
 export function getPastEvents(now: Date = new Date()): Event[] {
-  return getEvents()
-    .filter((event) => isPastEvent(event, now))
-    .reverse();
+  return getEvents().filter((event) => isPastEvent(event, now)).reverse();
 }
 
 export function getEventBySlug(slug: string): Event | undefined {
-  return events.find((event) => event.slug === slug);
+  return events.find((event) => event.slug === slug && eventStatus(event) !== 'undated');
 }
 
 export function getCommunityPosts(type?: CommunityPostType): CommunityPost[] {
@@ -838,19 +833,23 @@ export function getPostsByAuthor(authorSlug: string): CommunityPost[] {
   return communityPosts.filter((post) => post.authorSlug === authorSlug);
 }
 
-export function getRelatedBusinesses(
+export async function getRelatedBusinesses(
   slugs: string[],
   site: SiteProfile = defaultSiteProfile
-): Business[] {
-  return slugs
-    .map((slug) => getBusinessBySlug(slug, site))
+): Promise<Business[]> {
+  if (!slugs.length || !hasLiveDirectoryData(site)) return [];
+  // Share the public directory query with the on-ramp. A reference in an old
+  // story cannot turn a hidden listing or a seed fixture into a public card.
+  const listings = await getDirectoryBusinesses({}, { site, limit: 1000 });
+  const bySlug = new Map(listings.filter(isPublicDirectoryBusiness).map((business) => [business.slug, business]));
+  return [...new Set(slugs)]
+    .map((slug) => bySlug.get(slug))
     .filter((business): business is Business => Boolean(business));
 }
 
-export function getRelatedEvents(slugs: string[]): Event[] {
-  return slugs
-    .map((slug) => getEventBySlug(slug))
-    .filter((event): event is Event => Boolean(event));
+export function getRelatedEvents(slugs: string[], now: Date = new Date()): Event[] {
+  const wanted = new Set(slugs);
+  return getUpcomingEvents(now).filter((event) => wanted.has(event.slug));
 }
 
 export function getFeaturedEvents(): Event[] {
@@ -871,12 +870,10 @@ export function getDashboardSnapshot(ownerSlug = 'grace-lin') {
 export function getAdminSnapshot() {
   const pendingClaims = getBusinessClaims().filter((claim) => claim.status === 'pending');
   const reports = getModerationReports();
-  const analytics = getAnalyticsSummary();
 
   return {
     pendingClaims,
     reports,
-    analytics,
     flaggedPosts: getCommunityPosts().filter((post) => post.reportCount > 0 || post.autoHidden),
     editors: profiles.filter((profile) => profile.role === 'editor' || profile.role === 'moderator' || profile.role === 'admin'),
   };

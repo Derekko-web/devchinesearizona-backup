@@ -1,8 +1,9 @@
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 
+import { directoryUnavailable } from '@/lib/directory-availability';
 import { localeFromPath, PAGE_LOCALE_HEADER } from '@/lib/routing';
-import { resolveSiteProfileFromHost, shouldNoIndexSiteProfile } from '@/lib/site-config';
+import { resolveSiteProfileFromHost, resolveSiteProfileFromRequestHosts, shouldNoIndexSiteProfile } from '@/lib/site-config';
 
 const apexHost = 'chinesearizona.com';
 const redirectHosts = new Set(['www.chinesearizona.com']);
@@ -62,7 +63,14 @@ function publicRequestOrigin(request: Pick<NextRequest, 'headers' | 'nextUrl'>):
 function nextWithPageLocale(request: NextRequest): NextResponse {
   const headers = new Headers(request.headers);
   headers.set(PAGE_LOCALE_HEADER, localeFromPath(request.nextUrl.pathname));
-  return NextResponse.next({ request: { headers } });
+  const accountPage = /^\/(?:zh\/)?auth(?:\/|$)/.test(request.nextUrl.pathname);
+  headers.set('x-account-page', accountPage ? '1' : '0');
+  const response = NextResponse.next({ request: { headers } });
+  if (accountPage) {
+    response.headers.set('Referrer-Policy', 'no-referrer');
+    response.headers.set('Cache-Control', 'private, no-store');
+  }
+  return response;
 }
 
 export function shouldEmitNoIndexHeader(host?: string | null): boolean {
@@ -77,7 +85,7 @@ function withNoIndexHeader(response: NextResponse, host?: string | null): NextRe
   return response;
 }
 
-export function proxy(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   if (shouldRejectServerActionRequest(request)) {
     return new NextResponse(null, { status: 400 });
   }
@@ -92,6 +100,13 @@ export function proxy(request: NextRequest) {
       return withNoIndexHeader(NextResponse.redirect(targetUrl, 308), requestHost);
     }
 
+    const site = resolveSiteProfileFromRequestHosts({
+      host: requestHost, forwardedHost: request.headers.get('x-forwarded-host'),
+    });
+    if (site.key === 'arizona') {
+      const unavailable = await directoryUnavailable(request.nextUrl.pathname, request.method);
+      if (unavailable) return withNoIndexHeader(unavailable, requestHost);
+    }
     return withNoIndexHeader(nextWithPageLocale(request), requestHost);
   }
 

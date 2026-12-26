@@ -21,8 +21,8 @@ import Link from 'next/link';
 
 import { BusinessImage } from '@/components/BusinessImage';
 import { BusinessCard } from '@/components/BusinessCard';
-import { BusinessContactClickTracker } from '@/components/directory/BusinessContactClickTracker';
 import { BusinessInquiryForm } from '@/components/forms/BusinessInquiryForm';
+import { BusinessCorrectionForm } from '@/components/forms/BusinessCorrectionForm';
 import { ReportIssueForm } from '@/components/forms/ReportIssueForm';
 import {
   getBusinessDirectionsUrl,
@@ -32,6 +32,7 @@ import {
   getBusinessServiceHighlights,
 } from '@/lib/business-display';
 import { resolveCitySiteBusinessImages } from '@/lib/city-site-business-images';
+import { isReadOnlyDirectory } from '@/lib/directory-mode';
 import { advertisePath } from '@/lib/advertise';
 import { getBusinessReviews, getProfileBySlug } from '@/lib/content';
 import {
@@ -293,9 +294,11 @@ export async function BusinessDetailPageView({
   const languageSummary = shownLanguages.length > 0 ? formatLanguageList(shownLanguages, locale) : undefined;
   const popularityBadge = isMostPopularDirectoryBusiness(business);
   const menuOrWebsiteHref = menuHref ?? websiteHref;
-  const leadsEnabled = businessLeadsEnabled(site);
+  const isArizona = site.key === defaultSiteProfile.key;
+  const readOnly = isArizona && isReadOnlyDirectory();
+  const leadsEnabled = !readOnly && businessLeadsEnabled(site);
   const showInquiryForm = leadsEnabled && isInquiryCategory(business.categorySlug);
-  const showClaimPrompt = canClaimBusiness(business, site);
+  const showClaimPrompt = !readOnly && (!isArizona || business.status === 'live') && canClaimBusiness(business, site);
   const pageSections = [
     { id: '#overview', en: 'Overview', zh: '概覽' },
     ...(businessReviews.length > 0 ? [{ id: '#reviews', en: 'Reviews', zh: '評價' }] : []),
@@ -378,7 +381,7 @@ export async function BusinessDetailPageView({
           href={menuOrWebsiteHref}
           target="_blank"
           rel="noreferrer"
-          data-contact-action="website"
+          data-contact-action={menuHref ? undefined : 'website'}
           className="inline-flex h-11 items-center justify-center gap-2 rounded-md border border-[#d7cabe] bg-white px-4 text-sm font-semibold text-[#3d342e] transition hover:border-[#bd2730] hover:text-[#bd2730] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#bd2730]/25"
         >
           <Utensils className="h-4 w-4" aria-hidden="true" />
@@ -388,10 +391,9 @@ export async function BusinessDetailPageView({
     </>
   );
   return (
-    <div className="bg-[#f7f1e8] text-[#2c2722]">
+    <div data-contact-business={business.slug} className="bg-[#f7f1e8] text-[#2c2722]">
       <JsonLd data={localBusinessJsonLd} />
       <JsonLd data={breadcrumbJsonLd} />
-      {leadsEnabled ? <BusinessContactClickTracker businessSlug={business.slug} /> : null}
 
       <section className="relative overflow-hidden border-b border-[#ded5c9] bg-[#f7f1e8]">
         <div className="absolute right-0 top-20 hidden h-72 w-[28rem] rounded-l-[9rem] bg-[#f1bf97] opacity-80 lg:block" />
@@ -441,6 +443,11 @@ export async function BusinessDetailPageView({
                     {trustLabel}
                   </span>
                 )}
+                {business.sponsored ? (
+                  <span className="inline-flex items-center rounded-md bg-brand-50 px-2.5 py-1 text-xs font-semibold text-brand-700">
+                    {locale === 'zh' ? '贊助刊登' : 'Sponsored listing'}
+                  </span>
+                ) : null}
                 {popularityBadge ? (
                   // Hand-picked by our editors, not a popularity ranking (#393).
                   <span className="inline-flex items-center gap-1.5 rounded-md bg-[#d99633]/15 px-2.5 py-1 text-xs font-semibold text-[#8b5b19]">
@@ -798,7 +805,7 @@ export async function BusinessDetailPageView({
                         href={contactWebsite}
                         target="_blank"
                         rel="noreferrer"
-                        data-contact-action="website"
+                        data-contact-action={contactWebsite === menuHref ? undefined : 'website'}
                         className="transition hover:text-[#bd2730]"
                       >
                         {contactWebsiteLabel}
@@ -867,11 +874,17 @@ export async function BusinessDetailPageView({
                 <div>
                   <h2 className="font-semibold text-[#2c2722]">{trustLabel}</h2>
                   <p className="mt-1 text-sm leading-6 text-[#6d6258]">{trustExplanation}</p>
-                  <p className="mt-3 text-xs font-semibold text-[#6d6258]">
-                    {locale === 'zh'
-                      ? `發現錯誤？請在本頁回報，${verificationBrandLabelZh} 會核對後更新。`
-                      : `Spotted a mistake? Report it on this page and ${verificationBrandLabel} will check and update it.`}
-                  </p>
+                  {readOnly ? (
+                    <p className="mt-3 text-xs text-[#6d6258]">
+                      {locale === 'zh' ? '目前暫停受理異動和認領，請直接向商家確認資料。' : 'Reports and claims are paused. Check details directly with the business.'}
+                    </p>
+                  ) : (
+                    <p className="mt-3 text-xs font-semibold text-[#6d6258]">
+                      {locale === 'zh'
+                        ? `發現錯誤？請在本頁回報，${verificationBrandLabelZh} 會核對後更新。`
+                        : `Spotted a mistake? Report it on this page and ${verificationBrandLabel} will check and update it.`}
+                    </p>
+                  )}
                 </div>
               </div>
             </section>
@@ -880,29 +893,32 @@ export async function BusinessDetailPageView({
 
         {/* One small row instead of the "Community corrections" block and its sign-in box (#598).
             The report form (or the sign-in prompt) opens from the row. */}
-        <section
-          id="report"
-          data-testid="report-row"
-          aria-label={locale === 'zh' ? '回報問題' : 'Report a problem'}
-          className="mt-8 flex flex-wrap items-baseline gap-x-6 gap-y-3 border-t border-[#e2d8cb] pt-5 text-sm text-[#5f554c]"
-        >
-          <details className="[&[open]]:basis-full">
-            <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 font-semibold text-[#3d342e] transition hover:text-[#bd2730] [&::-webkit-details-marker]:hidden">
-              <Flag className="h-4 w-4" aria-hidden="true" />
-              {locale === 'zh' ? '回報問題' : 'Report a problem'}
-            </summary>
-            <div className="mt-3 max-w-2xl">
-              <ReportIssueForm entitySlug={business.slug} entityType="business" locale={locale} />
-            </div>
-          </details>
-          {/* Kept from the Advertise page work (#409), as a small link. */}
-          <Link
-            href={withLocale(locale, advertisePath)}
-            className="font-semibold text-[#3d342e] transition hover:text-[#bd2730]"
+        {!readOnly ? (
+          <section
+            id="report"
+            data-testid="report-row"
+            aria-label={locale === 'zh' ? '回報問題' : 'Report a problem'}
+            className="mt-8 flex flex-wrap items-baseline gap-x-6 gap-y-3 border-t border-[#e2d8cb] pt-5 text-sm text-[#5f554c]"
           >
-            {locale === 'zh' ? '推廣這家商家' : 'Promote this business'}
-          </Link>
-        </section>
+            {isArizona ? <BusinessCorrectionForm slug={business.slug} locale={locale} /> : null}
+            <details className="[&[open]]:basis-full">
+              <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 font-semibold text-[#3d342e] transition hover:text-[#bd2730] [&::-webkit-details-marker]:hidden">
+                <Flag className="h-4 w-4" aria-hidden="true" />
+                {locale === 'zh' ? '回報問題' : 'Report a problem'}
+              </summary>
+              <div className="mt-3 max-w-2xl">
+                <ReportIssueForm entitySlug={business.slug} entityType="business" locale={locale} />
+              </div>
+            </details>
+            {/* Kept from the Advertise page work (#409), as a small link. */}
+            <Link
+              href={withLocale(locale, advertisePath)}
+              className="font-semibold text-[#3d342e] transition hover:text-[#bd2730]"
+            >
+              {locale === 'zh' ? '推廣這家商家' : 'Promote this business'}
+            </Link>
+          </section>
+        ) : null}
 
         {/* Hidden when no listing in the category is worth suggesting (#473). */}
         {relatedCategoryBusinesses.length > 0 ? (

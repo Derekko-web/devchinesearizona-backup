@@ -3,6 +3,8 @@ import Link from 'next/link';
 
 import { BusinessClaimForm } from '@/components/forms/BusinessClaimForm';
 import { advertisePath } from '@/lib/advertise';
+import { authLoginOptions } from '@/lib/auth-login-options';
+import { isReadOnlyDirectory } from '@/lib/directory-mode';
 import { getBusinessCategories } from '@/lib/content';
 import { getDirectoryBusinessBySlug, getDirectoryBusinesses } from '@/lib/directory';
 import { t } from '@/lib/i18n';
@@ -23,6 +25,25 @@ export async function AddBusinessPageView({
   };
   site?: SiteProfile;
 }) {
+  if (site.key === defaultSiteProfile.key && isReadOnlyDirectory()) {
+    return (
+      <section className="mx-auto max-w-2xl space-y-4 px-4 py-12">
+        <h1 className="text-3xl font-semibold">{locale === 'zh' ? '暫停受理商家申請' : 'Business requests are paused'}</h1>
+        <p>{locale === 'zh' ? '目前仍可瀏覽商家目錄。請稍後再試。' : 'You can still browse the directory. Please try again later.'}</p>
+        <Link className="font-semibold underline" href={withLocale(locale, '/business')}>
+          {locale === 'zh' ? '瀏覽商家目錄' : 'Browse businesses'}
+        </Link>
+      </section>
+    );
+  }
+  const loginOptions = authLoginOptions();
+  const approvalStep = loginOptions.googleLogin
+    ? locale === 'zh'
+      ? '若商家符合資格，且你的 Google Email 與商家登記的專用 Email 相同，認領會立即核准。其他申請由我們人工審核，通常在一個工作天內完成。'
+      : 'Eligible claims are approved right away when your Google email matches the listing’s unique business address. Other claims are reviewed by hand, usually within one business day.'
+    : locale === 'zh'
+      ? '申請由我們人工審核，通常在一個工作天內完成。'
+      : 'We review requests by hand, usually within one business day.';
   const businesses = hasLiveDirectoryData(site) ? await getDirectoryBusinesses({}, { limit: 200, site }) : [];
   // From a listing's claim strip: look the listing up by its slug (not only in the
   // first 200), so the page names it in this locale and knows its category and city.
@@ -44,11 +65,10 @@ export async function AddBusinessPageView({
   const trustFacts = [
     {
       icon: ShieldCheck,
-      title: locale === 'zh' ? '快速核准' : 'Quick approval',
-      description:
-        locale === 'zh'
-          ? 'Google Email 與商家登記 Email 相同時立即核准，其他申請由我們人工審核。'
-          : 'Instant when your Google email matches the listing; otherwise we review it by hand.',
+      title: loginOptions.googleLogin
+        ? (locale === 'zh' ? '快速核准' : 'Quick approval')
+        : (locale === 'zh' ? '認領審核' : 'Claim review'),
+      description: approvalStep,
     },
     {
       icon: Search,
@@ -79,10 +99,7 @@ export async function AddBusinessPageView({
     {
       label: '02',
       title: locale === 'zh' ? '認領既有商家' : 'Claim existing coverage',
-      description:
-        locale === 'zh'
-          ? '若已有資料，送出認領。Google Email 與商家登記 Email 相同時立即核准，否則通常在一個工作天內完成人工審核。'
-          : 'If the listing exists, send a claim. It is approved right away when your Google email matches the listing, otherwise usually within one business day.',
+      description: approvalStep,
     },
     {
       label: '03',
@@ -106,10 +123,7 @@ export async function AddBusinessPageView({
   const claimSteps = [
     {
       title: locale === 'zh' ? '送出認領' : 'Send the claim',
-      description:
-        locale === 'zh'
-          ? '填寫簡短表單。Google Email 與商家登記的 Email 相同時立即核准；其他認領由我們人工審核，通常在一個工作天內完成。'
-          : 'Fill in a short form. It is approved right away when your Google email matches the listing; otherwise we review it by hand, usually within one business day.',
+      description: approvalStep,
     },
     {
       title: locale === 'zh' ? '管理你的商家頁面' : 'Manage your listing',
@@ -171,6 +185,7 @@ export async function AddBusinessPageView({
       <div className="mx-auto max-w-7xl px-4 py-7 sm:px-6 sm:py-9 lg:px-8">
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start xl:grid-cols-[minmax(0,1fr)_400px]">
           <BusinessClaimForm
+            {...loginOptions}
             locale={locale}
             businesses={businesses}
             initialBusinessName={searchParams?.businessName}

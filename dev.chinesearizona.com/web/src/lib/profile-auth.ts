@@ -1,7 +1,7 @@
 import type { User } from '@supabase/supabase-js';
 
 import type { ProfileRole } from '@/lib/types';
-import { getSupabaseServiceClient } from '@/lib/supabase';
+import { getDataServiceClient } from '@/lib/directory-database';
 
 type AuthProfileRow = {
   email: string;
@@ -80,7 +80,7 @@ function syncedProfileRole(existingRole: ProfileRole, authoritativeRole: Profile
 }
 
 async function buildUniqueProfileSlug(baseName: string) {
-  const serviceClient = getSupabaseServiceClient();
+  const serviceClient = getDataServiceClient();
   if (!serviceClient) {
     return slugify(baseName) || 'member';
   }
@@ -104,7 +104,7 @@ async function buildUniqueProfileSlug(baseName: string) {
 }
 
 async function getAuthProfile(userId: string): Promise<AuthProfileRow | null> {
-  const serviceClient = getSupabaseServiceClient();
+  const serviceClient = getDataServiceClient();
   if (!serviceClient) {
     return null;
   }
@@ -123,7 +123,7 @@ async function getAuthProfile(userId: string): Promise<AuthProfileRow | null> {
 }
 
 export async function getProfileByAuthUserId(userId: string): Promise<AppProfileRow | null> {
-  const serviceClient = getSupabaseServiceClient();
+  const serviceClient = getDataServiceClient();
   if (!serviceClient) {
     return null;
   }
@@ -142,7 +142,7 @@ export async function getProfileByAuthUserId(userId: string): Promise<AppProfile
 }
 
 export async function ensureProfileForAuthUser(user: User): Promise<AppProfileRow | null> {
-  const serviceClient = getSupabaseServiceClient();
+  const serviceClient = getDataServiceClient();
   if (!serviceClient) {
     return null;
   }

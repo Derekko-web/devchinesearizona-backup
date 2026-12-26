@@ -15,6 +15,7 @@ function oppositeCopy(locale: string, en: string, zh: string) {
 export default function Footer({
   site = defaultSiteProfile,
   linkedCategorySlugs = [],
+  readOnly = false,
   newsIsFresh = false,
 }: {
   site?: SiteProfile;
@@ -22,6 +23,7 @@ export default function Footer({
   linkedCategorySlugs?: string[];
   // Same freshness rule that hides the header's News link (#546); the newsletter
   // box promises news only while there is recent news (#614).
+  readOnly?: boolean;
   newsIsFresh?: boolean;
 }) {
   const pathname = usePathname();
@@ -61,7 +63,7 @@ export default function Footer({
   const publisherLinks = [
     { href: '/about', label: locale === 'zh' ? '關於' : 'About' },
     { href: '/contact', label: locale === 'zh' ? '聯絡' : 'Contact' },
-    { href: '/advertise', label: locale === 'zh' ? '廣告合作' : 'Advertise' },
+    ...(readOnly ? [] : [{ href: '/advertise', label: locale === 'zh' ? '廣告合作' : 'Advertise' }]),
     { href: '/privacy', label: locale === 'zh' ? '隱私權' : 'Privacy' },
     { href: '/terms', label: locale === 'zh' ? '條款' : 'Terms' },
     { href: '/editorial-policy', label: locale === 'zh' ? '編輯政策' : 'Editorial Policy' },
@@ -104,7 +106,7 @@ export default function Footer({
             );
           })}
 
-          <div className="lg:border-l lg:border-[#e5d8ca] lg:pl-4">
+          {!readOnly && <div className="lg:border-l lg:border-[#e5d8ca] lg:pl-4">
             <div className="grid gap-1.5">
               <div className="min-w-0">
                 <h4 className="flex flex-wrap items-center gap-1.5 text-[12px] font-semibold tracking-tight text-[#2d211b]">
@@ -130,7 +132,7 @@ export default function Footer({
                 privacyHref={withLocale(locale, '/privacy')}
               />
             </div>
-          </div>
+          </div>}
         </div>
         {professionalCategoryLinks.length > 0 ? (
           <nav
