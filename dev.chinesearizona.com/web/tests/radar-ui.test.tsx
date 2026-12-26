@@ -522,6 +522,46 @@ function writeSfBayRadarStore() {
 }
 
 describe('radar ui', () => {
+  it('dates a paused news feed and archive in both languages without mislabeling a fresh feed', async () => {
+    writeRadarStore();
+    const { CommunityRadarPageView, ArticleDetailPageView } = await import('@/views/site-pages');
+    const { getCurrentArticlesAsync } = await import('@/lib/content');
+    mockChineseTranslationFetch();
+    const newest = Date.parse((await getCurrentArticlesAsync(1))[0]!.publishedAt);
+    const day = 86_400_000;
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(newest + 31 * day);
+      const archive = renderToStaticMarkup(await CommunityRadarPageView({ locale: 'en' }));
+      expect(archive).toContain('The most recent story here was published on');
+      const story = renderToStaticMarkup(
+        (await ArticleDetailPageView({ locale: 'en', slug: 'mesa-radar-housing-pulse' }))!
+      );
+      expect(story).toContain('Archived story.');
+      const chinese = renderToStaticMarkup(await CommunityRadarPageView({ locale: 'zh' }));
+      expect(chinese).toContain('此區最近一篇報導於');
+      vi.setSystemTime(newest + 29 * day);
+      const fresh = renderToStaticMarkup(await CommunityRadarPageView({ locale: 'en' }));
+      expect(fresh).not.toContain('The most recent story here was published on');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows a retry message when the selected public snapshot cannot be read', async () => {
+    const { ArticleDetailPageView } = await import('@/views/site-pages');
+    vi.stubEnv('RADAR_PUBLIC_STORE_PATH_ARIZONA', path.join(os.tmpdir(), 'missing-news-snapshot.json'));
+    try {
+      const story = renderToStaticMarkup(
+        (await ArticleDetailPageView({ locale: 'zh', slug: 'missing-snapshot-article' }))!
+      );
+      expect(story).toContain('暫時無法載入此報導');
+      expect(story).toContain('href="/zh/news"');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('renders the radar hero without exposing operational metrics', async () => {
     writeRadarStore();
     const { CommunityRadarPageView } = await import('@/views/site-pages');

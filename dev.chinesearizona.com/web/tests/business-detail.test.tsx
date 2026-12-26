@@ -120,6 +120,28 @@ describe('BusinessDetailPageView', () => {
     }
   });
 
+  it('discloses paid placement in either language without adding an editor pick', async () => {
+    const directory = await import('@/lib/directory');
+    const { siteProfiles } = await import('@/lib/site-config');
+    const { BusinessDetailPageView } = await import('@/views/site-pages');
+    const site = siteProfiles['los-angeles'];
+    const slug = 'lunasia-dim-sum-house-alhambra';
+    const sample = await directory.getDirectoryBusinessBySlug(slug, { site });
+    const spy = vi.spyOn(directory, 'getDirectoryBusinessBySlug').mockResolvedValue({
+      ...sample!, featured: false, sponsored: true, paidPlans: ['sponsored-category'],
+    });
+    try {
+      const en = renderToStaticMarkup(await BusinessDetailPageView({ locale: 'en', slug, site }));
+      const zh = renderToStaticMarkup(await BusinessDetailPageView({ locale: 'zh', slug, site }));
+      expect(en).toContain('Sponsored listing');
+      expect(zh).toContain('贊助刊登');
+      expect(en).not.toContain('>Featured</span>');
+      expect(zh).not.toContain('>精選</span>');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('offers the claim flow on any main-site listing without an owner (#448)', async () => {
     const { canClaimBusiness } = await import('@/views/business-detail-page');
     const { defaultSiteProfile, siteProfiles } = await import('@/lib/site-config');

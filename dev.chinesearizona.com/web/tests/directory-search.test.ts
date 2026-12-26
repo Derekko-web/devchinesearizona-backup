@@ -2,8 +2,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { getDirectoryPage } from '@/lib/directory';
 import {
+  broadenDirectorySearch,
   filterBusinessesBySearch,
   normalizeSearchText,
+  parseDirectorySearch,
+  rankDirectoryMatches,
   searchCategorySuggestions,
 } from '@/lib/directory-search';
 import { siteProfiles } from '@/lib/site-config';
@@ -184,6 +187,134 @@ describe('search precision and hot pot (#622)', () => {
 
   it('leaves topic words alone: 投資 still finds a realtor who works with investors', () => {
     expect(find('投資')).toContain('ex-lawyer-realtor');
+  });
+});
+
+describe('city, profession and spoken language together (#683)', () => {
+  const mesaDoctor = listing({
+    slug: 'family',
+    name: { en: 'Chen, DO' },
+    city: 'Mesa',
+    profession: 'physician',
+    categorySlug: 'medical',
+    languages: ['English', 'Cantonese'],
+    description: { en: 'Family medicine physician in the Phoenix metro area.' },
+  });
+  const providers = [
+    listing({ ...mesaDoctor, slug: 'cardiologist', description: { en: 'Cardiologist' } }),
+    listing({ ...mesaDoctor, slug: 'dentist', profession: 'dentist', description: { en: 'Family dentistry' } }),
+    listing({ ...mesaDoctor, slug: 'other-city', city: 'Phoenix', searchAliases: ['Mesa'] }),
+    listing({ ...mesaDoctor, slug: 'unknown-language', languages: ['Chinese'], searchAliases: ['Cantonese', '粵語'] }),
+    listing({ ...mesaDoctor, slug: 'script-only', languages: ['Traditional Chinese'], searchAliases: ['Chinese-speaking'] }),
+    listing({ slug: 'pharmacy', categorySlug: 'medical', description: { en: 'Ask a doctor about your prescription.' } }),
+    mesaDoctor,
+  ];
+  const find = (query: string, rows = providers) => {
+    const matches = filterBusinessesBySearch(rows, query, context);
+    return rankDirectoryMatches(matches, parseDirectorySearch(query, context)!, context).map(({ slug }) => slug);
+  };
+
+  it('accepts mixed script and English without inferring a city or a specific dialect from prose', () => {
+    for (const q of [
+      'Mesa 粤语 家庭医生', '梅薩粵語家庭醫師', '梅萨广东话家庭医生',
+      'Cantonese-speaking family physician in Mesa', 'family doctors Mesa Cantonese',
+    ]) {
+      expect(find(q), q).toEqual(['family']);
+    }
+    expect(find('Mesa Mandarin doctor')).toEqual([]);
+    expect(find('Phoenix 中文 家庭醫生')).toEqual(['other-city']);
+    expect(find('Mesa Chinese doctor')).toContain('unknown-language');
+    expect(find('Mesa Chinese doctor')).not.toContain('script-only');
+    expect(find('Mesa 心脏科医生')).toEqual(['cardiologist']);
+    expect(find('兒童牙醫')).toEqual([]);
+  });
+
+  it('ranks physicians above other practices, leaves ties stable and excludes pharmacies', () => {
+    const results = find('醫生');
+    expect(results).toEqual(['cardiologist', 'other-city', 'unknown-language', 'script-only', 'family', 'dentist']);
+    expect(find('医生')).toEqual(results);
+    expect(find('doctor')).toEqual(results);
+    expect(providers[1].slug).toBe('dentist');
+  });
+
+  it('matches a Mesa plaza in both scripts and respects the service and branch', () => {
+    const rows = [
+      listing({ slug: 'tea', city: 'Mesa', searchAliases: ['Mekong Plaza'] }),
+      listing({ slug: 'retail', city: 'Mesa', categorySlug: 'shopping', address: '66 South Dobson Road, Ste 140' }),
+      listing({ slug: 'market', city: 'Mesa', searchAliases: ['Mekong Plaza', 'supermarket'], categorySlug: 'shopping' }),
+      listing({ slug: 'other-branch', city: 'Chandler', description: { en: 'Also at Mekong Plaza in Mesa.' } }),
+      listing({ slug: 'nearby', city: 'Mesa', description: { en: 'Across from Mekong Plaza.' } }),
+    ];
+    for (const query of ['湄公廣場', '湄公广场', '湄公河廣場', 'Mekong Plaza', '梅薩湄公廣場']) {
+      expect(find(query, rows).sort(), query).toEqual(['market', 'retail', 'tea']);
+    }
+    expect(find('湄公广场超市', rows)).toEqual(['market']);
+    expect(find('Mekong Plaza supermarket', rows)).toEqual(['market']);
+    expect(find('湄公廣場午餐', rows)).toEqual(['tea']);
+    expect(find('Mekong Plaza lunch', rows)).toEqual(['tea']);
+    expect(find('Chandler Mekong Plaza', rows)).toEqual([]);
+  });
+
+  it('requires grocery evidence, not a marketing keyword, a plaza name or a realty market', () => {
+    const rows = [
+      listing({ slug: 'retail', categorySlug: 'shopping', searchAliases: ['Mekong Supermarket Plaza', 'marketing'] }),
+      listing({ slug: 'agency', categorySlug: 'real-estate', name: { en: 'Asian Market Realty' } }),
+      listing({ slug: 'noodles', description: { en: 'Next to a supermarket.', zh: '位於超市旁' } }),
+      listing({ slug: 'grocer', name: { en: '99 Ranch Market' }, categorySlug: 'shopping' }),
+      listing({ slug: 'foods', categorySlug: 'shopping', searchAliases: ['supermarket'] }),
+    ];
+    for (const q of ['超市', '超级市场', 'grocery stores', 'supermarkets', 'Asian market']) {
+      expect(find(q, rows), q).toEqual(['grocer', 'foods']);
+    }
+  });
+
+  it('does not substitute unrelated general contractors or retailers for a missing trade', () => {
+    const rows = [
+      listing({ slug: 'flooring', categorySlug: 'home-services', profession: 'contractor' }),
+      listing({ slug: 'light-bulbs', categorySlug: 'shopping', description: { en: 'Electrical supplies' } }),
+    ];
+    expect(find('水电', rows)).toEqual([]);
+    rows.push(listing({ slug: 'plumber', categorySlug: 'home-services', services: [{ en: 'Plumbing repairs' }] }));
+    expect(find('水電', rows)).toEqual(['plumber']);
+    expect(find('electrician', rows)).toEqual([]);
+  });
+
+  it('recognizes school subject, script and schedule without losing exact names containing another city', () => {
+    const rows = [
+      listing({
+        slug: 'school', city: 'Mesa', name: { en: 'Chinese School of Phoenix' },
+        categorySlug: 'education', profession: 'language-school',
+        description: { en: 'Traditional Chinese, Zhuyin and Pinyin on Sundays.' },
+      }),
+      listing({ slug: 'tutor', categorySlug: 'education', profession: 'tutor', languages: ['Mandarin'] }),
+    ];
+    expect(find('Chinese School of Phoenix', rows)).toEqual(['school']);
+    expect(find('Phoenix 中文學校', rows)).toEqual([]);
+    expect(find('中文学校 星期日 注音', rows)).toEqual(['school']);
+    expect(find('繁體中文 中文學校', rows)).toEqual(['school']);
+    expect(find('Mandarin classes', rows)).toEqual(['school']);
+  });
+
+  it('ranks businesses named for the service before incidental mentions in either script', () => {
+    const rows = [
+      listing({ slug: 'menu', description: { en: 'Serves noodles and hot pot.' } }),
+      listing({ slug: 'specialist', name: { en: 'Yu Tian Xia Hot Pot' } }),
+    ];
+    expect(find('火锅', rows)).toEqual(['specialist', 'menu']);
+    expect(find('hot pot', rows)).toEqual(['specialist', 'menu']);
+  });
+
+  it('can remove only a typed city or language, preserving the other words and original script', () => {
+    expect(broadenDirectorySearch('Mesa 粤语 家庭医生', context)).toEqual({
+      withoutCity: '粤语 家庭医生', withoutLanguage: 'Mesa 家庭医生',
+    });
+    expect(broadenDirectorySearch('梅薩粵語家庭醫師', context)).toEqual({
+      withoutCity: '粵語家庭醫師', withoutLanguage: '梅薩家庭醫師',
+    });
+    expect(broadenDirectorySearch('Mandarin-speaking dentist in Phoenix', context)).toEqual({
+      withoutCity: 'Mandarin speaking dentist', withoutLanguage: 'dentist Phoenix',
+    });
+    expect(broadenDirectorySearch('中文學校', context).withoutLanguage).toBeUndefined();
   });
 });
 

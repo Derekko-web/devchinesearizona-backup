@@ -1,37 +1,11 @@
 import type { BusinessClaim, ModerationReport } from '@/lib/types';
 
-export type AnalyticsEvent = {
-  id: string;
-  type: string;
-  entitySlug?: string;
-  path?: string;
-  createdAt: string;
-};
-
-const analyticsEvents: AnalyticsEvent[] = [];
 const businessClaims: BusinessClaim[] = [];
 const moderationReports: ModerationReport[] = [];
 const entityReportCounts = new Map<string, number>();
 
 function randomId(prefix: string): string {
   return `${prefix}_${Math.random().toString(36).slice(2, 10)}`;
-}
-
-export function recordAnalyticsEvent(type: string, entitySlug?: string, path?: string) {
-  analyticsEvents.push({
-    id: randomId('evt'),
-    type,
-    entitySlug,
-    path,
-    createdAt: new Date().toISOString(),
-  });
-}
-
-export function getAnalyticsSummary() {
-  return analyticsEvents.reduce<Record<string, number>>((summary, event) => {
-    summary[event.type] = (summary[event.type] ?? 0) + 1;
-    return summary;
-  }, {});
 }
 
 export function createBusinessClaim(

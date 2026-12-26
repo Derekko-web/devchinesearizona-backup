@@ -190,6 +190,11 @@ jobs:
 
       - name: Deploy exact SHA to VPS
         run: |
+          set -euo pipefail
+          if ! [[ "$DEPLOY_SHA" =~ ^[0-9a-f]{40}$ ]] || [ "$DEPLOY_SHA" != "$(git rev-parse HEAD)" ]; then
+            echo "Deployment requires the full SHA of the verified checkout." >&2
+            exit 1
+          fi
           ssh -i ~/.ssh/dev_key \
             -p "$VPS_PORT" \
             -o BatchMode=yes \
@@ -346,6 +351,33 @@ jobs:
           export ARTICLE_EN_TRANSLATION_CACHE_PATH="$runtime_data_root/data/article-ingest-staging/english-translation-cache.json"
           export ARTICLE_ZH_TRANSLATION_CACHE_PATH="$runtime_data_root/data/article-ingest-staging/chinese-translation-cache.json"
           export GENERATED_LOCAL_ARTICLES_PATH="$runtime_data_root/src/data/generated-local-articles.json"
+
+          directory_release_settings() {
+            local action="$1" record="$runtime_data_root/directory-releases/$2.json" values
+            if [ -f scripts/directory/release-settings.mjs ]; then
+              values="$(node scripts/directory/release-settings.mjs "$action" "$record")" || return 1
+            else
+              # Releases predating the mode gate used the hosted directory.
+              [ ! -e "$record" ] || return 1
+              if [ "$action" != restore ] && grep -qsE '^[[:space:]]*(export[[:space:]]+)?(DIRECTORY_SOURCE|SMOKE_EXPECTED_DIRECTORY_MODE|SMOKE_MIN_DIRECTORY_COUNT)[[:space:]]*=' .env.production.local .env.local .env.production .env; then
+                echo "This build cannot check the configured directory settings." >&2
+                return 1
+              fi
+              values='||'
+            fi
+            IFS='|' read -r DIRECTORY_SOURCE SMOKE_EXPECTED_DIRECTORY_MODE SMOKE_MIN_DIRECTORY_COUNT <<< "$values" || return 1
+            # An explicit empty value clears any stale PM2 reload environment.
+            export DIRECTORY_SOURCE SMOKE_EXPECTED_DIRECTORY_MODE SMOKE_MIN_DIRECTORY_COUNT
+          }
+
+          # Pin the same deployment id into the build, PM2 and smoke checks.
+          export GIT_SHA="$DEPLOY_SHA"
+          export NEXT_PUBLIC_GIT_SHA="$DEPLOY_SHA"
+          export NEXT_DEPLOYMENT_ID="$DEPLOY_SHA"
+          export SMOKE_EXPECTED_GIT_SHA="$DEPLOY_SHA"
+          export BUILD_TIME="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+          export NEXT_PUBLIC_BUILD_TIME="$BUILD_TIME"
+          directory_release_settings prepare "$DEPLOY_SHA"
           npm ci
           node scripts/arizona_radar/repair_current_article_images.cjs --strict
           # tsconfig includes .next/dev/types, which only `next dev` writes. A
@@ -353,6 +385,7 @@ jobs:
           # The production server never reads .next/dev.
           rm -rf .next/dev
           npm run build
+          directory_release_settings record "$DEPLOY_SHA"
 
           app_health_url="http://127.0.0.1:3002/api/health"
 
@@ -381,10 +414,6 @@ jobs:
             return 1
           }
 
-          export GIT_SHA="$DEPLOY_SHA"
-          export NEXT_PUBLIC_GIT_SHA="$DEPLOY_SHA"
-          export BUILD_TIME="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
-          export NEXT_PUBLIC_BUILD_TIME="$BUILD_TIME"
           pm2 startOrReload ecosystem.config.cjs --only dev-chinesearizona --update-env 9>&-
           pm2 save 9>&-
           wait_for_app_ready "$DEPLOY_SHA" || true
@@ -417,11 +446,13 @@ jobs:
             cd /var/www/dev.chinesearizona.com/web
             export GIT_SHA="$previous_sha"
             export NEXT_PUBLIC_GIT_SHA="$previous_sha"
+            export NEXT_DEPLOYMENT_ID="$previous_sha"
             export BUILD_TIME="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
             export NEXT_PUBLIC_BUILD_TIME="$BUILD_TIME"
             # smoke-dev.mjs prefers SMOKE_EXPECTED_GIT_SHA over DEPLOY_SHA, which
             # still names the failed deploy.
             export SMOKE_EXPECTED_GIT_SHA="$previous_sha"
+            directory_release_settings restore "$previous_sha" || return 1
             npm ci
             rm -rf .next/dev
             npm run build
