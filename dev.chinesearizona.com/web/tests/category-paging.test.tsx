@@ -146,22 +146,22 @@ describe('category and city lists page at 24 (#619)', () => {
   it('pages a city list the same way', async () => {
     const data = (await getMetroCategoryPageData('dining', site))!;
     const mesa = data.listings.filter((business) => slugifyCity(business.city) === 'mesa');
-    expect(mesa.length).toBe(76);
+    expect(mesa.length).toBe(71);
     const render = async (page: number) => {
       const rendered = await CityCategoryPageView({ locale: 'zh', city: 'mesa', category: 'dining', site, page });
       return rendered ? renderToStaticMarkup(rendered) : null;
     };
 
-    const last = (await render(4))!;
-    expect(last).toContain('顯示 73-76，共 76 筆');
-    expect(last).toMatch(/href="\/zh\/business\/mesa\/dining\?page=3" rel="prev"/);
+    const last = (await render(3))!;
+    expect(last).toContain('顯示 49-71，共 71 筆');
+    expect(last).toMatch(/href="\/zh\/business\/mesa\/dining\?page=2" rel="prev"/);
     expect(last).not.toContain('rel="next"');
-    expect(await render(5)).toBeNull();
+    expect(await render(4)).toBeNull();
 
     const meta = await cityCategoryMetadata('zh', 'mesa', 'dining', site, 2);
     expect(meta?.alternates?.canonical).toBe('https://chinesearizona.com/zh/business/mesa/dining?page=2');
     expect(meta?.robots).toEqual({ index: false, follow: true });
-    expect(await cityCategoryMetadata('zh', 'mesa', 'dining', site, 5)).toBeNull();
+    expect(await cityCategoryMetadata('zh', 'mesa', 'dining', site, 4)).toBeNull();
   });
 
   it('shows no pager on a list of 24 or fewer', async () => {

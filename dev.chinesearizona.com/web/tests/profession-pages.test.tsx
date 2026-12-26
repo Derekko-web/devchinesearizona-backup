@@ -115,14 +115,26 @@ describe('profession pages', () => {
     const en = await professionMetadata('en', 'medical', 'dentists', site);
     const zh = await professionMetadata('zh', 'medical', 'dentists', site);
     expect(en?.title).toBe('Chinese-Speaking Dentists in Phoenix Metro & Arizona | ChineseArizona');
-    expect(en?.description).toContain('3 listings, 3 of them with a Chinese language on record (Mandarin, Cantonese, Taiwanese or Chinese)');
+    expect(en?.description).toContain('3 listings, 3 of them with a Chinese language on record (Mandarin, Cantonese or Taiwanese)');
     expect(zh?.title).toBe('大鳳凰城與亞利桑那會說中文的牙醫 | ChineseArizona');
-    expect(zh?.description).toContain('其中 3 筆登記可用中文服務（國語、粵語、台語或中文）');
+    expect(zh?.description).toContain('其中 3 筆登記可用中文服務（國語、粵語或台語）');
     expect(en?.alternates).toMatchObject({
       canonical: 'https://chinesearizona.com/business/category/medical/dentists',
       languages: { zh: 'https://chinesearizona.com/zh/business/category/medical/dentists' },
     });
     expect(zh?.alternates?.canonical).toBe('https://chinesearizona.com/zh/business/category/medical/dentists');
+  });
+
+  it('does not advertise a spoken language for a profession when one entry has only a generic Chinese tag', async () => {
+    const entries = dentists(3, 4);
+    entries[3].languages = ['English', 'Chinese'];
+    const { professionMetadata } = await loadWithListings(await buildListings(entries));
+    const en = await professionMetadata('en', 'medical', 'dentists', site);
+    const zh = await professionMetadata('zh', 'medical', 'dentists', site);
+    expect(en?.title).not.toContain('Chinese-Speaking');
+    expect(en?.description).toContain('4 listings, 3 of them');
+    expect(zh?.title).not.toContain('會說中文');
+    expect(zh?.description).toContain('其中 3 筆登記可用中文服務');
   });
 
   it('keep the plain title over a mixed list, and say how many speak Chinese in the description (#614)', async () => {
