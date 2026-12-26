@@ -1,9 +1,11 @@
+'use client';
+
 import Link from 'next/link';
 import { ChevronDown, RotateCcw, Search } from 'lucide-react';
+import { useState, type ComponentProps } from 'react';
 
 import { DirectoryFilterDisclosure } from '@/components/DirectoryFilterDisclosure';
-import { paymentFilterOptions, paymentLabels, spokenLanguageOptions } from '@/lib/business-bilingual';
-import { countActiveDirectoryFilters } from '@/lib/directory';
+import { paymentFilterOptions, paymentLabels, spokenLanguageOptions, type PaymentFilter } from '@/lib/business-bilingual';
 import { languageLabel } from '@/lib/i18n';
 import { withLocale } from '@/lib/routing';
 import type { BusinessCategory, Locale, SortOption } from '@/lib/types';
@@ -12,6 +14,8 @@ type DirectoryFiltersProps = {
   locale: Locale;
   categories: BusinessCategory[];
   cities: string[];
+  payments?: readonly PaymentFilter[];
+  readOnly?: boolean;
   // City → name shown in this locale (Chinese names on Chinese pages).
   cityLabels?: Record<string, string>;
   values: {
@@ -19,20 +23,19 @@ type DirectoryFiltersProps = {
     city?: string;
     category?: string;
     language?: string;
-    payment?: 'wechat-pay' | 'alipay';
+    payment?: PaymentFilter;
     sort?: SortOption;
   };
 };
 
-type SelectFieldProps = {
+type SelectFieldProps = Pick<ComponentProps<'select'>, 'value' | 'defaultValue' | 'onChange'> & {
   id: string;
   label: string;
   name: string;
-  defaultValue: string;
   children: React.ReactNode;
 };
 
-function SelectField({ id, label, name, defaultValue, children }: SelectFieldProps) {
+function SelectField({ id, label, name, children, ...selection }: SelectFieldProps) {
   return (
     <div className="min-w-0">
       <label htmlFor={id} className="mb-1.5 block text-xs font-semibold text-[#47362d]">
@@ -42,7 +45,7 @@ function SelectField({ id, label, name, defaultValue, children }: SelectFieldPro
         <select
           id={id}
           name={name}
-          defaultValue={defaultValue}
+          {...selection}
           className="w-full appearance-none rounded-[14px] border border-[#dfd0c0] bg-[#fffdfa] px-3 py-2.5 pr-9 text-base leading-5 sm:text-sm text-[#58463a] shadow-[0_12px_28px_-24px_rgba(72,49,27,0.5)] outline-none transition focus:border-brand-400 focus:ring-2 focus:ring-brand-100"
         >
           {children}
@@ -58,16 +61,23 @@ export function DirectoryFilters({
   categories,
   cities,
   cityLabels = {},
+  payments = paymentFilterOptions,
+  readOnly = false,
   values,
 }: DirectoryFiltersProps) {
   const resetHref = withLocale(locale, '/business');
-  const hasActiveFilters = countActiveDirectoryFilters(values) > 0;
-  const distanceNeedsCity = values.sort === 'distance' && !values.city;
+  const [city, setCity] = useState(values.city ?? '');
+  const [sort, setSort] = useState<string>(values.sort ?? 'featured');
+  const distanceNeedsCity = sort === 'distance' && !city;
+  // Keep an explicit payment in a saved URL visible and removable, even if
+  // the last business offering it has since left the directory.
+  const paymentChoices = paymentFilterOptions.filter((option) => payments.includes(option) || option === values.payment);
 
   // The badge on the phone's Filters button counts the folded-away filters, not the keyword.
   const panelFilterCount =
     [values.city, values.category, values.language, values.payment].filter(Boolean).length +
     (values.sort && values.sort !== 'featured' ? 1 : 0);
+  const hasActiveFilters = panelFilterCount > 0 || Boolean(values.q?.trim());
 
   // One form for the whole page (#600): the keyword box, then city, category,
   // language, payment and sort. Phones fold the filters behind a button.
@@ -82,10 +92,12 @@ export function DirectoryFilters({
       <DirectoryFilterDisclosure
         label={locale === 'zh' ? '篩選' : 'Filters'}
         activeCount={panelFilterCount}
-        panelClassName="mt-3 grid-cols-2 gap-3 lg:grid-cols-[repeat(5,minmax(0,1fr))_auto] lg:items-end"
+        panelClassName={paymentChoices.length
+          ? 'mt-3 grid-cols-2 gap-3 lg:grid-cols-[repeat(5,minmax(0,1fr))_auto] lg:items-end'
+          : 'mt-3 grid-cols-2 gap-3 lg:grid-cols-[repeat(4,minmax(0,1fr))_auto] lg:items-end'}
         searchField={
-          <div className="flex min-w-0 flex-1 items-center rounded-[14px] border border-[#dfd0c0] bg-[#fffdfa] px-3 shadow-[0_12px_28px_-24px_rgba(72,49,27,0.5)]">
-            <Search className="h-4 w-4 shrink-0 text-[#9a8575]" aria-hidden="true" />
+          <div className="flex min-w-0 flex-1 items-center rounded-[14px] border border-[#dfd0c0] bg-[#fffdfa] px-0.5 shadow-[0_12px_28px_-24px_rgba(72,49,27,0.5)] focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-100 sm:px-3">
+            <Search className="hidden h-4 w-4 shrink-0 text-[#9a8575] sm:block" aria-hidden="true" />
             <label htmlFor="q" className="sr-only">
               {locale === 'zh' ? '搜尋關鍵字' : 'Search'}
             </label>
@@ -94,18 +106,19 @@ export function DirectoryFilters({
               name="q"
               type="search"
               defaultValue={values.q}
-              placeholder={locale === 'zh' ? '房仲、牛肉麵' : 'e.g. dentist'}
-              className="w-full min-w-0 bg-transparent px-2.5 py-2.5 text-base text-[#58463a] outline-none placeholder:text-[#9c8879] sm:text-sm"
+              enterKeyHint="search"
+              placeholder={locale === 'zh' ? '例：國語牙醫' : 'Mandarin dentist'}
+              className="w-full min-w-0 bg-transparent px-2.5 py-2.5 text-base text-[#58463a] outline-none placeholder:text-[#79665a] sm:text-sm"
             />
           </div>
         }
         submitButton={
           <button
             type="submit"
-            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-[14px] bg-brand-600 px-4 text-sm font-semibold text-white shadow-[0_18px_36px_-26px_rgba(187,61,41,0.9)] transition-colors hover:bg-brand-700"
+            className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-[14px] bg-brand-600 px-3 text-sm sm:px-4 font-semibold text-white shadow-[0_18px_36px_-26px_rgba(187,61,41,0.9)] transition-colors hover:bg-brand-700"
           >
-            <Search className="hidden h-4 w-4 sm:block" aria-hidden="true" />
-            {locale === 'zh' ? '搜尋' : 'Search'}
+            <Search className="h-5 w-5 sm:h-4 sm:w-4" aria-hidden="true" />
+            <span className="sr-only sm:not-sr-only">{locale === 'zh' ? '搜尋' : 'Search'}</span>
           </button>
         }
         panel={
@@ -114,9 +127,15 @@ export function DirectoryFilters({
               id="city"
               name="city"
               label={locale === 'zh' ? '城市' : 'City'}
-              defaultValue={values.city ?? ''}
+              value={city}
+              onChange={(event) => {
+                const selected = event.currentTarget.value;
+                setCity(selected);
+                if (!selected && sort === 'distance') setSort('featured');
+              }}
             >
               <option value="">{locale === 'zh' ? '不限城市' : 'Any city'}</option>
+              {values.city && !cities.includes(values.city) ? <option value={values.city}>{values.city}</option> : null}
               {cities.map((city) => (
                 <option key={city} value={city}>
                   {cityLabels[city] ?? city}
@@ -131,6 +150,9 @@ export function DirectoryFilters({
               defaultValue={values.category ?? ''}
             >
               <option value="">{locale === 'zh' ? '不限分類' : 'Any category'}</option>
+              {values.category && !categories.some((category) => category.slug === values.category) ? (
+                <option value={values.category}>{values.category}</option>
+              ) : null}
               {categories.map((category) => (
                 <option key={category.slug} value={category.slug}>
                   {category.name[locale]}
@@ -146,47 +168,56 @@ export function DirectoryFilters({
             >
               <option value="">{locale === 'zh' ? '不限語言' : 'Any language'}</option>
               {spokenLanguageOptions
-                .filter((language) => language !== 'English')
+                .filter((language) => language !== 'English' || values.language === language)
                 .map((language) => (
                   <option key={language} value={language}>
                     {language === 'Chinese'
                       ? locale === 'zh'
-                        ? '中文（不限方言）'
-                        : 'Chinese (any dialect)'
+                        ? '中文資訊或服務'
+                        : 'Chinese information or service'
                       : languageLabel(language, locale)}
                   </option>
                 ))}
             </SelectField>
 
-            <SelectField
-              id="payment"
-              name="payment"
-              label={locale === 'zh' ? '付款方式' : 'Payment'}
-              defaultValue={values.payment ?? ''}
-            >
-              <option value="">{locale === 'zh' ? '不限付款方式' : 'Any payment'}</option>
-              {paymentFilterOptions.map((payment) => (
-                <option key={payment} value={payment}>
-                  {locale === 'zh' ? paymentLabels[payment].zh : paymentLabels[payment].en}
-                </option>
-              ))}
-            </SelectField>
+            {paymentChoices.length > 0 && (
+              <SelectField
+                id="payment"
+                name="payment"
+                label={locale === 'zh' ? '付款方式' : 'Payment'}
+                defaultValue={values.payment ?? ''}
+              >
+                <option value="">{locale === 'zh' ? '不限付款方式' : 'Any payment'}</option>
+                {paymentChoices.map((payment) => (
+                  <option key={payment} value={payment}>
+                    {locale === 'zh' ? paymentLabels[payment].zh : paymentLabels[payment].en}
+                  </option>
+                ))}
+              </SelectField>
+            )}
 
             <div className="space-y-2">
               <SelectField
                 id="sort"
                 name="sort"
                 label={locale === 'zh' ? '排序' : 'Sort'}
-                defaultValue={values.sort ?? 'featured'}
+                value={sort}
+                onChange={(event) => setSort(event.currentTarget.value)}
               >
-                <option value="featured">{locale === 'zh' ? '贊助優先' : 'Sponsored first'}</option>
+                <option value="featured">
+                  {values.q?.trim()
+                    ? locale === 'zh' ? '最符合搜尋' : 'Best match'
+                    : readOnly
+                      ? locale === 'zh' ? '預設排序' : 'Default order'
+                      : locale === 'zh' ? '贊助優先' : 'Sponsored first'}
+                </option>
                 <option value="alphabetical">{locale === 'zh' ? '依字母排序' : 'A-Z'}</option>
-                <option value="distance" disabled={!values.city}>
+                <option value="distance" disabled={!city}>
                   {locale === 'zh'
-                    ? values.city
+                    ? city
                       ? '距離最近'
                       : '距離最近（先選城市）'
-                    : values.city
+                    : city
                       ? 'Nearest first'
                       : 'Nearest first (choose city)'}
                 </option>

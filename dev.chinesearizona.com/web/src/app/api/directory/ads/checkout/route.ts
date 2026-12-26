@@ -2,13 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { requireApiUser, withApiAuthSession } from '@/lib/api-auth';
 import { createDirectoryAdCheckoutForProfile } from '@/lib/directory-ads';
+import { DirectoryCheckoutInProgress } from '@/lib/directory-checkout';
 import { resolveLocale } from '@/lib/i18n';
 import { checkRateLimit } from '@/lib/rate-limit';
-import { getRequestBaseUrl } from '@/lib/request-url';
-
-function requesterKey(request: NextRequest) {
-  return request.headers.get('x-forwarded-for') ?? 'local-request';
-}
+import { getClientAddress, getRequestBaseUrl } from '@/lib/request-url';
 
 export async function POST(request: NextRequest) {
   const locale = resolveLocale(request.headers.get('x-locale') ?? undefined);
@@ -36,7 +33,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const key = requesterKey(request);
+  const key = getClientAddress(request);
   if (!checkRateLimit(`directory-ads-checkout:${key}`, 12, 60_000)) {
     return json(
       {
@@ -55,7 +52,7 @@ export async function POST(request: NextRequest) {
       businessSlug?: string;
     };
 
-    if (!body.businessSlug || typeof body.budgetCents !== 'number') {
+    if (typeof body?.businessSlug !== 'string' || !body.businessSlug || typeof body.budgetCents !== 'number') {
       return json(
         {
           message:
@@ -82,16 +79,21 @@ export async function POST(request: NextRequest) {
       url: result.url,
     });
   } catch (error) {
+    if (error instanceof DirectoryCheckoutInProgress) {
+      return json({
+        message: locale === 'zh'
+          ? '這個商家已有贊助結帳或等待確認的付款，請勿重複付款。'
+          : 'A sponsorship checkout is already open or awaiting confirmation. Please do not pay again.',
+      }, { status: 409 });
+    }
     return json(
       {
         message:
-          error instanceof Error
-            ? error.message
-            : locale === 'zh'
-              ? '目前無法建立贊助方案結帳。'
-              : 'Unable to create sponsored placement checkout right now.',
+          locale === 'zh'
+            ? '暫時無法結帳，請確認商家資格與預算，稍後再試。'
+            : 'Unable to start checkout. Check listing eligibility and budget, then try again.',
       },
-      { status: 400 }
+      { status: 503 }
     );
   }
 }

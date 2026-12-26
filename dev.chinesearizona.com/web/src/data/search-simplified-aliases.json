@@ -1,6 +1,9 @@
 {
   "description": "Simplified to Traditional character pairs for directory search (issue #545). Search applies them to both the query and the listing text, so readers who type Simplified find Traditional listings. Kept under an aliases key because the Traditional-only copy check skips search aliases.",
   "aliases": [
+    "内內",
+    "肤膚",
+    "脏臟",
     "医醫",
     "师師",
     "会會",
@@ -161,6 +164,28 @@
     "账帳",
     "辅輔",
     "臺台",
-    "髮發"
+    "髮發",
+    "劳勞",
+    "纠糾",
+    "纷紛",
+    "诉訴",
+    "讼訟",
+    "权權",
+    "损損",
+    "伤傷",
+    "祸禍",
+    "际際",
+    "译譯",
+    "职職",
+    "遗遺",
+    "嘱囑",
+    "托託",
+    "辩辯",
+    "员員",
+    "协協",
+    "办辦",
+    "离離",
+    "佣傭",
+    "雇僱"
   ]
 }

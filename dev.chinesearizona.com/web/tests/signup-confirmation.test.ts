@@ -14,16 +14,18 @@ afterEach(() => {
 });
 
 describe('pendingSignupMessage', () => {
-  it('says a confirmation email was sent and offers Google and the spam folder, in both languages', async () => {
+  it('suggests a confirmation link, Google and the spam folder without promising delivery, in both languages', async () => {
     const { pendingSignupMessage } = await import('@/lib/auth');
 
     const en = pendingSignupMessage('en');
-    expect(en).toContain('We sent you a confirmation email');
+    expect(en).toContain('Check your inbox for a confirmation link');
+    expect(en).not.toContain('We sent');
     expect(en).toContain('spam folder');
     expect(en).toContain('Continue with Google');
 
     const zh = pendingSignupMessage('zh');
-    expect(zh).toContain('我們已寄出確認信');
+    expect(zh).toContain('請查看信箱');
+    expect(zh).not.toContain('已寄出');
     expect(zh).toContain('垃圾郵件匣');
     expect(zh).toContain('使用 Google 繼續');
   });

@@ -166,21 +166,11 @@ export async function getServerAuthFromRequest(request: NextRequest): Promise<Re
   return resolveServerAuthTokens(readAuthTokensFromRequest(request));
 }
 
+// Server Components can read cookies but cannot set a rotated session while
+// streaming HTML. The account-page proxy handles rotation before rendering.
 export async function getServerAuthFromCookies(): Promise<ResolvedServerAuth> {
-  const cookieStore = await cookies();
-  const tokens = {
-    accessToken: sanitizeToken(cookieStore.get(ACCESS_TOKEN_COOKIE)?.value),
-    refreshToken: sanitizeToken(cookieStore.get(REFRESH_TOKEN_COOKIE)?.value),
-  };
-  const auth = await resolveServerAuthTokens(tokens);
-
-  if (auth.didRefresh && auth.session) {
-    applySessionCookies(cookieStore, auth.session);
-  } else if (!auth.user && (tokens.accessToken || tokens.refreshToken)) {
-    clearSessionCookiesOnTarget(cookieStore);
-  }
-
-  return auth;
+  const { accessToken } = await readAuthTokensFromCookies();
+  return resolveServerAuthTokens({ accessToken });
 }
 
 export async function getServerUserFromRequest(request: NextRequest): Promise<User | null> {

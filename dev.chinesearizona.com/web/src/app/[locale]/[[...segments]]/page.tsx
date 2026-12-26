@@ -75,6 +75,7 @@ import { hasOnlineCheckout } from '@/lib/advertise';
 import { getFoundingSpotsLeft } from '@/lib/listing-plans';
 import { CommunityPageView } from '@/views/community-page';
 import { HomePageView } from '@/views/home-page';
+import { isReadOnlyDirectory } from '@/lib/directory-mode';
 import { PublisherPageView } from '@/views/publisher-pages';
 import type { DiscoveryCategory, HiddenArizonaKind } from '@/lib/types';
 
@@ -270,7 +271,7 @@ export async function generateMetadata({ params, searchParams }: PageProps) {
   }
 
   if (segments[0] && segments.length === 1 && isPublisherPageSlug(segments[0])) {
-    return publisherPageMetadata(locale, segments[0], site);
+    return publisherPageMetadata(locale, segments[0], site, isReadOnlyDirectory());
   }
 
   if (segments[0] === 'profile' && segments[1]) {
