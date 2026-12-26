@@ -1,17 +1,15 @@
 import type { User } from '@supabase/supabase-js';
 
 import type { ProfileSettingsInitialData } from '@/components/auth/ProfileSettingsPageClient';
+import { authLoginOptions } from '@/lib/auth-login-options';
 import type { AppProfileRow } from '@/lib/profile-auth';
 
 function fallbackUsername(user: User, profile: AppProfileRow | null): string {
+  if (profile?.slug) return profile.slug;
   const metadataUsername =
     typeof user.user_metadata?.username === 'string' ? user.user_metadata.username.trim() : '';
   if (metadataUsername) {
     return metadataUsername;
-  }
-
-  if (profile?.slug) {
-    return profile.slug;
   }
 
   const email = user.email?.trim();
@@ -26,6 +24,7 @@ function fallbackUsername(user: User, profile: AppProfileRow | null): string {
 }
 
 function fallbackFullName(user: User, profile: AppProfileRow | null, username: string): string {
+  if (profile?.name?.trim()) return profile.name.trim();
   const metadataName =
     typeof user.user_metadata?.full_name === 'string'
       ? user.user_metadata.full_name.trim()
@@ -34,10 +33,6 @@ function fallbackFullName(user: User, profile: AppProfileRow | null, username: s
         : '';
   if (metadataName) {
     return metadataName;
-  }
-
-  if (profile?.name?.trim()) {
-    return profile.name.trim();
   }
 
   return username;
@@ -74,6 +69,7 @@ export function buildProfileSettingsInitialData(
       ? user.user_metadata.last_name.trim()
       : '';
   const split = splitName(fullName);
+  const synced = [metadataFirstName, metadataLastName].filter(Boolean).join(' ') === fullName;
 
   return {
     aboutMe: profile?.bio_en ?? '',
@@ -82,11 +78,9 @@ export function buildProfileSettingsInitialData(
       (typeof user.user_metadata?.picture === 'string' && user.user_metadata.picture.trim()) ||
       '',
     email: user.email ?? '',
-    firstName: metadataFirstName || split.firstName,
-    lastName: metadataLastName || split.lastName,
-    persistedBioZh: profile?.bio_zh_tw ?? '',
-    persistedDisplayName: fullName,
-    persistedNameZh: profile?.name_zh_tw ?? fullName,
+    firstName: synced ? metadataFirstName : split.firstName,
+    lastName: synced ? metadataLastName : split.lastName,
+    emailDelivery: authLoginOptions().emailDelivery,
     userId: user.id,
     username,
     website:

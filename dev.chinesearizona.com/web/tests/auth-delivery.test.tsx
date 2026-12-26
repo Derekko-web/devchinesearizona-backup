@@ -41,6 +41,7 @@ function location(response: Response) {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv('DIRECTORY_SOURCE', 'local');
+  vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'http://localhost:3000');
   vi.stubEnv('NEXT_PUBLIC_AUTH_ORIGIN', 'http://localhost:3000');
   vi.stubEnv('AUTH_EMAIL_DELIVERY', '');
   vi.stubEnv('AUTH_GOOGLE_LOGIN', '');

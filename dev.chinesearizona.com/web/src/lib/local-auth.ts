@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { NextRequest, NextResponse } from 'next/server';
+import { localAuthPublicOrigin } from '@/lib/auth';
 import { authLoginOptions } from '@/lib/auth-login-options';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { getClientAddress } from '@/lib/request-url';
@@ -23,22 +24,9 @@ function localOrigin() {
   return `http://127.0.0.1:${port}`;
 }
 
-function publicOrigin() {
-  const configured = process.env.NEXT_PUBLIC_AUTH_ORIGIN;
-  if (!configured || !process.env.NEXT_PUBLIC_SITE_URL) return null;
-  try {
-    const url = new URL(configured);
-    if (url.origin !== new URL(process.env.NEXT_PUBLIC_SITE_URL).origin || url.pathname !== '/' ||
-        (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(url.hostname)))) return null;
-    return url.origin;
-  } catch {
-    return null;
-  }
-}
-
 export async function probeLocalAuth() {
   const origin = localOrigin();
-  if (!origin || !publicOrigin()) return false;
+  if (!origin || !localAuthPublicOrigin()) return false;
   try {
     const r = await fetch(origin + '/health', { cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(1800) });
     return r.ok && (await r.json()).name === 'GoTrue';
@@ -75,7 +63,7 @@ async function limitedBody(request: NextRequest): Promise<string | undefined> {
 // path or user-supplied upstream ever reaches the internal process.
 export async function handleLocalAuth(request: NextRequest, endpoint: string) {
   const local = localOrigin();
-  const site = publicOrigin();
+  const site = localAuthPublicOrigin();
   if (!local || !site || !routes[request.method]?.includes(endpoint)) return unavailable(404);
   const options = authLoginOptions();
   const isMail = ['signup', 'recover', 'resend'].includes(endpoint);
@@ -96,6 +84,8 @@ export async function handleLocalAuth(request: NextRequest, endpoint: string) {
   let body: string | undefined;
   try {
     body = await limitedBody(request);
+    if (!options.emailDelivery && endpoint === 'user' && request.method === 'PUT' &&
+        body && Object.hasOwn(JSON.parse(body), 'email')) return unavailable(503);
   } catch {
     return unavailable(400);
   }

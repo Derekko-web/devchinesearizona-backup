@@ -89,6 +89,22 @@ export function buildResetPasswordPath(locale: Locale, nextPath?: string | null)
   return `${resetPath}?${params.toString()}`;
 }
 
+// Use the same strict local origin check for the browser SDK, server and
+// loopback gateway. A stale hosted URL cannot become the account destination.
+export function localAuthPublicOrigin() {
+  const configured = process.env.NEXT_PUBLIC_AUTH_ORIGIN;
+  if (!configured || !process.env.NEXT_PUBLIC_SITE_URL) return null;
+  try {
+    const url = new URL(configured);
+    if (url.origin !== new URL(process.env.NEXT_PUBLIC_SITE_URL).origin || url.pathname !== '/' ||
+        url.username || url.password || url.search || url.hash ||
+        (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(url.hostname)))) return null;
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
+
 export function normalizeAuthBaseUrl(baseUrl: string): string {
   const normalizedUrl = new URL(baseUrl);
 

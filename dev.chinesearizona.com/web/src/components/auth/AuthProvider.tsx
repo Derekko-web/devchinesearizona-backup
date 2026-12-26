@@ -11,6 +11,7 @@ type AuthContextValue = {
   isLoading: boolean;
   session: Session | null;
   user: User | null;
+  refreshUser: (accountId: string) => Promise<void>;
   signOut: () => Promise<AuthError | null>;
 };
 
@@ -136,6 +137,15 @@ export function AuthProvider({ children, disabled = false }: { disabled?: boolea
         isLoading,
         session,
         user: session?.user ?? cookieUser ?? null,
+        async refreshUser(accountId) {
+          if (disabled) return;
+          const response = await fetch('/api/auth/session', { credentials: 'same-origin', cache: 'no-store' });
+          if (!response.ok) return;
+          const { user } = await response.json() as { user?: User | null };
+          if (!user || user.id !== accountId) return;
+          setCookieUser((current) => current?.id === accountId ? user : current);
+          setSession((current) => current?.user.id === accountId ? { ...current, user } : current);
+        },
         async signOut() {
           let authError: AuthError | null = null;
 

@@ -1,5 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
+import { localAuthPublicOrigin } from '@/lib/auth';
+
 let browserClient: SupabaseClient | null | undefined;
 
 type SupabaseAuthLocale = 'en' | 'zh';
@@ -130,8 +132,9 @@ export function getSupabaseAuthErrorMessage(
 // The self-hosted account API is same-origin. It does not expose the
 // privileged database service or require a public hosted-project key.
 export function authApiOrigin(): string | undefined {
+  if (process.env.DIRECTORY_SOURCE === 'snapshot') return undefined;
   if (process.env.NEXT_PUBLIC_AUTH_ORIGIN || process.env.DIRECTORY_SOURCE === 'local') {
-    return process.env.NEXT_PUBLIC_AUTH_ORIGIN;
+    return localAuthPublicOrigin() ?? undefined;
   }
   return process.env.NEXT_PUBLIC_SUPABASE_URL;
 }

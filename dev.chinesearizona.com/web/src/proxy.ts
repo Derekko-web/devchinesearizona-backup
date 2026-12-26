@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 
 import { directoryUnavailable } from '@/lib/directory-availability';
 import { localeFromPath, PAGE_LOCALE_HEADER } from '@/lib/routing';
+import { ACCESS_TOKEN_COOKIE, REFRESH_TOKEN_COOKIE, getServerAuthFromRequest, writeSessionCookies } from '@/lib/server-auth';
 import { resolveSiteProfileFromHost, resolveSiteProfileFromRequestHosts, shouldNoIndexSiteProfile } from '@/lib/site-config';
 
 const apexHost = 'chinesearizona.com';
@@ -73,6 +74,24 @@ function nextWithPageLocale(request: NextRequest): NextResponse {
   return response;
 }
 
+// A server-form login can have only HTTP-only cookies. Refresh it here
+// once the short-lived cookie expires, preserving the original dashboard URL.
+async function nextWithAccountSession(request: NextRequest) {
+  if (request.method !== 'GET' || !/^\/(?:zh\/)?(?:dashboard|admin)(?:\/|$)/.test(request.nextUrl.pathname) ||
+      !request.cookies.has(REFRESH_TOKEN_COOKIE) || request.cookies.has(ACCESS_TOKEN_COOKIE)) {
+    return nextWithPageLocale(request);
+  }
+
+  const auth = await getServerAuthFromRequest(request);
+  if (!auth.user || !auth.didRefresh || !auth.session) return nextWithPageLocale(request);
+  request.cookies.set(ACCESS_TOKEN_COOKIE, auth.session.access_token);
+  request.cookies.set(REFRESH_TOKEN_COOKIE, auth.session.refresh_token);
+  const response = nextWithPageLocale(request);
+  writeSessionCookies(response, auth.session);
+  response.headers.set('Cache-Control', 'private, no-store');
+  return response;
+}
+
 export function shouldEmitNoIndexHeader(host?: string | null): boolean {
   return shouldNoIndexSiteProfile(resolveSiteProfileFromHost(host));
 }
@@ -107,7 +126,7 @@ export async function proxy(request: NextRequest) {
       const unavailable = await directoryUnavailable(request.nextUrl.pathname, request.method);
       if (unavailable) return withNoIndexHeader(unavailable, requestHost);
     }
-    return withNoIndexHeader(nextWithPageLocale(request), requestHost);
+    return withNoIndexHeader(await nextWithAccountSession(request), requestHost);
   }
 
   const targetUrl = request.nextUrl.clone();
