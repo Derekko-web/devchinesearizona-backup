@@ -61,6 +61,28 @@ describe('directory ad checkout route', () => {
     });
   });
 
+  it.each(['en', 'zh'])('keeps duplicate sponsorship attempts private in %s', async (locale) => {
+    const { DirectoryCheckoutInProgress } = await import('@/lib/directory-checkout');
+    vi.doMock('@/lib/api-auth', () => ({
+      requireApiUser: async () => ({ profile: { id: 'profile-1' }, user: {} }),
+      withApiAuthSession: (response: Response) => response,
+    }));
+    vi.doMock('@/lib/directory-ads', () => ({
+      createDirectoryAdCheckoutForProfile: vi.fn().mockRejectedValue(new DirectoryCheckoutInProgress('private')),
+    }));
+    vi.doMock('@/lib/rate-limit', () => ({ checkRateLimit: () => true }));
+    const { POST } = await import('@/app/api/directory/ads/checkout/route');
+    const response = await POST(new NextRequest('https://directory.example/api/directory/ads/checkout', {
+      method: 'POST', headers: { 'x-locale': locale },
+      body: JSON.stringify({ budgetCents: 10000, businessSlug: 'lotus-market' }),
+    }));
+    expect(response.status).toBe(409);
+    const body = await response.json();
+    expect(body.message).toContain(locale === 'zh' ? '請勿重複付款' : 'Please do not pay again');
+    expect(body.message).not.toContain('private');
+    expect(body.url).toBeUndefined();
+  });
+
   it('builds checkout return links from the public host behind the proxy', async () => {
     const createDirectoryAdCheckoutForProfile = vi.fn().mockResolvedValue({
       message: 'Sponsored placement checkout created.',

@@ -23,9 +23,9 @@ const googleUser = user([
   { provider: 'google', identity_data: { email: 'ApexDentalCare@Gmail.com', email_verified: true } },
 ]);
 
-type Listing = { id: string; email: string | null; owner_profile_id: string | null; status: string | null } | null;
+type Listing = { id: string; email: string | null; phone?: string; owner_profile_id: string | null; status: string | null } | null;
 
-function fakeClient(options: { listing?: Listing; approvedClaims?: unknown[]; claimsError?: boolean } = {}) {
+function fakeClient(options: { listing?: Listing; matches?: unknown[] | null; approvedClaims?: unknown[]; claimsError?: boolean } = {}) {
   const listing =
     options.listing === undefined
       ? { id: 'b-1', email: '  apexdentalcare@gmail.com ', owner_profile_id: null, status: 'live' }
@@ -34,13 +34,15 @@ function fakeClient(options: { listing?: Listing; approvedClaims?: unknown[]; cl
   function from(table: string) {
     tables.push(table);
     const builder: Record<string, unknown> = {};
-    for (const op of ['select', 'eq', 'limit']) {
+    for (const op of ['select', 'eq', 'limit', 'ilike']) {
       builder[op] = () => builder;
     }
     builder.maybeSingle = () => Promise.resolve({ data: listing, error: null });
     builder.then = (resolve: (value: unknown) => unknown) =>
       Promise.resolve(
-        options.claimsError ? { data: null, error: { message: 'boom' } } : { data: options.approvedClaims ?? [], error: null }
+        table === 'businesses'
+          ? { data: options.matches === undefined ? [listing] : options.matches, error: null }
+          : options.claimsError ? { data: null, error: { message: 'boom' } } : { data: options.approvedClaims ?? [], error: null }
       ).then(resolve);
     return builder;
   }
@@ -48,13 +50,12 @@ function fakeClient(options: { listing?: Listing; approvedClaims?: unknown[]; cl
 }
 
 const approveBusinessClaim = vi.fn();
-const recordClaimReviewNote = vi.fn();
 
 async function load(client = fakeClient()) {
   // A fresh module per load, so one test can try several setups.
   vi.resetModules();
   vi.doMock('@/lib/supabase', () => ({ getSupabaseServiceClient: () => client.client }));
-  vi.doMock('@/lib/directory-moderation', () => ({ approveBusinessClaim, recordClaimReviewNote }));
+  vi.doMock('@/lib/directory-moderation', () => ({ approveBusinessClaim }));
   return import('@/lib/claim-auto-approval');
 }
 
@@ -64,8 +65,6 @@ beforeEach(() => {
   vi.resetModules();
   approveBusinessClaim.mockReset();
   approveBusinessClaim.mockResolvedValue({ businessSlug: 'apex-dental-care-chandler', createdListing: false });
-  recordClaimReviewNote.mockReset();
-  recordClaimReviewNote.mockResolvedValue(undefined);
 });
 
 afterEach(() => {
@@ -80,8 +79,10 @@ describe('instant claim approval: yes', () => {
     await expect(autoApproveClaimIfEligible({ user: googleUser, accessToken: googleToken, claim })).resolves.toBe(
       'apex-dental-care-chandler'
     );
-    expect(approveBusinessClaim).toHaveBeenCalledWith({ claimId: 'c-1', actorRole: 'auto' });
-    expect(recordClaimReviewNote).toHaveBeenCalledWith('c-1', AUTO_APPROVAL_REVIEW_NOTE);
+    expect(approveBusinessClaim).toHaveBeenCalledWith({
+      claimId: 'c-1', actorRole: 'auto', authUserId: 'u-1',
+      verifiedEmail: 'apexdentalcare@gmail.com', reviewNote: AUTO_APPROVAL_REVIEW_NOTE,
+    });
     expect(AUTO_APPROVAL_REVIEW_NOTE).toBe('auto: Google-verified email matches the listing email');
   });
 });
@@ -138,6 +139,28 @@ describe('instant claim approval: no, stays in manual review', () => {
     expect(await decide({ accessToken: 'a.%%%.c' })).toEqual({ approve: false, reason: 'no_google_verified_email' });
   });
 
+  it('requires a unique identity even across sites already hidden from the directory', async () => {
+    for (const matches of [[{ id: 'b-1' }, { id: 'b-2' }], [], [{ id: 'b-2' }], null]) {
+      expect(await decide({ client: fakeClient({ matches }) })).toEqual({
+        approve: false, reason: 'email_not_unique',
+      });
+    }
+  });
+
+  it('leaves known vendor domains and ordering support numbers for manual review', async () => {
+    for (const [email, phone] of [
+      ['vendor@menufy.com', undefined],
+      ['owner@support.doordash.com', undefined],
+      ['owner@apexdental.com', '+1 (913) 738-9399'],
+    ]) {
+      const listing = { id: 'b-1', email: email!, phone, owner_profile_id: null, status: 'live' };
+      const google = user([{ provider: 'google', identity_data: { email, email_verified: true } }]);
+      expect(await decide({ user: google, client: fakeClient({ listing }) })).toEqual({
+        approve: false, reason: 'vendor_contact',
+      });
+    }
+  });
+
   it('a listing with no email on record', async () => {
     for (const email of [null, '', '   ']) {
       const listing = { id: 'b-1', email, owner_profile_id: null, status: 'live' };
@@ -177,6 +200,6 @@ describe('instant claim approval: no, stays in manual review', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const again = await load();
     await expect(again.autoApproveClaimIfEligible({ user: googleUser, accessToken: googleToken, claim })).resolves.toBeNull();
-    expect(recordClaimReviewNote).not.toHaveBeenCalled();
+    expect(approveBusinessClaim).toHaveBeenCalledTimes(1);
   });
 });

@@ -41,7 +41,7 @@ function shouldUseSupabaseStore(options = {}) {
   }
 
   const mode = normalizeMode(process.env.RADAR_STORAGE_MODE);
-  if (mode === 'file') {
+  if (mode === 'file' || process.env.DIRECTORY_SOURCE === 'snapshot') {
     return false;
   }
 

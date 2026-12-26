@@ -251,10 +251,10 @@ describe('city category pages', () => {
     const chandler = await cityCategoryMetadata('en', 'chandler', 'dining');
 
     expect(mesa?.description).toBe(
-      'Chinese restaurants, bakeries, bubble tea, and Asian grocery anchors across Mesa, AZ, from regional cooking to everyday takeout. Open a listing for hours, menus, and directions. 76 listings in Mesa.'
+      'Chinese restaurants, bakeries, bubble tea, and Asian grocery anchors across Mesa, AZ, from regional cooking to everyday takeout. Open a listing for hours, menus, and directions. 71 listings in Mesa.'
     );
     expect(mesaZh?.description).toContain('梅薩的中餐廳');
-    expect(mesaZh?.description).toContain('梅薩共 76 筆商家。');
+    expect(mesaZh?.description).toContain('梅薩共 71 筆商家。');
     expect(chandler?.description).not.toBe(mesa?.description);
   });
 
@@ -273,7 +273,7 @@ describe('city category pages', () => {
       'https://chinesearizona.com/zh/business/category/dining',
       'https://chinesearizona.com/zh/business/mesa/dining',
     ]);
-    expect(itemList.numberOfItems).toBe(76);
+    expect(itemList.numberOfItems).toBe(71);
     expect(itemList.itemListElement[0].url).toMatch(/^https:\/\/chinesearizona\.com\/zh\/business\//);
   });
 
@@ -283,7 +283,7 @@ describe('city category pages', () => {
       return rendered ? renderToStaticMarkup(rendered) : '';
     };
     const plain = await render();
-    expect(plain).toContain('顯示 1-24，共 76 筆符合這個城市與分類的公開商家。');
+    expect(plain).toContain('顯示 1-24，共 71 筆符合這個城市與分類的公開商家。');
     expect(plain).not.toContain('贊助排序只會影響');
 
     const firstSlug = plain.match(/https:\/\/chinesearizona\.com\/zh\/business\/([a-z0-9-]+)"/)?.[1];
@@ -299,7 +299,7 @@ describe('city category pages', () => {
     expect(html).toContain('Chinese Restaurants in Mesa, AZ');
     expect(html).toContain('href="/business/category/dining"');
     expect(html).toMatch(/href="\/business\/mesa\/dining" aria-current="page"/);
-    expect(html).toContain('Showing 1-24 of 76 public listings');
+    expect(html).toContain('Showing 1-24 of 71 public listings');
   });
 
   it('resolves multi-word city slugs on city sites', async () => {

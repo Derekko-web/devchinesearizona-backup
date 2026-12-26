@@ -3,7 +3,7 @@
 import type { Session } from '@supabase/supabase-js';
 
 export async function persistServerSession(session: Session) {
-  await fetch('/api/auth/session', {
+  const response = await fetch('/api/auth/session', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -16,6 +16,7 @@ export async function persistServerSession(session: Session) {
       expiresAt: session.expires_at,
     }),
   });
+  if (!response.ok) throw new Error('Server sign-in was not confirmed.');
 }
 
 export async function clearServerSession() {
