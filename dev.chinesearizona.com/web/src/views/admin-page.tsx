@@ -24,6 +24,7 @@ import {
   getAutoApprovedClaims,
   getPendingBusinessClaimsSnapshot,
 } from '@/lib/directory-moderation';
+import { withLocale } from '@/lib/routing';
 import { reportReasonLabel, t } from '@/lib/i18n';
 import type { Locale } from '@/lib/types';
 import { bilingualDetailsOf, sectionContainer } from '@/views/site-page-shared';
@@ -52,10 +53,10 @@ export async function AdminPageView({ locale }: { locale: Locale }) {
     getDiscoverAdminQueue(),
     getRadarAdminSnapshotAsync(),
     getBusinessLeadCounts({ limit: 100 }),
-    getRecentBusinessInquiries({ limit: 20 }),
+    getRecentBusinessInquiries({ limit: 20, failOnError: true }).catch(() => null),
     getAdminListingPlans(),
     getDirectoryBusinesses({}, { includeNonPublic: true, limit: 500 }),
-    getRecentAdvertiseInquiries(20),
+    getRecentAdvertiseInquiries(20, { failOnError: true }).catch(() => null),
     getAutoApprovedClaims(20),
   ]);
   const discoverWriteEnabled = isSupabaseServiceConfigured();
@@ -99,6 +100,17 @@ export async function AdminPageView({ locale }: { locale: Locale }) {
                 {locale === 'zh'
                   ? '認領、資料更正、檢舉與待處理內容'
                   : 'Claims, corrections, reports, and flagged content'}
+              </p>
+            </a>
+            <a
+              href={withLocale(locale, '/admin/inbox')}
+              className="rounded-2xl border border-slate-200 bg-slate-50 p-4 transition-colors hover:border-brand-300 hover:bg-white"
+            >
+              <p className="font-semibold text-slate-900">{locale === 'zh' ? '管理員收件匣' : 'Staff inbox'}</p>
+              <p className="mt-2 text-sm leading-6 text-slate-600">
+                {locale === 'zh'
+                  ? '查看聯絡留言、廣告詢問和商家詢價，並追蹤未確認的郵件通知。'
+                  : 'Find older messages, advertising requests and listing inquiries. Check for missing email notifications.'}
               </p>
             </a>
             <a

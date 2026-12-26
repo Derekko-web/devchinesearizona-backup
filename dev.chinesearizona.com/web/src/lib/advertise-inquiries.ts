@@ -1,6 +1,8 @@
 import 'server-only';
 
 import { getAdvertisePlans, isAdvertisePlanId, type AdvertisePlanId } from '@/lib/advertise';
+import { isReadOnlyDirectory } from '@/lib/directory-mode';
+import { notificationFailure, type StaffInboxOptions } from '@/lib/inquiry-notifications';
 import { getAdminNotificationEmail, isEmailConfigured, sendEmail } from '@/lib/email';
 import { defaultSiteProfile, siteProfiles, type SiteProfile } from '@/lib/site-config';
 import { getSupabaseServiceClient } from '@/lib/supabase';
@@ -169,7 +171,7 @@ export function buildAdvertiseInquiryEmail(input: {
         'Message 訊息:',
         inquiry.message ?? '',
         '',
-        `All messages / 所有訊息: ${siteUrl}/admin`,
+        `All messages / 所有訊息: ${siteUrl}/admin/inbox`,
       ].join('\n'),
       replyTo,
     };
@@ -188,7 +190,7 @@ export function buildAdvertiseInquiryEmail(input: {
     `Language 語言: ${locale === 'zh' ? '中文' : 'English'}`,
     ...(inquiry.message ? ['', 'Message 訊息:', inquiry.message] : []),
     '',
-    `All advertising inquiries / 所有廣告詢問: ${siteUrl}/admin`,
+    `All advertising inquiries / 所有廣告詢問: ${siteUrl}/admin/inbox`,
   ];
 
   return {
@@ -204,7 +206,7 @@ export async function submitAdvertiseInquiry(input: {
   site: SiteProfile;
 }): Promise<{ id: string; notified: boolean }> {
   const { inquiry, locale, site } = input;
-  const client = getSupabaseServiceClient();
+  const client = isReadOnlyDirectory() ? null : getSupabaseServiceClient();
   if (!client) {
     throw new AdvertiseInquiryError(
       localized(
@@ -231,7 +233,7 @@ export async function submitAdvertiseInquiry(input: {
     .select('id')
     .single();
 
-  if (error || !inserted) {
+  if (error || !inserted?.id) {
     throw new AdvertiseInquiryError(
       localized(locale, 'Unable to send your message right now. Please try again.', '目前無法送出訊息，請稍後再試。'),
       500
@@ -250,15 +252,20 @@ export async function submitAdvertiseInquiry(input: {
       const email = buildAdvertiseInquiryEmail({ inquiry, locale, site });
       await sendEmail({ to, subject: email.subject, text: email.text, replyTo: email.replyTo });
     } catch (sendError) {
-      notifyError = sendError instanceof Error ? sendError.message.slice(0, 200) : 'email_failed';
+      notifyError = notificationFailure(sendError);
     }
   }
 
-  // The inquiry is already saved; a failed status update only loses the note.
-  await client
-    .from('advertise_inquiries')
-    .update(notifyError ? { notify_error: notifyError } : { notified_at: new Date().toISOString(), notify_error: null })
-    .eq('id', id);
+  // A lost notification receipt cannot invalidate the saved inquiry. The
+  // inbox treats an absent receipt as unknown and flags it for staff.
+  try {
+    await client
+      .from('advertise_inquiries')
+      .update(notifyError ? { notify_error: notifyError } : { notified_at: new Date().toISOString(), notify_error: null })
+      .eq('id', id);
+  } catch {
+    console.warn('[inbox] Contact notification status was not recorded.');
+  }
 
   return { id, notified: notifyError === null };
 }
@@ -293,19 +300,26 @@ type AdvertiseInquiryRow = {
   notify_error: string | null;
 };
 
-export async function getRecentAdvertiseInquiries(limit = 20): Promise<AdvertiseInquirySummary[]> {
-  const client = getSupabaseServiceClient();
+export async function getRecentAdvertiseInquiries(
+  limit = 20, options: StaffInboxOptions = {}
+): Promise<AdvertiseInquirySummary[]> {
+  const client = isReadOnlyDirectory() ? null : getSupabaseServiceClient();
   if (!client) {
+    if (options.failOnError) throw new Error('Staff inbox unavailable.');
     return [];
   }
 
-  const { data, error } = await client
+  let query = client
     .from('advertise_inquiries')
     .select('id, site_key, plan_id, name, business_name, contact, message, locale, created_at, notified_at, notify_error')
     .order('created_at', { ascending: false })
-    .limit(limit);
-
+    .order('id', { ascending: false });
+  if (options.unnotified) query = query.is('notified_at', null);
+  const { data, error } = await (options.offset
+    ? query.range(options.offset, options.offset + limit - 1)
+    : query.limit(limit));
   if (error || !Array.isArray(data)) {
+    if (options.failOnError) throw new Error('Staff inbox unavailable.');
     return [];
   }
 

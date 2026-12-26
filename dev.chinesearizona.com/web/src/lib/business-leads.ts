@@ -2,6 +2,9 @@ import 'server-only';
 
 import { createHmac } from 'node:crypto';
 
+import { getBusinessDirectoryOverride } from '@/lib/business-directory-overrides';
+import { isReadOnlyDirectory } from '@/lib/directory-mode';
+import { notificationFailure, type StaffInboxOptions } from '@/lib/inquiry-notifications';
 import { getAdminNotificationEmail, isEmailConfigured, sendEmail } from '@/lib/email';
 import { defaultSiteProfile, type SiteProfile } from '@/lib/site-config';
 import { getSupabaseServiceClient, isSupabaseServiceConfigured } from '@/lib/supabase';
@@ -58,6 +61,7 @@ export function isInquiryCategory(categorySlug?: string | null): boolean {
 export function businessLeadsEnabled(site: SiteProfile): boolean {
   return (
     site.key === defaultSiteProfile.key &&
+    !isReadOnlyDirectory() &&
     isSupabaseServiceConfigured() &&
     process.env.DIRECTORY_USE_FIXTURES !== '1'
   );
@@ -134,7 +138,7 @@ export function parseBusinessInquiryInput(body: unknown, locale: Locale): Busine
 }
 
 function requireLeadClient(locale: Locale) {
-  const client = getSupabaseServiceClient();
+  const client = isReadOnlyDirectory() ? null : getSupabaseServiceClient();
   if (!client) {
     throw new BusinessLeadError(
       localized(
@@ -169,10 +173,8 @@ async function findLeadBusiness(
     .eq('slug', slug)
     .maybeSingle();
 
-  if (error || !data) {
-    return null;
-  }
-
+  if (error) throw new Error('Listing lookup unavailable.');
+  if (!data || getBusinessDirectoryOverride(slug)?.status === 'suppressed') return null;
   return data as LeadBusinessRow;
 }
 
@@ -182,7 +184,7 @@ function categorySlugOf(row: LeadBusinessRow): string | null {
 }
 
 function isPublicStatus(status: string | null): boolean {
-  return status === 'live' || status === 'stale';
+  return status === 'live';
 }
 
 async function findOwnerEmail(
@@ -289,7 +291,7 @@ export async function submitBusinessInquiry(inquiry: BusinessInquiryInput): Prom
     .select('id')
     .single();
 
-  if (insertError || !inserted) {
+  if (insertError || !inserted?.id) {
     throw new BusinessLeadError(
       localized(locale, 'Unable to send your message right now. Please try again.', '目前無法送出訊息，請稍後再試。'),
       500
@@ -297,7 +299,9 @@ export async function submitBusinessInquiry(inquiry: BusinessInquiryInput): Prom
   }
 
   const inquiryId = (inserted as { id: string }).id;
-  const ownerEmail = business.owner_profile_id ? await findOwnerEmail(client, business.owner_profile_id) : null;
+  const ownerEmail = isEmailConfigured() && business.owner_profile_id
+    ? await findOwnerEmail(client, business.owner_profile_id).catch(() => null)
+    : null;
   const recipient: 'owner' | 'admin' = ownerEmail ? 'owner' : 'admin';
   const to = ownerEmail ?? getAdminNotificationEmail();
 
@@ -320,19 +324,23 @@ export async function submitBusinessInquiry(inquiry: BusinessInquiryInput): Prom
     try {
       await sendEmail({ to, subject: email.subject, text: email.text, replyTo: inquiry.email });
     } catch (error) {
-      notifyError = error instanceof Error ? error.message.slice(0, 200) : 'email_failed';
+      notifyError = notificationFailure(error);
     }
   }
 
-  // The inquiry is already saved; a failed status update only loses the note.
-  await client
-    .from('business_inquiries')
-    .update(
-      notifyError
-        ? { notify_error: notifyError }
-        : { notified_to: recipient, notified_at: new Date().toISOString(), notify_error: null }
-    )
-    .eq('id', inquiryId);
+  // No notification failure can turn a durable save into a retry prompt.
+  try {
+    await client
+      .from('business_inquiries')
+      .update(
+        notifyError
+          ? { notify_error: notifyError }
+          : { notified_to: recipient, notified_at: new Date().toISOString(), notify_error: null }
+      )
+      .eq('id', inquiryId);
+  } catch {
+    console.warn('[inbox] Listing notification status was not recorded.');
+  }
 
   return { id: inquiryId, notified: notifyError === null };
 }
@@ -494,30 +502,34 @@ type InquiryRow = {
 };
 
 export async function getRecentBusinessInquiries(
-  options: { businessIds?: string[]; limit?: number } = {}
+  options: { businessIds?: string[]; limit?: number } & StaffInboxOptions = {}
 ): Promise<BusinessInquirySummary[]> {
   if (options.businessIds && options.businessIds.length === 0) {
     return [];
   }
 
-  const client = getSupabaseServiceClient();
+  const client = isReadOnlyDirectory() ? null : getSupabaseServiceClient();
   if (!client) {
+    if (options.failOnError) throw new Error('Staff inbox unavailable.');
     return [];
   }
 
+  const limit = options.limit ?? 20;
   let query = client
     .from('business_inquiries')
     .select(
       'id, inquiry_type, name, email, phone, message, created_at, notified_to, notify_error, business:businesses(slug, name_en, name_zh_tw)'
     )
     .order('created_at', { ascending: false })
-    .limit(options.limit ?? 20);
-  if (options.businessIds) {
-    query = query.in('business_id', options.businessIds);
-  }
+    .order('id', { ascending: false });
+  if (options.businessIds) query = query.in('business_id', options.businessIds);
+  if (options.unnotified) query = query.is('notified_at', null);
 
-  const { data, error } = await query;
+  const { data, error } = await (options.offset
+    ? query.range(options.offset, options.offset + limit - 1)
+    : query.limit(limit));
   if (error || !Array.isArray(data)) {
+    if (options.failOnError) throw new Error('Staff inbox unavailable.');
     return [];
   }
 
