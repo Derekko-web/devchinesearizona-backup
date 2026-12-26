@@ -83,7 +83,7 @@ export default async function RootLayout({
         className="flex min-h-screen flex-col bg-[#f5eee2] font-sans text-slate-800 antialiased"
         suppressHydrationWarning
       >
-        {site.key === 'arizona' && directoryMetricsEnabled() ? (
+        {site.key === 'arizona' && requestHeaders.get('x-account-page') !== '1' && directoryMetricsEnabled() ? (
           <Suspense fallback={null}><DirectoryMetricsTracker /></Suspense>
         ) : null}
         <AuthProvider disabled={readOnly}>

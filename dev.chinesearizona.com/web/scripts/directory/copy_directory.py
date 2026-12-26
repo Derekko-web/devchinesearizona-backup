@@ -19,11 +19,12 @@ TABLES = (
     "public.business_edit_log", "public.business_corrections", "public.reports",
     "public.advertise_inquiries", "public.business_inquiries", "public.business_contact_clicks",
     "public.directory_listing_plans", "public.directory_ad_campaigns", "public.directory_ad_events",
+    "public.directory_checkout_receipts", "public.directory_metric_daily",
     "public.newsletter_subscribers", "public.discover_video_candidates", "public.discover_articles",
     "public.radar_job_controls", "public.radar_source_controls", "public.radar_runs",
     "public.radar_candidates", "public.radar_articles",
 )
-NEW_TABLES = {"public.business_corrections"}
+NEW_TABLES = {"public.business_corrections", "public.directory_checkout_receipts", "public.directory_metric_daily"}
 # Users request new links after the move. Password hashes and confirmation
 # timestamps remain in the database stream and are never logged.
 RESET_LINK_FIELDS = {
@@ -92,6 +93,11 @@ def validate(source, target):
             raise StopCopy("Review source and target schemas for " + table)
         fields = [name for name, generated in source_cols.items() if generated == "NEVER"]
         plan.append((table, fields, count(source, table)))
+    if not any(table == "public.directory_checkout_receipts" for table, _, _ in plan) and scalar(source, """
+        select exists (select from public.directory_listing_plans where stripe_checkout_session_id is not null)
+            or exists (select from public.directory_ad_campaigns where stripe_checkout_session_id is not null)
+    """):
+        raise StopCopy("Review and reconcile legacy paid terms before moving the directory.")
     if not any(table == "public.businesses" and n for table, _, n in plan):
         raise StopCopy("Source directory is empty.")
     return plan

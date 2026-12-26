@@ -21,6 +21,10 @@ psql_cmd() {
   psql -X -qAt -v ON_ERROR_STOP=1 "$@"
 }
 dir=scripts/directory
+for suite in directory-corrections claim-review directory-checkout directory-metrics; do
+  psql_cmd -f "tests/sql/$suite.sql" > "$tmp/$suite.log"
+  [[ "$(psql_cmd -c "select count(*) from pg_tables where schemaname = 'public'")" == 0 ]]
+done
 psql_cmd -f "$dir/init-roles.sql"
 if psql_cmd -f "$dir/init-roles.sql" 2>/dev/null; then exit 1; fi
 # The auth service has separate migration tests. Model the trigger contract here.
@@ -68,6 +72,18 @@ if psql_cmd -f "$dir/intake.sql" < "$tmp/eligible.json" 2>/dev/null; then exit 1
 [[ "$(psql_cmd -c 'select count(*) from businesses')" == 1 ]]
 [[ "$(psql_cmd -c 'set role service_role; select directory_write_ready()')" == t ]]
 [[ "$(psql_cmd -c 'begin read only; set role service_role; select directory_write_ready(); rollback')" == f ]]
+psql_cmd <<'SQL'
+begin;
+set local role service_role;
+do $$
+begin
+  assert public.apply_directory_checkout('{"action":"ready"}') = 'ready';
+  perform public.record_directory_metric('search_hits','zh','directory','partner','newcomers');
+  perform public.record_directory_metric('search_hits','zh','directory','partner','newcomers');
+  assert (public.directory_metric_report()->0->>'total')::integer = 2;
+end $$;
+rollback;
+SQL
 if psql_cmd -c 'set role service_role; select count(*) from auth.users' 2>/dev/null; then exit 1; fi
 if psql_cmd -c 'set role anon; select count(*) from public.businesses' 2>/dev/null; then exit 1; fi
 if psql_cmd -c 'set role service_role; delete from public.businesses' 2>/dev/null; then exit 1; fi

@@ -9,16 +9,20 @@ grant usage on schema public to service_role, directory_api;
 alter default privileges revoke execute on functions from public;
 grant select on public.business_categories, public.auth_profiles to service_role;
 grant update (role) on public.auth_profiles to service_role;
+grant select, insert, update (total) on public.directory_metric_daily to service_role;
 grant select, insert on public.reports, public.business_edit_log to service_role;
 grant select, insert, update on
   public.profiles, public.businesses, public.business_claims, public.business_corrections,
   public.business_contact_clicks, public.business_inquiries, public.advertise_inquiries,
-  public.newsletter_subscribers, public.directory_listing_plans, public.directory_ad_campaigns, public.directory_ad_events,
+  public.directory_checkout_receipts, public.newsletter_subscribers, public.directory_listing_plans, public.directory_ad_campaigns, public.directory_ad_events,
   public.discover_articles, public.discover_video_candidates, public.radar_articles,
   public.radar_candidates, public.radar_job_controls, public.radar_runs, public.radar_source_controls
   to service_role;
 grant execute on function
   public.business_lead_counts(timestamptz, uuid[]),
+  public.apply_directory_checkout(jsonb),
+  public.record_directory_metric(text,text,text,text,text),
+  public.directory_metric_report(),
   public.review_business_correction(uuid, uuid, text, text, text, jsonb),
   public.review_directory_claim(uuid, uuid, uuid, text, text, jsonb),
   public.newsletter_subscribe(text, text, text, text, text),
@@ -55,13 +59,18 @@ language sql volatile security invoker set search_path = '' as $$
     and not has_schema_privilege(current_user, 'auth', 'usage')
     and has_function_privilege(current_user, 'public.review_business_correction(uuid,uuid,text,text,text,jsonb)', 'execute')
     and has_function_privilege(current_user, 'public.review_directory_claim(uuid,uuid,uuid,text,text,jsonb)', 'execute')
+    and has_function_privilege(current_user, 'public.apply_directory_checkout(jsonb)', 'execute')
+    and has_function_privilege(current_user, 'public.record_directory_metric(text,text,text,text,text)', 'execute')
+    and has_function_privilege(current_user, 'public.directory_metric_report()', 'execute')
+    and has_column_privilege(current_user, 'public.directory_metric_daily', 'total', 'UPDATE')
     and not exists (
       select from unnest(array['businesses','business_inquiries','business_claims',
-        'business_corrections','advertise_inquiries','profiles','business_edit_log']) as expected(name)
+        'business_corrections','advertise_inquiries','profiles','business_edit_log','directory_checkout_receipts',
+        'directory_listing_plans','directory_metric_daily']) as expected(name)
       left join pg_class c on c.relnamespace = 'public'::regnamespace and c.relname = expected.name
       where c.oid is null or not c.relrowsecurity or not has_table_privilege(current_user, c.oid, 'INSERT')
         or not has_table_privilege(current_user, c.oid, 'SELECT')
-        or (expected.name <> 'business_edit_log' and not has_table_privilege(current_user, c.oid, 'UPDATE'))
+        or (expected.name not in ('business_edit_log','directory_metric_daily') and not has_table_privilege(current_user, c.oid, 'UPDATE'))
         or not exists (select from pg_policy where polrelid = c.oid and polname = 'directory_backend')
     );
 $$;

@@ -43,6 +43,8 @@ update public.radar_job_controls set paused = true;
 \ir ../../supabase/migrations/20261130_add_business_edit_log.sql
 \ir ../../supabase/migrations/20261225234137_directory_corrections.sql
 \ir ../../supabase/migrations/20261225234810_approve_directory_claim.sql
+\ir ../../supabase/migrations/20261226001356_directory_checkout_receipts.sql
+\ir ../../supabase/migrations/20261226001746_directory_metrics.sql
 \if :{?copy_target}
 \else
 \ir categories.sql
