@@ -130,9 +130,30 @@ describe('shared public directory rows', () => {
     await getDirectoryPage({ ...filters, sort: 'alphabetical' });
     await getDirectoryPage({ ...filters, sort: 'newest' });
     await getDirectoryPage(filters, 1, 24, { excludeSlug: 'beyond-cap' });
-    expect(reads[3].get('order')).toBe('name_en.asc');
-    expect(reads[4].get('order')).toBe('last_updated.desc');
+    expect(reads[3].get('order')).toBe('name_en.asc,slug.asc');
+    expect(reads[4].get('order')).toBe('last_updated.desc,slug.asc');
     expect(reads[5].get('slug')).toBe('neq.beyond-cap');
+  });
+
+  it.each(['en', 'zh'] as const)('keeps tied branches on the same pages for %s regardless of input order', async (locale) => {
+    const shared = { name_en: 'Neighbourhood Clinic', last_updated: '2026-01-01T00:00:00Z' };
+    rows = [
+      row('branch-c', shared),
+      row('branch-a', shared),
+      row('branch-b', { ...shared, lat: 33.42, lng: -111.8 }),
+    ];
+    for (const sort of ['featured', 'alphabetical', 'newest', 'distance'] as const) {
+      for (const input of [rows, [...rows].reverse()]) {
+        rows = input;
+        invalidateDirectoryCache();
+        const filters = { city: 'Mesa', sort };
+        const first = await getDirectoryPage(filters, 1, 2, { locale, site });
+        const second = await getDirectoryPage(filters, 2, 2, { locale, site });
+        expect(slugs([...first.businesses, ...second.businesses])).toEqual(sort === 'distance'
+          ? ['branch-b', 'branch-a', 'branch-c']
+          : ['branch-a', 'branch-b', 'branch-c']);
+      }
+    }
   });
 
   it('never caches staff lists, private details or withdrawn listings, even on a public miss', async () => {

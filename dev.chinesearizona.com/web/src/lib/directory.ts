@@ -595,9 +595,10 @@ function sortBusinesses(
   if (sort === 'distance' && referencePoint) {
     const leftDistance = left.coordinates ? getDistanceMiles(referencePoint, left.coordinates) : Number.POSITIVE_INFINITY;
     const rightDistance = right.coordinates ? getDistanceMiles(referencePoint, right.coordinates) : Number.POSITIVE_INFINITY;
-    const distanceDelta = leftDistance - rightDistance;
-    if (distanceDelta !== 0) {
-      return distanceDelta;
+    // Two missing locations compare equally and must reach the same final
+    // tie-breaker. Infinity minus infinity would stop here with NaN.
+    if (leftDistance !== rightDistance) {
+      return leftDistance - rightDistance;
     }
   }
 
@@ -610,7 +611,7 @@ function sortBusinesses(
 
   if (sort === 'newest') {
     const updatedDelta = new Date(right.lastUpdated).getTime() - new Date(left.lastUpdated).getTime();
-    if (updatedDelta !== 0) {
+    if (Number.isFinite(updatedDelta) && updatedDelta !== 0) {
       return updatedDelta;
     }
   }
@@ -692,11 +693,11 @@ export function applyDirectoryQuerySort<T extends Pick<DirectorySupabaseQuery, '
   sort: SortOption
 ): T {
   if (sort === 'alphabetical') {
-    return query.order('name_en', { ascending: true }) as unknown as T;
+    return query.order('name_en', { ascending: true }).order('slug', { ascending: true }) as unknown as T;
   }
 
   if (sort === 'newest') {
-    return query.order('last_updated', { ascending: false }) as unknown as T;
+    return query.order('last_updated', { ascending: false }).order('slug', { ascending: true }) as unknown as T;
   }
 
   // No rating or review_count: those numbers are not from reviews on this site.
@@ -705,7 +706,8 @@ export function applyDirectoryQuerySort<T extends Pick<DirectorySupabaseQuery, '
     .order('featured', { ascending: false })
     .order('sponsored', { ascending: false })
     .order('owner_profile_id', { ascending: true })
-    .order('name_en', { ascending: true }) as unknown as T;
+    .order('name_en', { ascending: true })
+    .order('slug', { ascending: true }) as unknown as T;
 }
 
 function applyClientFilters(

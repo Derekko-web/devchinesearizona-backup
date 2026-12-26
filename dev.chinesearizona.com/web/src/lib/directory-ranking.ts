@@ -102,5 +102,9 @@ export function compareListingsByOwnerAndDetail(left: Business, right: Business,
     return detailDelta;
   }
 
-  return listingNameCollator.compare(left.name.en, right.name.en);
+  const nameDelta = listingNameCollator.compare(left.name.en, right.name.en);
+  if (nameDelta) return nameDelta;
+  // Multiple branches can share the same display name, owner and score.
+  // Use the stable URL key so pagination is independent of load order.
+  return left.slug < right.slug ? -1 : left.slug > right.slug ? 1 : 0;
 }

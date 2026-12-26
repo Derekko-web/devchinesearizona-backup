@@ -577,6 +577,7 @@ describe('directory trust gates', () => {
       { method: 'order', args: ['sponsored', { ascending: false }] },
       { method: 'order', args: ['owner_profile_id', { ascending: true }] },
       { method: 'order', args: ['name_en', { ascending: true }] },
+      { method: 'order', args: ['slug', { ascending: true }] },
     ]);
 
     const highlyRated = businessFixture({ slug: 'a', name: { en: 'Alpha' }, rating: 5, reviewCount: 900 });
