@@ -156,8 +156,8 @@ export function DirectoryFilters({
                   <option key={language} value={language}>
                     {language === 'Chinese'
                       ? locale === 'zh'
-                        ? '中文（不限方言）'
-                        : 'Chinese (any dialect)'
+                        ? '中文資訊或服務'
+                        : 'Chinese information or service'
                       : languageLabel(language, locale)}
                   </option>
                 ))}

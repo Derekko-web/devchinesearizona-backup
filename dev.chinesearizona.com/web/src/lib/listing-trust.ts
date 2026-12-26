@@ -64,8 +64,8 @@ export function listingTrustExplanation(level: ListingTrustLevel): LocalizedText
   return listingTrustCopy[level].explanation;
 }
 
-// As stored in `businesses.languages`. "Chinese" means a source said Chinese
-// without naming a dialect; it counts the same as the others.
+// Discovery includes Chinese-language materials without a named language.
+// For spoken-language claims, use namedChineseLanguages instead.
 export const CHINESE_SPOKEN_LANGUAGE_VALUES = ['Mandarin', 'Cantonese', 'Taiwanese', 'Chinese'] as const;
 
 const chineseSpokenLanguages = new Set(CHINESE_SPOKEN_LANGUAGE_VALUES.map((language) => language.toLowerCase()));
@@ -108,8 +108,8 @@ export function directoryLanguageNote(languages: readonly string[], locale: Loca
   return `${prefix} · ${label}`;
 }
 
-// The directory's language filter. Choosing "Chinese" means any Chinese spoken
-// language; a named dialect matches only that dialect.
+// The broad filter includes Chinese information and service. Specific
+// language filters require that exact named language.
 export function matchesLanguageFilter(languages: readonly string[], filter: string): boolean {
   if (filter === 'Chinese') {
     return hasChineseSpokenLanguage(languages);

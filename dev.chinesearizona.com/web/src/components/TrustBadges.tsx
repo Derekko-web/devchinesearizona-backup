@@ -5,7 +5,7 @@ import type { DirectoryStatus, Locale } from '@/lib/types';
 type TrustBadgesProps = {
   locale: Locale;
   mostPopular?: boolean;
-  // Pass hasChineseSpokenLanguage(business.languages), not the bilingual column.
+  // Pass directoryLanguageNote with this flag for an uncertain language record.
   bilingual?: boolean;
   languageNote?: string;
   sponsored?: boolean;

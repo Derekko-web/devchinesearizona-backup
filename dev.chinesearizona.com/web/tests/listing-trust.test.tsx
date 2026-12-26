@@ -217,14 +217,14 @@ describe('the Chinese language value (#485)', () => {
     expect(languageLabel('Chinese', 'zh')).toBe('中文');
   });
 
-  it('offers "Chinese (any dialect)" in the directory language filter', async () => {
+  it('offers "Chinese information or service" in the directory language filter', async () => {
     const { DirectoryFilters } = await import('@/components/DirectoryFilters');
 
     expect(renderToStaticMarkup(<DirectoryFilters locale="en" categories={[]} cities={[]} values={{}} />)).toContain(
-      'Chinese (any dialect)'
+      'Chinese information or service'
     );
     expect(renderToStaticMarkup(<DirectoryFilters locale="zh" categories={[]} cities={[]} values={{}} />)).toContain(
-      '中文（不限方言）'
+      '中文資訊或服務'
     );
   });
 });
