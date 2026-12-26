@@ -150,6 +150,7 @@ export const arizonaSiteProfile: SiteProfile = {
       Scottsdale: '斯科茨代爾',
       // Cities that already have listings, so Chinese titles name them in Chinese.
       Peoria: '皮奧里亞',
+      Buckeye: '巴克艾',
       Glendale: '格蘭岱爾',
       Tucson: '土桑',
     },
@@ -214,12 +215,12 @@ export const arizonaSiteProfile: SiteProfile = {
       zh: '亞利桑那華人社區指南',
     },
     kicker: {
-      en: "Connect with Arizona's Chinese community and discover local highlights",
-      zh: '連接亞利桑那華人社區，發現本地精彩',
+      en: "Arizona’s Chinese community guide",
+      zh: '亞利桑那華人生活指南',
     },
     intro: {
-      en: 'Find trusted businesses, local services, and community connections.',
-      zh: '找到可信商家、在地服務與社區連結。',
+      en: 'Find local businesses by city, service or language.',
+      zh: '依城市、服務項目或語言找商家。',
     },
     citySelectSuffix: { en: 'AZ', zh: 'AZ' },
     // All cities: a first search limited to one city usually found nothing (#545).

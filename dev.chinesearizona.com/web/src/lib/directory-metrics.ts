@@ -53,7 +53,7 @@ export function metricSurface(pathname: string): MetricContext['surface'] {
   if (/^\/business\/[a-z0-9-]+\/[a-z0-9-]+$/.test(path)) return 'category';
   if (/^\/business\/[a-z0-9-]+$/.test(path)) return 'listing';
   if (path === '/add-business') return 'claim';
-  if (/^\/guides?(\/|$)/.test(path)) return 'guides';
+  if (/^\/(?:guides?|relocation-guide)(\/|$)/.test(path)) return 'guides';
   if (/^\/community(\/|$)/.test(path)) return 'community';
   return 'other';
 }

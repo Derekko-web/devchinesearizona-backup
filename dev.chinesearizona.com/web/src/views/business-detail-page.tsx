@@ -1,3 +1,4 @@
+import { needsAddressConfirmation } from '@/lib/business-directory-overrides';
 import {
   Camera,
   CheckCircle2,
@@ -65,7 +66,8 @@ import {
 } from '@/lib/i18n';
 import {
   getListingTrustLevel,
-  hasChineseSpokenLanguage,
+  directoryLanguageNote,
+  namedChineseLanguages,
   listingLanguagesToShow,
   listingTrustExplanation,
   listingTrustLabel,
@@ -178,14 +180,14 @@ export async function BusinessDetailPageView({
     '@type': getBusinessSchemaType(business.categorySlug),
     name: business.name.en,
     alternateName: business.name.zh,
-    description: hasGeneratedCopy ? undefined : business.description.en,
+    description: hasGeneratedCopy || needsAddressConfirmation(business.slug) ? undefined : t(business.description, locale),
     url: businessDetailUrl,
   };
 
   if (imageSet.length > 0) {
     localBusinessJsonLd.image = imageSet;
   }
-  const spokenLanguages = business.languages.filter(isSpokenLanguage);
+  const spokenLanguages = business.languages.filter(isSpokenLanguage).filter((item) => item !== 'Chinese');
   if (spokenLanguages.length > 0) {
     localBusinessJsonLd.knowsLanguage = spokenLanguages;
   }
@@ -251,7 +253,7 @@ export async function BusinessDetailPageView({
   const trustLevel = getListingTrustLevel(business);
   const trustLabel = t(listingTrustLabel(trustLevel), locale);
   const trustExplanation = t(listingTrustExplanation(trustLevel), locale);
-  const speaksChinese = hasChineseSpokenLanguage(business.languages);
+  const languageNote = directoryLanguageNote(business.languages, locale, true);
   // Rows we have no data for are hidden, not marked "pending" (issue #473).
   const firstHoursLabel = hoursPreview.items[0];
   const contactWebsite = websiteHref ?? business.website;
@@ -291,7 +293,8 @@ export async function BusinessDetailPageView({
   const primaryActionLabel = locale === 'zh' ? '撥打電話' : 'Call';
   // No language line when English is all we recorded (#594).
   const shownLanguages = listingLanguagesToShow(business.languages);
-  const languageSummary = shownLanguages.length > 0 ? formatLanguageList(shownLanguages, locale) : undefined;
+  const languageSummary = shownLanguages.length > 0 && (!languageNote || namedChineseLanguages(shownLanguages).length)
+    ? formatLanguageList(shownLanguages.filter((item) => item !== 'Chinese'), locale) : undefined;
   const popularityBadge = isMostPopularDirectoryBusiness(business);
   const menuOrWebsiteHref = menuHref ?? websiteHref;
   const isArizona = site.key === defaultSiteProfile.key;
@@ -305,10 +308,10 @@ export async function BusinessDetailPageView({
     ...(showPhotoGallery ? [{ id: '#photos', en: 'Photos', zh: '照片' }] : []),
   ];
   const hasFacts =
-    !leadWithLocation || Boolean(hoursToday) || Boolean(firstHoursLabel) || speaksChinese || Boolean(languageSummary) || Boolean(business.priceRange);
+    !leadWithLocation || Boolean(hoursToday) || Boolean(firstHoursLabel) || Boolean(languageNote) || Boolean(languageSummary) || Boolean(business.priceRange);
   const hasActionRow = !leadWithLocation || showInquiryForm;
   const hasTopStrip = hasActionRow || showClaimPrompt || hasFacts;
-  const renderLocationCard = () => (
+  const renderLocationCard = () => needsAddressConfirmation(business.slug) ? null : (
     <section
       data-testid="listing-location"
       className="overflow-hidden rounded-lg border border-[#dfd4c8] bg-[#fbf7f0] shadow-[0_18px_45px_rgba(84,58,32,0.08)]"
@@ -463,6 +466,11 @@ export async function BusinessDetailPageView({
               <h1 className="font-serif text-5xl leading-[0.95] text-[#2f2923] sm:text-6xl lg:text-7xl">
                 {displayName}
               </h1>
+              {needsAddressConfirmation(business.slug) ? (
+                <p className="mt-3 max-w-xl text-base font-medium leading-6 text-[#884416]">
+                  {locale === 'zh' ? '不同來源的門牌號碼不一致，出發前請先致電確認診所入口。' : 'Sources disagree on the street number. Call to confirm the entrance before visiting.'}
+                </p>
+              ) : null}
               {alternateName ? <p className="mt-3 text-2xl font-semibold text-[#4b4038]">{alternateName}</p> : null}
 
               <div className="mt-4 flex flex-wrap items-center gap-3 text-sm text-[#5f554c]">
@@ -598,10 +606,10 @@ export async function BusinessDetailPageView({
                       )}
                     </div>
                   ) : null}
-                  {speaksChinese || languageSummary ? (
+                  {languageNote || languageSummary ? (
                     <div className="flex min-h-14 items-center gap-3 rounded-lg border border-[#e2d8cb] bg-[#f7f1e8] px-4">
                       <MessageCircle className="h-5 w-5 text-[#8b5b19]" aria-hidden="true" />
-                      <span>{speaksChinese ? (locale === 'zh' ? '雙語服務' : 'Bilingual support') : languageSummary}</span>
+                      <span>{languageNote ?? languageSummary}</span>
                     </div>
                   ) : null}
                   {business.priceRange ? (

@@ -18,6 +18,9 @@ import {
 import Image from 'next/image';
 import Link from 'next/link';
 
+import { GuideSuggestion } from '@/components/LocalGuideLinks';
+import { localEssentialsGuide, quickStops } from '@/data/guides/local-essentials';
+import { LocalEssentials } from '@/views/local-essentials';
 import { BusinessCard } from '@/components/BusinessCard';
 import { HousingListingsSection } from '@/components/HousingListingsSection';
 import { TrackedLink } from '@/components/TrackedLink';
@@ -479,23 +482,34 @@ export async function GuideDetailPageView({ locale, slug }: { locale: Locale; sl
     {
       '@context': 'https://schema.org',
       '@type': 'Article',
-      headline: guide.title.en,
-      description: guide.excerpt.en,
+      headline: t(guide.title, locale),
+      description: t(guide.excerpt, locale),
+      inLanguage: locale === 'zh' ? 'zh-Hant-TW' : 'en',
+      url: absoluteUrl(withLocale(locale, `/relocation-guide/${guide.slug}`)),
       datePublished: guide.publishedAt,
       dateModified: guide.updatedAt,
-      image: [guide.heroImage],
+      image: [guide.heroImage.startsWith('/') ? absoluteUrl(guide.heroImage) : guide.heroImage],
     },
     {
       '@context': 'https://schema.org',
       '@type': 'BreadcrumbList',
       itemListElement: [
-        { '@type': 'ListItem', position: 1, name: 'Home', item: absoluteUrl(withLocale(locale, '/')) },
-        { '@type': 'ListItem', position: 2, name: 'Relocation Guide', item: absoluteUrl(withLocale(locale, '/relocation-guide')) },
-        { '@type': 'ListItem', position: 3, name: guide.title.en, item: absoluteUrl(withLocale(locale, `/relocation-guide/${guide.slug}`)) },
+        { '@type': 'ListItem', position: 1, name: locale === 'zh' ? '首頁' : 'Home', item: absoluteUrl(withLocale(locale, '/')) },
+        { '@type': 'ListItem', position: 2, name: locale === 'zh' ? '搬家指南' : 'Relocation Guide', item: absoluteUrl(withLocale(locale, '/relocation-guide')) },
+        { '@type': 'ListItem', position: 3, name: t(guide.title, locale), item: absoluteUrl(withLocale(locale, `/relocation-guide/${guide.slug}`)) },
       ],
     },
   ];
 
+  if (slug === localEssentialsGuide.slug) {
+    return (
+      <>
+        <JsonLd data={jsonLd} />
+        {await LocalEssentials({ locale })}
+      </>
+    );
+  }
+  const stop = (['dentists', 'schools'] as const).find((key) => quickStops[key].more === `/relocation-guide/${slug}`);
   const quickChecklist = guide.quickChecklist ?? [];
   const detailSections = guide.detailSections ?? [];
   const practicalNotes = guide.practicalNotes ?? [];
@@ -527,6 +541,7 @@ export async function GuideDetailPageView({ locale, slug }: { locale: Locale; sl
               {t(guide.title, locale)}
             </h1>
             <p className="mt-6 max-w-3xl text-base leading-8 text-[#6a5547]">{t(guide.excerpt, locale)}</p>
+            {stop ? <GuideSuggestion locale={locale} section={stop} /> : null}
             <div className="mt-6 flex flex-wrap gap-4 text-sm font-medium text-[#7b6658]">
               <span className="inline-flex items-center gap-2">
                 <Clock3 className="h-4 w-4 text-brand-700" aria-hidden="true" />

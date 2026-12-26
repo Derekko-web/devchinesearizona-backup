@@ -6,6 +6,7 @@ import { DirectorySearchMetric } from '@/components/directory/DirectoryMetricsTr
 import { searchMetric } from '@/lib/directory-metrics';
 import { directoryMetricsEnabled } from '@/lib/directory-metrics.server';
 
+import { GuideSuggestion } from '@/components/LocalGuideLinks';
 import { CopySearchLink } from '@/components/CopySearchLink';
 import { DirectoryFilters } from '@/components/DirectoryFilters';
 import { TrackedLink } from '@/components/TrackedLink';
@@ -353,6 +354,10 @@ export async function DirectoryPageView({
                 <div className="hidden lg:block">{renderDirectoryNavigation()}</div>
               ) : null}
             </div>
+
+            {site.key === 'arizona' && requestedPage === 1 && filters.q && hasListings ? (
+              <GuideSuggestion locale={locale} listings={listings} />
+            ) : null}
 
             {!hasListings ? (
               <div

@@ -1,14 +1,16 @@
 import { ExternalLink, Navigation, Phone } from 'lucide-react';
+import { useId } from 'react';
 
 import { CategoryIcon } from '@/components/CategoryIcon';
 import { TrustBadges } from '@/components/TrustBadges';
 import { TrackedLink } from '@/components/TrackedLink';
+import { needsAddressConfirmation } from '@/lib/business-directory-overrides';
 import { getBusinessDirectionsUrl, getBusinessMenuUrl } from '@/lib/business-display';
 import { getBusinessCategories } from '@/lib/content';
 import { getDirectoryAiReplacementCardObjectPosition, isIllustrationImageUrl } from '@/lib/directory-ai-replacements';
 import { isMostPopularDirectoryBusiness } from '@/lib/directory-highlights';
 import { descriptiveImageAlt, t } from '@/lib/i18n';
-import { getListingTrustLevel, hasChineseSpokenLanguage, listingLanguagesToShow } from '@/lib/listing-trust';
+import { directoryLanguageNote, getListingTrustLevel } from '@/lib/listing-trust';
 import { getLocalizedCityName } from '@/lib/metro-categories';
 import { phoneHref } from '@/lib/phone';
 import { withLocale } from '@/lib/routing';
@@ -50,6 +52,7 @@ export function BusinessCard({
   cityLabel,
   stateLabel = 'Arizona',
 }: BusinessCardProps) {
+  const headingId = useId();
   const category = providedCategory ?? getBusinessCategories().find((item) => item.slug === business.categorySlug);
   const detailHref = withLocale(locale, `/business/${business.slug}`);
   const name = t(business.name, locale);
@@ -69,10 +72,11 @@ export function BusinessCard({
   const directionsHref = getBusinessDirectionsUrl(business, stateLabel);
   const menuHref = getBusinessMenuUrl(business);
   const websiteHref = business.website && business.website !== menuHref ? business.website : undefined;
+  const languageNote = directoryLanguageNote(business.languages, locale);
   const badges = {
     mostPopular: isMostPopularDirectoryBusiness(business),
     // English alone is not a language worth a badge (#594).
-    bilingual: hasChineseSpokenLanguage(listingLanguagesToShow(business.languages)),
+    bilingual: Boolean(languageNote),
     sponsored: business.sponsored,
     // Only the owner-verified badge: "Listed from public sources" sits on almost
     // every card, so it says nothing there; the listing page keeps that note.
@@ -86,7 +90,7 @@ export function BusinessCard({
     Boolean(badges.trustLevel) ||
     Boolean(badges.status && badges.status !== 'live');
   const actionClassName =
-    'relative z-10 inline-flex items-center gap-1.5 rounded-[12px] border border-[#dfd0c0] bg-white px-3 py-1.5 text-sm font-semibold text-[#5f4c40] transition-colors hover:border-brand-200 hover:text-brand-700';
+    'relative z-10 inline-flex min-h-11 items-center gap-1.5 rounded-[12px] border border-[#dfd0c0] bg-white px-3 py-1.5 text-sm font-semibold text-[#5f4c40] transition-colors hover:border-brand-200 hover:text-brand-700';
 
   return (
     <article data-contact-business={business.slug} className="group relative flex flex-col gap-3 rounded-[18px] border border-[#e3d3c2] bg-[#fffdfa] p-4 shadow-[0_20px_48px_-44px_rgba(74,49,27,0.54)] transition-colors hover:border-brand-200">
@@ -115,7 +119,7 @@ export function BusinessCard({
         )}
 
         <div className="min-w-0 flex-1">
-          <h3 className="text-[1.05rem] font-semibold leading-snug tracking-tight text-[#261b15]">
+          <h3 id={headingId} className="text-[1.05rem] font-semibold leading-snug tracking-tight text-[#261b15]">
             <TrackedLink
               href={detailHref}
               eventType="directory_click"
@@ -127,7 +131,7 @@ export function BusinessCard({
             </TrackedLink>
           </h3>
           {showOtherName ? <p className="truncate text-sm text-[#7b685c]">{otherName}</p> : null}
-          {placeLine ? <p className="mt-0.5 text-[13px] text-[#8a7566]">{placeLine}</p> : null}
+          {placeLine ? <p className="mt-0.5 text-[13px] text-[#786153]">{placeLine}</p> : null}
         </div>
       </div>
 
@@ -136,24 +140,29 @@ export function BusinessCard({
           locale={locale}
           mostPopular={badges.mostPopular}
           bilingual={badges.bilingual}
+          languageNote={languageNote}
           sponsored={badges.sponsored}
           trustLevel={badges.trustLevel}
           status={badges.status}
         />
       ) : null}
 
-      {description ? <p className="line-clamp-1 text-sm leading-6 text-[#625044]">{description}</p> : null}
+      {needsAddressConfirmation(business.slug) ? (
+        <p className="text-sm font-medium leading-6 text-[#884416]">
+          {locale === 'zh' ? '不同來源的門牌號碼不一致，出發前請先致電確認。' : 'Sources disagree on the street number. Call before visiting.'}
+        </p>
+      ) : description ? <p className="line-clamp-2 text-sm leading-6 text-[#625044]">{description}</p> : null}
 
       {phoneLink || directionsHref || menuHref || websiteHref ? (
         <div className="flex flex-wrap gap-2">
           {phoneLink ? (
-            <a href={phoneLink} data-contact-action="call" className={actionClassName}>
+            <a href={phoneLink} data-contact-action="call" aria-describedby={headingId} className={actionClassName}>
               <Phone className="h-3.5 w-3.5" aria-hidden="true" />
               {locale === 'zh' ? '致電' : 'Call'}
             </a>
           ) : null}
           {directionsHref ? (
-            <a href={directionsHref} data-contact-action="directions" target="_blank" rel="noreferrer" className={actionClassName}>
+            <a href={directionsHref} data-contact-action="directions" aria-describedby={headingId} target="_blank" rel="noreferrer" className={actionClassName}>
               <Navigation className="h-3.5 w-3.5" aria-hidden="true" />
               {locale === 'zh' ? '路線' : 'Directions'}
             </a>
@@ -165,7 +174,7 @@ export function BusinessCard({
             </a>
           ) : null}
           {websiteHref ? (
-            <a href={websiteHref} data-contact-action="website" target="_blank" rel="noreferrer" className={actionClassName}>
+            <a href={websiteHref} data-contact-action="website" aria-describedby={headingId} target="_blank" rel="noreferrer" className={actionClassName}>
               <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
               {locale === 'zh' ? '網站' : 'Website'}
             </a>

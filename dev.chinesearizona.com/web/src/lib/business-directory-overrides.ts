@@ -5,6 +5,7 @@ export type BusinessDirectoryOverride = {
   shortDescription?: string;
   description?: string;
   website?: string | null;
+  holdAddress?: boolean;
   status?: DirectoryStatus;
   sourceUrls?: string[];
 };
@@ -45,6 +46,11 @@ export function getBusinessDirectoryOverride(slug: string): BusinessDirectoryOve
   return editorialHolds.has(slug) ? { ...override, status: 'suppressed' } : override;
 }
 
+// Do not turn a conflicting address into a pin, a guessed route or a postal address.
+export function needsAddressConfirmation(slug?: string): boolean {
+  return Boolean(slug && getBusinessDirectoryOverride(slug)?.holdAddress);
+}
+
 // Time-independent holds survive an outdated import or backup. Remove a hold
 // only after a reviewer confirms reopening, the contact or the owner claim.
 const editorialHolds = new Set([
@@ -70,6 +76,7 @@ export function applyBusinessDirectoryOverride(business: Business): Business {
 
   return {
     ...business,
+    ...(override.holdAddress ? { address: undefined, coordinates: undefined } : {}),
     website: override.website === null ? undefined : (override.website ?? business.website),
     shortDescription: nextShortDescription,
     description: nextDescription,
