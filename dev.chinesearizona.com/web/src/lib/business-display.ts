@@ -1,3 +1,4 @@
+import { needsAddressConfirmation } from '@/lib/business-directory-overrides';
 import type { BusinessHoursToday } from '@/lib/directory';
 import { businessHoursLabel, businessHoursValue, t } from '@/lib/i18n';
 import type { Business, Locale, LocalizedText } from '@/lib/types';
@@ -217,9 +218,10 @@ export function getBusinessHoursTodayLabel(
 }
 
 export function getBusinessDirectionsUrl(
-  business: Pick<Business, 'address' | 'city' | 'coordinates' | 'name' | 'serviceAreaText'>,
+  business: Pick<Business, 'address' | 'city' | 'coordinates' | 'name' | 'serviceAreaText'> & Partial<Pick<Business, 'slug'>>,
   stateLabel = 'Arizona'
 ): string | undefined {
+  if (needsAddressConfirmation(business.slug)) return;
   const destination =
     business.coordinates
       ? `${business.coordinates.lat},${business.coordinates.lng}`

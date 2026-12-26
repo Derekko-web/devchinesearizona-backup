@@ -30,10 +30,12 @@ import {
 } from '@/lib/city-site-business-images';
 import { defaultSiteProfile, hasLiveDirectoryData, type SiteProfile } from '@/lib/site-config';
 import { cachedDirectoryRead } from '@/lib/directory-cache';
-import { matchesDirectorySearch, parseDirectorySearch, type DirectorySearchContext } from '@/lib/directory-search';
-import { getSupabaseClient, getSupabaseServiceClient, isSupabaseConfigured } from '@/lib/supabase';
+import { matchesDirectorySearch, parseDirectorySearch, rankDirectoryMatches, type DirectorySearchContext } from '@/lib/directory-search';
+import { getPublicDataClient, getDataServiceClient } from '@/lib/directory-database';
+import { isReadOnlyDirectory, directoryFixturesEnabled } from '@/lib/directory-mode';
+import { readDirectorySnapshot } from '@/lib/directory-snapshot';
 import { getBusinessHoursState, normalize } from '@/lib/directory-hours';
-import { compareFeaturedSignals, compareListingsByOwnerAndDetail } from '@/lib/directory-ranking';
+import { compareFeaturedSignals, compareLastUpdated, compareListingsByOwnerAndDetail } from '@/lib/directory-ranking';
 import {
   isPublicDirectoryBusiness,
   qualifiesForHomepageFeature,
@@ -246,7 +248,7 @@ const PROFESSION_DIRECTORY_SELECT_FIELDS = `
 const SELECT_FIELD_TIERS = [PROFESSION_DIRECTORY_SELECT_FIELDS, DIRECTORY_SELECT_FIELDS, BASE_DIRECTORY_SELECT_FIELDS];
 
 function getDirectoryDbClient() {
-  return getSupabaseServiceClient() ?? getSupabaseClient();
+  return getDataServiceClient() ?? getPublicDataClient();
 }
 
 export function matchesPaymentFilter(business: Business, payment?: PaymentFilter): boolean {
@@ -432,12 +434,36 @@ function ownerProfileSlugFromRow(row: DirectoryBusinessRow): string | undefined 
   return slug || undefined;
 }
 
-function fixtureBusinessesEnabled(): boolean {
-  return (
-    process.env.DIRECTORY_USE_FIXTURES === '1' ||
-    process.env.NODE_ENV === 'test' ||
-    !isSupabaseConfigured()
-  );
+let snapshotCache: { input: ReturnType<typeof readDirectorySnapshot>; visible: Business[] } | undefined;
+
+// A snapshot may only contain public fields. Never attach owner data, billing
+// state, contact emails or live campaigns to it, even if credentials are set.
+function getSnapshotBusinesses(): Business[] {
+  let snapshot;
+  try {
+    snapshot = readDirectorySnapshot();
+  } catch {
+    // Keep independent routes (including community pages) usable. The public
+    // directory request gate returns a retryable 503 for an unusable export.
+    return [];
+  }
+  if (snapshot === snapshotCache?.input) return snapshotCache.visible;
+  const categories = new Map(businessCategories.map((category) => [category.slug, category]));
+  const visible = snapshot.listings.flatMap(({ category_slug, ...row }) => {
+    const category = categories.get(category_slug);
+    if (!category) return [];
+    const business = rowToBusiness({
+      ...row,
+      id: row.slug,
+      category: {
+        slug: category.slug, name_en: category.name.en, name_zh_tw: category.name.zh,
+        description_en: category.description.en, description_zh_tw: category.description.zh, icon: category.icon,
+      },
+    });
+    return isPublicDirectoryBusiness(business) ? [business] : [];
+  });
+  snapshotCache = { input: snapshot, visible };
+  return visible;
 }
 
 function getNonArizonaDirectoryImageFallback(business: Business, site?: SiteProfile): string | undefined {
@@ -461,7 +487,10 @@ function mapFixtureBusiness(business: Business, site?: SiteProfile): Business {
     phone: formatPhoneNumber(business.phone),
     heroImage,
     gallery,
-    status: business.status ?? 'live',
+    // Static imports in other metros have their own review process. Preserve
+    // their pre-existing phone filter until their publishers review those rows.
+    status: site && site.key !== 'arizona' && business.phone?.replace(/\D/g, '').includes('555')
+      ? 'suppressed' : business.status ?? 'live',
     verificationState: business.verificationState ?? (business.verified ? 'editor_verified' : 'unverified'),
   });
 }
@@ -523,7 +552,7 @@ export function rowToBusiness(row: DirectoryBusinessRow): Business {
     rating: parseNumber(row.rating) ?? 0,
     reviewCount: row.review_count ?? 0,
     priceRange: row.price_range ?? undefined,
-    lastUpdated: row.last_updated ?? new Date().toISOString(),
+    lastUpdated: row.last_updated ?? '',
     status: row.status ?? 'pending_review',
     verificationState,
     hours: parseHoursRows(row.hours_json),
@@ -565,9 +594,10 @@ function sortBusinesses(
   if (sort === 'distance' && referencePoint) {
     const leftDistance = left.coordinates ? getDistanceMiles(referencePoint, left.coordinates) : Number.POSITIVE_INFINITY;
     const rightDistance = right.coordinates ? getDistanceMiles(referencePoint, right.coordinates) : Number.POSITIVE_INFINITY;
-    const distanceDelta = leftDistance - rightDistance;
-    if (distanceDelta !== 0) {
-      return distanceDelta;
+    // Two missing locations compare equally and must reach the same final
+    // tie-breaker. Infinity minus infinity would stop here with NaN.
+    if (leftDistance !== rightDistance) {
+      return leftDistance - rightDistance;
     }
   }
 
@@ -579,7 +609,7 @@ function sortBusinesses(
   }
 
   if (sort === 'newest') {
-    const updatedDelta = new Date(right.lastUpdated).getTime() - new Date(left.lastUpdated).getTime();
+    const updatedDelta = compareLastUpdated(left, right);
     if (updatedDelta !== 0) {
       return updatedDelta;
     }
@@ -601,7 +631,7 @@ type DirectorySupabaseQuery = {
   in(column: string, values: readonly unknown[]): DirectorySupabaseQuery;
   limit(count: number): DirectorySupabaseQuery;
   neq(column: string, value: unknown): DirectorySupabaseQuery;
-  order(column: string, options: { ascending: boolean }): DirectorySupabaseQuery;
+  order(column: string, options: { ascending: boolean; nullsFirst?: boolean }): DirectorySupabaseQuery;
   overlaps(column: string, value: readonly unknown[]): DirectorySupabaseQuery;
 };
 
@@ -617,7 +647,7 @@ export function applyDirectoryQueryFilters<T extends DirectorySupabaseQuery>(
   }
 
   if (!options.includeNonPublic) {
-    nextQuery = nextQuery.in('status', ['live', 'stale']) as T;
+    nextQuery = nextQuery.eq('status', 'live') as T;
   }
 
   if (filters.city) {
@@ -662,11 +692,11 @@ export function applyDirectoryQuerySort<T extends Pick<DirectorySupabaseQuery, '
   sort: SortOption
 ): T {
   if (sort === 'alphabetical') {
-    return query.order('name_en', { ascending: true }) as unknown as T;
+    return query.order('name_en', { ascending: true }).order('slug', { ascending: true }) as unknown as T;
   }
 
   if (sort === 'newest') {
-    return query.order('last_updated', { ascending: false }) as unknown as T;
+    return query.order('last_updated', { ascending: false, nullsFirst: false }).order('slug', { ascending: true }) as unknown as T;
   }
 
   // No rating or review_count: those numbers are not from reviews on this site.
@@ -675,7 +705,8 @@ export function applyDirectoryQuerySort<T extends Pick<DirectorySupabaseQuery, '
     .order('featured', { ascending: false })
     .order('sponsored', { ascending: false })
     .order('owner_profile_id', { ascending: true })
-    .order('name_en', { ascending: true }) as unknown as T;
+    .order('name_en', { ascending: true })
+    .order('slug', { ascending: true }) as unknown as T;
 }
 
 function applyClientFilters(
@@ -772,6 +803,15 @@ async function runSupabaseBusinessQuery(
   };
 }
 
+// Retry only an older schema. In particular a quota rejection or timeout
+// should never fan out into three identical failing requests.
+function canTryOlderFields(error: unknown) {
+  if (!error || typeof error !== 'object') return false;
+  if ('code' in error) return error.code === '42703' || error.code === 'PGRST204';
+  return 'message' in error && typeof error.message === 'string' &&
+    /^column (?:businesses\.)?[a-z_]+ does not exist$/i.test(error.message);
+}
+
 async function runSupabaseBusinessQueryWithFallback(
   filters: DirectoryFilters,
   options: DirectoryQueryOptions = {}
@@ -781,6 +821,7 @@ async function runSupabaseBusinessQueryWithFallback(
     if (!result.error && result.data) {
       return result.data;
     }
+    if (!canTryOlderFields(result.error)) break;
   }
 
   return null;
@@ -813,19 +854,23 @@ async function querySupabaseMostPopularBusinesses(
   }
 
   let result = await runPriorityQuery(DIRECTORY_SELECT_FIELDS);
-  if (result.error || !result.data) {
+  if (canTryOlderFields(result.error)) {
     result = await runPriorityQuery(BASE_DIRECTORY_SELECT_FIELDS);
   }
 
   return result.error || !result.data ? null : result.data;
 }
 
-function directoryCacheKey(kind: string, filters: DirectoryFilters, options: DirectoryQueryOptions): string {
-  const { site, ...rest } = options;
-  return `${kind}:${(site ?? defaultSiteProfile).key}:${JSON.stringify(filters)}:${JSON.stringify(rest)}`;
+// A public placement only needs its tracking id and two ranking signals.
+// Keep campaign ownership, billing details and private metrics out of this cache.
+function publicListing(business: Business): Business {
+  if (!business.activeDirectoryAdCampaign) return business;
+  const { id, startsAt, remainingBudgetCents } = business.activeDirectoryAdCampaign;
+  return { ...business, activeDirectoryAdCampaign: { id, startsAt, remainingBudgetCents } };
 }
 
-// Cached for a minute and shared across requests (#524); writes clear it.
+// Cache the eligible rows selected by the database, before page-specific
+// filtering or sorting. Locale, paid placement and search never change the SQL.
 async function querySupabaseBusinesses(
   filters: DirectoryFilters,
   options: DirectoryQueryOptions = {}
@@ -834,13 +879,35 @@ async function querySupabaseBusinesses(
     return null;
   }
 
-  const cached = await cachedDirectoryRead(
-    directoryCacheKey('businesses', filters, options),
-    () => loadSupabaseBusinesses(filters, options),
+  if (options.includeNonPublic) {
+    const rows = await loadSupabaseBusinesses(filters, options);
+    return rows && applyClientFilters(rows, filters, options);
+  }
+
+  // Keep every database predicate and its pre-limit ordering in the key.
+  // A city or language may have matches beyond the first unfiltered page.
+  const selection: DirectoryFilters = {
+    city: filters.city,
+    category: filters.category,
+    verifiedOnly: filters.verifiedOnly,
+    language: filters.language,
+    payment: filters.payment,
+    minRating: filters.minRating,
+    newcomerFriendlyOnly: filters.newcomerFriendlyOnly,
+    sort: filters.sort === 'alphabetical' || filters.sort === 'newest' ? filters.sort : 'featured',
+  };
+  const bounds = {
+    excludeSlug: options.excludeSlug,
+    limit: Math.min(options.limit ?? 250, DIRECTORY_PAGE_FETCH_LIMIT),
+  };
+  const site = options.site ?? defaultSiteProfile;
+  const rows = await cachedDirectoryRead(
+    `public-businesses:${site.key}:${JSON.stringify([selection, bounds])}`,
+    () => loadSupabaseBusinesses(selection, bounds),
     { shouldCache: (value) => value !== null }
   );
-  // A fresh array per caller, so no caller can reorder another's results.
-  return cached ? [...cached] : null;
+  // applyClientFilters creates a new array and evaluates open hours at read time.
+  return rows && applyClientFilters(rows, filters, options);
 }
 
 async function loadSupabaseBusinesses(
@@ -852,30 +919,32 @@ async function loadSupabaseBusinesses(
     return null;
   }
 
-  const mostPopularRows = await querySupabaseMostPopularBusinesses(filters, options);
+  const mostPopularRows = data.length >= (options.limit ?? 250)
+    ? await querySupabaseMostPopularBusinesses(filters, options)
+    : [];
   const mergedRows = dedupeDirectoryBusinessRowsBySlug([
     ...(mostPopularRows ?? []),
     ...data,
   ]);
 
-  return applyClientFilters(
-    await attachActiveListingPlans(
-      await attachActiveDirectoryAdCampaigns(mergedRows.map(rowToBusiness))
-    ),
-    filters,
-    options
+  const mapped = mergedRows.map(rowToBusiness);
+  const eligible = options.includeNonPublic ? mapped : mapped.filter(isPublicDirectoryBusiness);
+  const businesses = await attachActiveListingPlans(
+    await attachActiveDirectoryAdCampaigns(eligible)
   );
+  return options.includeNonPublic ? businesses : businesses.map(publicListing);
 }
 
 function queryStaticBusinesses(
   sourceBusinesses: Business[],
   filters: DirectoryFilters,
-  options: DirectoryQueryOptions = {}
+  options: DirectoryQueryOptions = {},
+  mapImportedRows = true
 ): Business[] {
   const sort = filters.sort ?? 'featured';
   const searchContext = directorySearchContext(options.site);
   const search = parseDirectorySearch(filters.q, searchContext);
-  const mapped = sourceBusinesses.map((business) => mapFixtureBusiness(business, options.site));
+  const mapped = mapImportedRows ? sourceBusinesses.map((business) => mapFixtureBusiness(business, options.site)) : sourceBusinesses;
   const referencePoint = getDistanceReferencePoint(mapped, filters);
   const filtered = mapped.filter((business) => {
     if (options.excludeSlug && business.slug === options.excludeSlug) {
@@ -931,7 +1000,9 @@ function queryStaticBusinesses(
   const ordered = options.unsorted
     ? filtered
     : filtered.sort((left, right) => sortBusinesses(left, right, sort, referencePoint, options));
-  return ordered.slice(0, options.limit);
+  return (search && !options.unsorted && sort === 'featured'
+    ? rankDirectoryMatches(ordered, search, searchContext)
+    : ordered).slice(0, options.limit);
 }
 
 function directorySearchContext(site?: SiteProfile): DirectorySearchContext {
@@ -972,7 +1043,11 @@ export async function getDirectoryBusinesses(
     return querySiteStaticBusinesses(site, filters, options);
   }
 
-  if (fixtureBusinessesEnabled()) {
+  if (isReadOnlyDirectory()) {
+    return queryStaticBusinesses(getSnapshotBusinesses(), filters, options, false);
+  }
+
+  if (directoryFixturesEnabled()) {
     return queryFixtureBusinesses(filters, options);
   }
 
@@ -986,12 +1061,16 @@ export async function getDirectoryBusinesses(
     search ? { ...options, limit: DIRECTORY_PAGE_FETCH_LIMIT } : options
   );
   if (results) {
-    return search
-      ? results.filter((business) => matchesDirectorySearch(business, search, searchContext)).slice(0, options.limit)
-      : results;
+    if (!search) return results;
+    const matches = results.filter((business) => matchesDirectorySearch(business, search, searchContext));
+    return (!filters.sort || filters.sort === 'featured'
+      ? rankDirectoryMatches(matches, search, searchContext)
+      : matches).slice(0, options.limit);
   }
 
-  return queryFixtureBusinesses(filters, options);
+  // No network failure is permission to republish withdrawn fixture rows.
+  // The request gate supplies 503 for unavailable directory routes.
+  return [];
 }
 
 export async function getDirectoryPage(
@@ -1022,10 +1101,11 @@ export async function getDirectoryPage(
 }
 
 // One listing by slug with its active plans and campaigns, or null when the
-// query fails or finds nothing (then the caller falls back to fixtures).
+// query fails or finds nothing. A missing record must stay missing.
 async function loadSupabaseBusinessBySlug(
   client: NonNullable<ReturnType<typeof getDirectoryDbClient>>,
-  slug: string
+  slug: string,
+  includeNonPublic = false
 ): Promise<Business | null> {
   let data: DirectoryBusinessRow | null = null;
   for (const fields of SELECT_FIELD_TIERS) {
@@ -1034,8 +1114,8 @@ async function loadSupabaseBusinessBySlug(
       data = result.data as unknown as DirectoryBusinessRow;
       break;
     }
-    if (!result.error) {
-      // The query worked and found nothing: no listing with this slug.
+    if (!canTryOlderFields(result.error)) {
+      // A missing listing, quota restriction or outage cannot use an older field set.
       return null;
     }
   }
@@ -1044,8 +1124,11 @@ async function loadSupabaseBusinessBySlug(
     return null;
   }
 
-  const [business] = await attachActiveListingPlans(await attachActiveDirectoryAdCampaigns([rowToBusiness(data)]));
-  return business ?? null;
+  const mapped = rowToBusiness(data);
+  if (!includeNonPublic && !isPublicDirectoryBusiness(mapped)) return null;
+  const [business] = await attachActiveListingPlans(await attachActiveDirectoryAdCampaigns([mapped]));
+  if (!business) return null;
+  return includeNonPublic ? business : publicListing(business);
 }
 
 export async function getDirectoryBusinessBySlug(slug: string, options: DirectoryQueryOptions = {}): Promise<Business | undefined> {
@@ -1065,7 +1148,11 @@ export async function getDirectoryBusinessBySlug(slug: string, options: Director
     return options.includeNonPublic || isPublicDirectoryBusiness(business) ? business : undefined;
   }
 
-  if (fixtureBusinessesEnabled()) {
+  if (isReadOnlyDirectory()) {
+    return getSnapshotBusinesses().find((business) => business.slug === slug);
+  }
+
+  if (directoryFixturesEnabled()) {
     const business = queryFixtureBusinesses({}, { includeNonPublic: true, unsorted: true }).find((item) => item.slug === slug);
     if (!business) {
       return undefined;
@@ -1076,26 +1163,19 @@ export async function getDirectoryBusinessBySlug(slug: string, options: Director
 
   const client = getDirectoryDbClient();
   if (client) {
+    if (options.includeNonPublic) {
+      return (await loadSupabaseBusinessBySlug(client, slug, true)) ?? undefined;
+    }
     const business = await cachedDirectoryRead(
       `business:${site.key}:${slug}`,
       () => loadSupabaseBusinessBySlug(client, slug),
       { shouldCache: (value) => value !== null }
     );
 
-    if (business) {
-      if (options.includeNonPublic || isPublicDirectoryBusiness(business)) {
-        return business;
-      }
-      return undefined;
-    }
+    return business ?? undefined;
   }
 
-  const business = queryFixtureBusinesses({}, { includeNonPublic: true }).find((item) => item.slug === slug);
-  if (!business) {
-    return undefined;
-  }
-
-  return options.includeNonPublic || isPublicDirectoryBusiness(business) ? business : undefined;
+  return undefined;
 }
 
 export async function getDirectoryCategories(site: SiteProfile = defaultSiteProfile): Promise<BusinessCategory[]> {
@@ -1108,7 +1188,7 @@ export async function getDirectoryCategories(site: SiteProfile = defaultSiteProf
     return businessCategories.filter((category) => allowedSlugs.has(category.slug));
   }
 
-  if (fixtureBusinessesEnabled()) {
+  if (isReadOnlyDirectory() || directoryFixturesEnabled()) {
     return businessCategories;
   }
 
@@ -1147,7 +1227,7 @@ export async function getDirectoryBusinessCategoriesBySlug(
 export async function getDirectoryFilterOptions(site: SiteProfile = defaultSiteProfile) {
   const [categories, businesses] = await Promise.all([
     getDirectoryCategories(site),
-    getDirectoryBusinesses({}, { limit: 500, site }),
+    getDirectoryBusinesses({}, { limit: DIRECTORY_PAGE_FETCH_LIMIT, site }),
   ]);
 
   const cities = Array.from(new Set(businesses.map((business) => business.city))).sort((left, right) =>
@@ -1197,41 +1277,10 @@ export async function getDirectoryCoverageSummary(site: SiteProfile = defaultSit
 }
 
 export async function getDirectoryBusinessSlugs(site: SiteProfile = defaultSiteProfile): Promise<string[]> {
-  if (!hasLiveDirectoryData(site)) {
-    return [];
-  }
-
-  if (!shouldUseDefaultDirectorySource(site)) {
-    return querySiteStaticBusinesses(site, {}, {}).map((business) => business.slug);
-  }
-
-  if (fixtureBusinessesEnabled()) {
-    return queryFixtureBusinesses({}, {}).map((business) => business.slug);
-  }
-
-  const client = getDirectoryDbClient();
-  if (client) {
-    const { data, error } = await client
-      .from('businesses')
-      .select('slug, city, status, verification_state, phone, website, email, address, service_area_text')
-      .in('status', ['live', 'stale']);
-
-    if (!error && data) {
-      return data
-        .map((row) =>
-          rowToBusiness({
-            ...row,
-            id: row.slug,
-            name_en: row.slug,
-            city: row.city ?? '',
-          } as DirectoryBusinessRow)
-        )
-        .filter(isPublicDirectoryBusiness)
-        .map((business) => business.slug);
-    }
-  }
-
-  return queryFixtureBusinesses({}, {}).map((business) => business.slug);
+  // A single source of visibility, including linked owner checks and editorial
+  // holds. This shares the public listing cache with navigation and sitemaps.
+  const businesses = await getDirectoryBusinesses({}, { site, limit: DIRECTORY_PAGE_FETCH_LIMIT });
+  return businesses.map((business) => business.slug);
 }
 
 export function getCategoryForBusiness(business: Business): BusinessCategory | undefined {
