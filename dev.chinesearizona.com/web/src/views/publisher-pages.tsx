@@ -2,6 +2,7 @@ import { Mail } from 'lucide-react';
 import Link from 'next/link';
 
 import { ContactMessageForm } from '@/components/forms/ContactMessageForm';
+import { isReadOnlyDirectory } from '@/lib/directory-mode';
 import { publicContactEmail } from '@/lib/contact-email';
 import { getPublisherPageCopy, type PublisherPageSlug } from '@/lib/publisher-pages';
 import { withLocale } from '@/lib/routing';
@@ -16,6 +17,7 @@ export async function PublisherPageView({
   slug: PublisherPageSlug;
 }) {
   const site = await getCurrentSiteProfile();
+  const paused = site.key === 'arizona' && isReadOnlyDirectory();
   const page = getPublisherPageCopy(slug, locale, site);
   // Null while the mailbox cannot receive mail (#541).
   const contactEmail = publicContactEmail(site);
@@ -69,6 +71,13 @@ export async function PublisherPageView({
         {slug === 'contact' ? (
           // The message form works today; the mailbox may not (#541).
           <div id="contact-message" className="mt-8 rounded-[8px] border border-[#e4d6c7] bg-[#fffaf3] p-6">
+            {paused ? (
+              <p role="status" className="text-sm leading-6 text-[#6b5a50]">
+                {locale === 'zh'
+                  ? '目前暫停接收留言，請稍後再試。如需商家服務，請直接與店家聯絡。'
+                  : 'Messages are paused. Please try again later. For business services, contact the business directly.'}
+              </p>
+            ) : <>
             <h2 className="text-xl font-semibold tracking-tight text-[#2b2019]">
               {locale === 'zh' ? '留言給我們' : 'Send us a message'}
             </h2>
@@ -80,6 +89,7 @@ export async function PublisherPageView({
             <div className="mt-5">
               <ContactMessageForm locale={locale} />
             </div>
+            </>}
             {contactEmail ? (
               <p className="mt-4 text-sm leading-6 text-[#6b5a50]">
                 {locale === 'zh' ? '也可以寄信至 ' : 'You can also email '}

@@ -113,7 +113,7 @@ describe('lead panels', () => {
     const { ListingLeadCounts, hasLeads } = await import('@/components/directory/BusinessLeadPanels');
 
     const html = renderToStaticMarkup(<ListingLeadCounts counts={counts[0]} locale="en" />);
-    expect(html).toContain('12 people tapped to call you this month');
+    expect(html).toContain('12 taps on Call this month');
     expect(html).toContain('>3<');
 
     const quiet = { ...counts[0], businessId: 'b-2', callClicks: 0, websiteClicks: 0, directionsClicks: 0, inquiries: 0 };
@@ -125,8 +125,8 @@ describe('lead panels', () => {
   it('words the call count naturally in both languages', async () => {
     const { callHeadline } = await import('@/components/directory/BusinessLeadPanels');
 
-    expect(callHeadline(1, 'en')).toBe('1 person tapped to call you this month');
-    expect(callHeadline(12, 'zh')).toBe('本月有 12 人點擊撥打你的電話');
+    expect(callHeadline(1, 'en')).toBe('1 tap on Call this month');
+    expect(callHeadline(12, 'zh')).toBe('本月記錄了 12 次撥號點擊');
   });
 
   it('shows admins counts per listing, unclaimed badges, and inquiries that still need forwarding', async () => {
@@ -134,12 +134,13 @@ describe('lead panels', () => {
 
     const html = renderToStaticMarkup(<AdminLeadOverview counts={counts} inquiries={inquiries} locale="en" />);
 
-    expect(html).toContain('Listing leads this month');
+    expect(html).toContain('Listing taps and inquiries this month');
     expect(html).toContain('href="/business/elite-az-realty-team"');
     expect(html).toContain('Unclaimed');
     expect(html).toContain('>12<');
-    expect(html).toContain('Not emailed. Forward it by hand');
-    expect(html).toContain('email_not_configured');
+    expect(html).toContain('Check whether the business needs a copy.');
+    expect(html).toContain('Email notifications are off');
+    expect(html).not.toContain('email_not_configured');
   });
 
   it('shows an empty state to admins before any leads arrive', async () => {

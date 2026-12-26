@@ -1,11 +1,11 @@
-import { createHmac } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 
 import type Stripe from 'stripe';
 
 import { siteUrl } from '@/lib/seo';
 import { withLocale } from '@/lib/routing';
 import { getStripeClient, getStripeWebhookSecret, isStripeConfigured } from '@/lib/stripe';
-import { getSupabaseServiceClient, isSupabaseServiceConfigured } from '@/lib/supabase';
+import { getDataServiceClient, isDataServiceConfigured, visitorDigestKey } from '@/lib/directory-database';
 import type {
   Business,
   DirectoryAdCampaign,
@@ -15,6 +15,11 @@ import type {
   Locale,
   ProfileRole,
 } from '@/lib/types';
+import {
+  checkoutOrigin, checkoutOwnerEligible, directoryCheckoutEnabled, directoryCheckoutReady,
+  mockDirectoryCheckout, reserveDirectoryCheckout, settleDirectoryCheckout,
+} from '@/lib/directory-checkout';
+import { isReadOnlyDirectory } from '@/lib/directory-mode';
 import { invalidateDirectoryCache } from '@/lib/directory-cache';
 
 type DirectoryAdCampaignRow = {
@@ -60,7 +65,6 @@ type DirectoryAdCheckoutResult = {
 
 type DirectoryAdEventResult = {
   billed: boolean;
-  campaign?: DirectoryAdCampaign;
   recorded: boolean;
 };
 
@@ -78,25 +82,14 @@ export const DIRECTORY_AD_COST_PER_CLICK_CENTS = 300;
 export const DIRECTORY_AD_CAMPAIGN_DURATION_DAYS = 30;
 
 const DIRECTORY_AD_SCHEMA_CACHE_TTL_MS = 60_000;
-const STRIPE_FALLBACK_CACHE_TTL_MS = 60_000;
-const STRIPE_FALLBACK_MAX_PAGES = 5;
-const STRIPE_FALLBACK_PAGE_SIZE = 100;
-
 let directoryAdsSchemaReadyCache:
   | {
       checkedAt: number;
       ready: boolean;
     }
   | undefined;
-let stripeFallbackCampaignCache:
-  | {
-      campaigns: DirectoryAdCampaign[];
-      checkedAt: number;
-    }
-  | undefined;
-
 function requireDirectoryAdServiceClient() {
-  const client = getSupabaseServiceClient();
+  const client = getDataServiceClient();
   if (!client) {
     throw new Error('Supabase service role is required for directory ad campaigns.');
   }
@@ -119,10 +112,6 @@ function nowIso() {
 function isEnabled(value?: string | null) {
   const normalized = value?.trim().toLowerCase();
   return normalized === '1' || normalized === 'true' || normalized === 'yes';
-}
-
-function addDays(date: Date, days: number) {
-  return new Date(date.getTime() + days * 24 * 60 * 60 * 1000);
 }
 
 function normalizeString(value?: string | null) {
@@ -171,15 +160,16 @@ function campaignStatusPriority(status: DirectoryAdCampaignStatus) {
 }
 
 export function isDirectoryAdsMockModeEnabled() {
-  return process.env.NODE_ENV !== 'production' && isEnabled(process.env.DIRECTORY_ADS_DEV_MODE);
+  return process.env.NODE_ENV !== 'production' && !process.env.STRIPE_SECRET_KEY &&
+    !isReadOnlyDirectory() && isEnabled(process.env.DIRECTORY_ADS_DEV_MODE);
 }
 
 export function getDirectoryAdsRuntimeMode(): DirectoryAdsRuntimeMode {
-  if (!isSupabaseServiceConfigured()) {
+  if (!isDataServiceConfigured()) {
     return 'read_only';
   }
 
-  if (isStripeConfigured() && getStripeWebhookSecret()) {
+  if (directoryCheckoutEnabled() && isStripeConfigured() && getStripeWebhookSecret()) {
     return 'stripe';
   }
 
@@ -202,7 +192,7 @@ function isMissingDirectoryAdsSchemaError(error?: {
 }
 
 async function isDirectoryAdsSchemaReady() {
-  if (!isSupabaseServiceConfigured()) {
+  if (!isDataServiceConfigured()) {
     return false;
   }
 
@@ -236,14 +226,16 @@ async function isDirectoryAdsSchemaReady() {
 
 export async function getDirectoryAdsAvailability(): Promise<DirectoryAdsAvailability> {
   const runtimeMode = getDirectoryAdsRuntimeMode();
-  if (runtimeMode === 'read_only') {
+  // The approved flat-fee plans use the same payment runtime. Legacy
+  // pay-per-click campaigns require a separate operator decision (#468).
+  if (runtimeMode === 'read_only' || process.env.DIRECTORY_CLICK_ADS !== 'enabled') {
     return {
       mode: 'read_only',
       unavailableReason: 'configuration',
     };
   }
 
-  if (!(await isDirectoryAdsSchemaReady())) {
+  if (!(await isDirectoryAdsSchemaReady()) || !(await directoryCheckoutReady())) {
     return {
       mode: 'read_only',
       unavailableReason: 'schema',
@@ -260,7 +252,7 @@ async function requireDirectoryAdsCheckoutMode() {
   if (availability.mode === 'read_only') {
     if (availability.unavailableReason === 'schema') {
       throw new Error(
-        'Directory sponsorship is not fully set up yet. Apply the directory ads Supabase migration before creating checkout.'
+        'Directory sponsorship checkout is temporarily unavailable.'
       );
     }
 
@@ -280,7 +272,7 @@ export function normalizeDirectoryAdBudgetCents(value: number) {
 
 export function validateDirectoryAdBudgetCents(value: number) {
   const normalized = normalizeDirectoryAdBudgetCents(value);
-  if (!Number.isFinite(normalized)) {
+  if (!Number.isSafeInteger(value)) {
     return {
       budgetCents: normalized,
       valid: false,
@@ -390,7 +382,7 @@ export function buildDirectoryAdEventDedupeKey(
     eventType,
     campaignId.trim(),
     normalizePath(pagePath),
-    sessionId.trim(),
+    directoryAdVisitorDigest(sessionId),
   ].join(':');
 }
 
@@ -402,12 +394,15 @@ export function buildDirectoryAdClickDedupeKey(
   visitorAddress: string,
   now = new Date()
 ) {
-  const visitor = createHmac('sha256', process.env.SUPABASE_SERVICE_ROLE_KEY ?? '')
-    .update(visitorAddress.trim())
+  const visitor = directoryAdVisitorDigest(visitorAddress);
+  return ['directory-ad', 'click', campaignId.trim(), now.toISOString().slice(0, 10), visitor].join(':');
+}
+
+function directoryAdVisitorDigest(value: string) {
+  return createHmac('sha256', visitorDigestKey())
+    .update(value.trim())
     .digest('hex')
     .slice(0, 32);
-
-  return ['directory-ad', 'click', campaignId.trim(), now.toISOString().slice(0, 10), visitor].join(':');
 }
 
 export function resolveDirectoryAdCampaignStatus(
@@ -417,7 +412,7 @@ export function resolveDirectoryAdCampaignStatus(
   >,
   now = new Date()
 ): DirectoryAdCampaignStatus {
-  if (campaign.status === 'cancelled' || campaign.status === 'pending_payment') {
+  if (campaign.status === 'cancelled' || campaign.status === 'pending_payment' || campaign.status === 'expired') {
     return campaign.status;
   }
 
@@ -425,13 +420,8 @@ export function resolveDirectoryAdCampaignStatus(
     return 'expired';
   }
 
-  if (campaign.remaining_budget_cents < campaign.cost_per_click_cents) {
-    return 'exhausted';
-  }
-
-  if (campaign.status === 'paused') {
-    return 'paused';
-  }
+  if (campaign.status === 'paused' || campaign.status === 'exhausted') return campaign.status;
+  if (campaign.remaining_budget_cents < campaign.cost_per_click_cents) return 'exhausted';
 
   return 'active';
 }
@@ -465,160 +455,10 @@ function mapCampaignRow(
     scopeCategory: row.scope_category,
     startsAt: row.starts_at,
     endsAt: row.ends_at,
-    stripeCheckoutSessionId: row.stripe_checkout_session_id ?? undefined,
-    stripePaymentIntentId: row.stripe_payment_intent_id ?? undefined,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     metrics,
   };
-}
-
-function mapStripeSessionToFallbackCampaign(
-  session: Stripe.Checkout.Session,
-  now = new Date()
-): DirectoryAdCampaign | undefined {
-  if (
-    session.metadata?.checkout_kind !== 'directory_ad' ||
-    session.payment_status !== 'paid' ||
-    session.status !== 'complete'
-  ) {
-    return undefined;
-  }
-
-  const businessId = session.metadata.business_id?.trim();
-  const ownerProfileId = session.metadata.owner_profile_id?.trim();
-  const scopeCity = session.metadata.scope_city?.trim();
-  const scopeCategory = session.metadata.scope_category?.trim();
-  const budgetCents = Number(session.metadata.budget_cents ?? 0);
-  if (
-    !businessId ||
-    !ownerProfileId ||
-    !scopeCity ||
-    !scopeCategory ||
-    !Number.isFinite(budgetCents) ||
-    budgetCents <= 0
-  ) {
-    return undefined;
-  }
-
-  const startsAt = new Date(session.created * 1000);
-  const endsAt = addDays(startsAt, DIRECTORY_AD_CAMPAIGN_DURATION_DAYS);
-  const resolvedStatus = resolveDirectoryAdCampaignStatus(
-    {
-      cost_per_click_cents: DIRECTORY_AD_COST_PER_CLICK_CENTS,
-      ends_at: endsAt.toISOString(),
-      remaining_budget_cents: budgetCents,
-      status: 'active',
-    },
-    now
-  );
-  if (resolvedStatus !== 'active') {
-    return undefined;
-  }
-
-  return {
-    id: `stripe-fallback:${businessId}`,
-    businessId,
-    ownerProfileId,
-    status: 'active',
-    budgetCents,
-    remainingBudgetCents: budgetCents,
-    costPerClickCents: DIRECTORY_AD_COST_PER_CLICK_CENTS,
-    scopeCity,
-    scopeCategory,
-    startsAt: startsAt.toISOString(),
-    endsAt: endsAt.toISOString(),
-    stripeCheckoutSessionId: session.id,
-    stripePaymentIntentId:
-      typeof session.payment_intent === 'string' ? session.payment_intent : undefined,
-    createdAt: startsAt.toISOString(),
-    updatedAt: startsAt.toISOString(),
-  };
-}
-
-function mergeStripeFallbackCampaigns(
-  existing: DirectoryAdCampaign,
-  incoming: DirectoryAdCampaign
-): DirectoryAdCampaign {
-  const existingUpdatedAt = new Date(existing.updatedAt).getTime();
-  const incomingUpdatedAt = new Date(incoming.updatedAt).getTime();
-  const latest = incomingUpdatedAt >= existingUpdatedAt ? incoming : existing;
-
-  return {
-    ...latest,
-    id: `stripe-fallback:${latest.businessId}`,
-    budgetCents: existing.budgetCents + incoming.budgetCents,
-    remainingBudgetCents: existing.remainingBudgetCents + incoming.remainingBudgetCents,
-    startsAt:
-      new Date(existing.startsAt).getTime() >= new Date(incoming.startsAt).getTime()
-        ? existing.startsAt
-        : incoming.startsAt,
-    endsAt:
-      new Date(existing.endsAt).getTime() >= new Date(incoming.endsAt).getTime()
-        ? existing.endsAt
-        : incoming.endsAt,
-  };
-}
-
-async function listStripeFallbackCampaigns(now = new Date()) {
-  if (
-    stripeFallbackCampaignCache &&
-    Date.now() - stripeFallbackCampaignCache.checkedAt < STRIPE_FALLBACK_CACHE_TTL_MS
-  ) {
-    return stripeFallbackCampaignCache.campaigns;
-  }
-
-  const stripe = getStripeClient();
-  if (!stripe || !isStripeConfigured()) {
-    stripeFallbackCampaignCache = {
-      campaigns: [],
-      checkedAt: Date.now(),
-    };
-    return [];
-  }
-
-  const createdAfter = Math.floor(addDays(now, -DIRECTORY_AD_CAMPAIGN_DURATION_DAYS).getTime() / 1000);
-  const campaignsByBusinessId = new Map<string, DirectoryAdCampaign>();
-  let startingAfter: string | undefined;
-
-  for (let page = 0; page < STRIPE_FALLBACK_MAX_PAGES; page += 1) {
-    const response = await stripe.checkout.sessions.list({
-      created: {
-        gte: createdAfter,
-      },
-      limit: STRIPE_FALLBACK_PAGE_SIZE,
-      ...(startingAfter ? { starting_after: startingAfter } : {}),
-    });
-
-    for (const session of response.data) {
-      const campaign = mapStripeSessionToFallbackCampaign(session, now);
-      if (!campaign) {
-        continue;
-      }
-
-      const existing = campaignsByBusinessId.get(campaign.businessId);
-      campaignsByBusinessId.set(
-        campaign.businessId,
-        existing ? mergeStripeFallbackCampaigns(existing, campaign) : campaign
-      );
-    }
-
-    if (!response.has_more) {
-      break;
-    }
-
-    startingAfter = response.data.at(-1)?.id;
-    if (!startingAfter) {
-      break;
-    }
-  }
-
-  const campaigns = Array.from(campaignsByBusinessId.values());
-  stripeFallbackCampaignCache = {
-    campaigns,
-    checkedAt: Date.now(),
-  };
-  return campaigns;
 }
 
 function applyCampaignsToBusinesses(
@@ -626,7 +466,10 @@ function applyCampaignsToBusinesses(
   activeByBusinessId: Map<string, DirectoryAdCampaign>
 ) {
   return businesses.map((business) => {
-    const activeCampaign = activeByBusinessId.get(business.id);
+    const campaign = activeByBusinessId.get(business.id);
+    const activeCampaign = campaign?.scopeCity === business.city && campaign.scopeCategory === business.categorySlug
+      ? campaign
+      : undefined;
     return {
       ...business,
       sponsored: Boolean(business.legacySponsored) || Boolean(activeCampaign),
@@ -640,7 +483,7 @@ async function syncResolvedCampaignStatuses(rows: DirectoryAdCampaignRow[]) {
     return rows;
   }
 
-  const client = getSupabaseServiceClient();
+  const client = getDataServiceClient();
   if (!client) {
     return rows.map((row) => ({
       ...row,
@@ -663,6 +506,8 @@ async function syncResolvedCampaignStatuses(rows: DirectoryAdCampaignRow[]) {
         updated_at: nowIso(),
       })
       .eq('id', row.id)
+      .eq('status', row.status)
+      .eq('remaining_budget_cents', row.remaining_budget_cents)
       .select('*')
       .maybeSingle();
 
@@ -692,15 +537,27 @@ function pickDashboardCampaign(rows: DirectoryAdCampaignRow[]) {
     })[0];
 }
 
+const PUBLIC_CAMPAIGN_SELECT =
+  '*,business:businesses!inner(slug,owner_profile_id,city,status,verification_state,category:business_categories!inner(slug))';
+
+type CampaignWithOwner = DirectoryAdCampaignRow & { business: OwnedBusinessRow };
+
+function isCurrentCampaign(row: CampaignWithOwner) {
+  const business = row.business;
+  return business && business.owner_profile_id === row.owner_profile_id && checkoutOwnerEligible(business) &&
+    business.city === row.scope_city && unwrapRelation(business.category)?.slug === row.scope_category &&
+    new Date(row.starts_at).getTime() <= Date.now();
+}
+
 async function listCampaignRowsForBusinessIds(businessIds: string[]) {
-  if (businessIds.length === 0 || !isSupabaseServiceConfigured()) {
+  if (businessIds.length === 0 || !isDataServiceConfigured()) {
     return [] as DirectoryAdCampaignRow[];
   }
 
   const client = requireDirectoryAdServiceClient();
   const { data, error } = await client
     .from('directory_ad_campaigns')
-    .select('*')
+    .select(PUBLIC_CAMPAIGN_SELECT)
     .in('business_id', businessIds)
     .order('updated_at', { ascending: false });
 
@@ -708,11 +565,11 @@ async function listCampaignRowsForBusinessIds(businessIds: string[]) {
     return [];
   }
 
-  return syncResolvedCampaignStatuses(data as DirectoryAdCampaignRow[]);
+  return syncResolvedCampaignStatuses((data as unknown as CampaignWithOwner[]).filter(isCurrentCampaign));
 }
 
 async function listEventRowsForCampaignIds(campaignIds: string[]) {
-  if (campaignIds.length === 0 || !isSupabaseServiceConfigured()) {
+  if (campaignIds.length === 0 || !isDataServiceConfigured()) {
     return [] as DirectoryAdEventRow[];
   }
 
@@ -741,22 +598,10 @@ export async function attachActiveDirectoryAdCampaigns(
     legacySponsored: business.legacySponsored ?? business.sponsored,
   }));
 
+  // A paid Stripe Session says nothing about later refunds, exhausted credit
+  // or cancellation. Without campaign state, show only editorial flags.
   if (!(await isDirectoryAdsSchemaReady())) {
-    const fallbackCampaigns = await listStripeFallbackCampaigns();
-    const activeByBusinessId = fallbackCampaigns.reduce<Map<string, DirectoryAdCampaign>>(
-      (accumulator, campaign) => {
-        if (campaign.status === 'active') {
-          accumulator.set(campaign.businessId, campaign);
-        }
-        return accumulator;
-      },
-      new Map()
-    );
-    return applyCampaignsToBusinesses(legacyNormalized, activeByBusinessId);
-  }
-
-  if (!isSupabaseServiceConfigured()) {
-    return legacyNormalized;
+    return applyCampaignsToBusinesses(legacyNormalized, new Map());
   }
 
   const rows = await listCampaignRowsForBusinessIds(legacyNormalized.map((business) => business.id));
@@ -782,17 +627,6 @@ export async function getDirectoryAdCampaignsForOwnerBusinesses(
   }
 
   if (!(await isDirectoryAdsSchemaReady())) {
-    const businessIds = new Set(businesses.map((business) => business.id));
-    const fallbackCampaigns = await listStripeFallbackCampaigns();
-    return fallbackCampaigns.reduce<Map<string, DirectoryAdCampaign>>((accumulator, campaign) => {
-      if (campaign.ownerProfileId === profileId && businessIds.has(campaign.businessId)) {
-        accumulator.set(campaign.businessId, campaign);
-      }
-      return accumulator;
-    }, new Map());
-  }
-
-  if (!isSupabaseServiceConfigured()) {
     return new Map<string, DirectoryAdCampaign>();
   }
 
@@ -870,21 +704,17 @@ async function getOwnedBusinessRow(profileId: string, businessSlug: string) {
   if (row.owner_profile_id !== profileId) {
     throw new Error('You cannot manage sponsorship for this listing.');
   }
-  if (row.status !== 'live') {
-    throw new Error('Only live listings can run promoted placement.');
+  if (!checkoutOwnerEligible(row)) {
+    throw new Error('Only claimed or verified live listings can run promoted placement.');
   }
-  if ((row.verification_state ?? 'unverified') === 'unverified') {
-    throw new Error('Only claimed or verified listings can run promoted placement.');
-  }
-
   return {
     ...row,
     categorySlug: unwrapRelation(row.category)?.slug ?? '',
   };
 }
 
-async function getLatestCampaignForBusiness(businessId: string) {
-  if (!isSupabaseServiceConfigured()) {
+async function getLatestCampaignForBusiness(businessId: string, ownerProfileId: string) {
+  if (!isDataServiceConfigured()) {
     return undefined;
   }
 
@@ -893,11 +723,12 @@ async function getLatestCampaignForBusiness(businessId: string) {
     .from('directory_ad_campaigns')
     .select('*')
     .eq('business_id', businessId)
+    .eq('owner_profile_id', ownerProfileId)
     .order('updated_at', { ascending: false })
     .limit(5);
 
   if (error || !data) {
-    return undefined;
+    throw new Error('Unable to load existing sponsorships.');
   }
 
   const rows = await syncResolvedCampaignStatuses(data as DirectoryAdCampaignRow[]);
@@ -906,7 +737,7 @@ async function getLatestCampaignForBusiness(businessId: string) {
 
 function buildDirectoryAdSuccessUrl(locale: Locale, businessSlug: string, baseUrl = siteUrl) {
   const path = withLocale(locale, '/dashboard');
-  const url = new URL(path, baseUrl);
+  const url = new URL(path, checkoutOrigin(baseUrl));
   url.searchParams.set('directoryAds', 'success');
   url.searchParams.set('business', businessSlug);
   return url.toString();
@@ -914,119 +745,10 @@ function buildDirectoryAdSuccessUrl(locale: Locale, businessSlug: string, baseUr
 
 function buildDirectoryAdCancelUrl(locale: Locale, businessSlug: string, baseUrl = siteUrl) {
   const path = withLocale(locale, '/dashboard');
-  const url = new URL(path, baseUrl);
+  const url = new URL(path, checkoutOrigin(baseUrl));
   url.searchParams.set('directoryAds', 'cancelled');
   url.searchParams.set('business', businessSlug);
   return url.toString();
-}
-
-function buildMockStripeId(prefix: 'cs_test' | 'pi_test') {
-  return `${prefix}_directory_ads_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
-}
-
-async function upsertDirectoryAdCampaignFromCheckoutWrite(input: {
-  budgetCents: number;
-  businessId: string;
-  checkoutSessionId: string;
-  existingCampaignId?: string;
-  ownerProfileId: string;
-  paymentIntentId?: string | null;
-  scopeCategory: string;
-  scopeCity: string;
-}) {
-  const client = requireDirectoryAdServiceClient();
-
-  // Any failed read or write throws so the webhook answers non-2xx and Stripe
-  // retries the event, instead of the payment silently never starting a campaign.
-  const { data: existingBySession, error: sessionLookupError } = await client
-    .from('directory_ad_campaigns')
-    .select('id')
-    .eq('stripe_checkout_session_id', input.checkoutSessionId)
-    .maybeSingle();
-
-  if (sessionLookupError) {
-    throw new Error('Unable to check whether this sponsorship checkout was already saved.');
-  }
-
-  if (existingBySession) {
-    return;
-  }
-
-  const { data: business, error: businessLookupError } = await client
-    .from('businesses')
-    .select('id, owner_profile_id, city')
-    .eq('id', input.businessId)
-    .maybeSingle();
-  if (businessLookupError) {
-    throw new Error('Unable to load the business for this sponsorship.');
-  }
-  if (!business || business.owner_profile_id !== input.ownerProfileId) {
-    throw new Error('Unable to confirm the business owner for this sponsorship.');
-  }
-
-  const now = new Date();
-  const startsAt = now.toISOString();
-  const endsAt = addDays(now, DIRECTORY_AD_CAMPAIGN_DURATION_DAYS).toISOString();
-
-  if (input.existingCampaignId) {
-    const { data: existing, error: existingLookupError } = await client
-      .from('directory_ad_campaigns')
-      .select('*')
-      .eq('id', input.existingCampaignId)
-      .maybeSingle();
-
-    if (existingLookupError) {
-      throw new Error('Unable to load the sponsorship campaign to top up.');
-    }
-
-    if (existing) {
-      const resolvedExisting = (
-        await syncResolvedCampaignStatuses([existing as DirectoryAdCampaignRow])
-      )[0];
-      const nextStatus =
-        resolvedExisting.status === 'paused'
-          ? 'paused'
-          : resolvedExisting.remaining_budget_cents + input.budgetCents >= resolvedExisting.cost_per_click_cents
-            ? 'active'
-            : 'exhausted';
-
-      const { error: topUpError } = await client
-        .from('directory_ad_campaigns')
-        .update({
-          budget_cents: resolvedExisting.budget_cents + input.budgetCents,
-          remaining_budget_cents: resolvedExisting.remaining_budget_cents + input.budgetCents,
-          status: nextStatus,
-          stripe_checkout_session_id: input.checkoutSessionId,
-          stripe_payment_intent_id: input.paymentIntentId,
-          updated_at: nowIso(),
-        })
-        .eq('id', resolvedExisting.id);
-      if (topUpError) {
-        throw new Error('Unable to save the sponsorship top-up.');
-      }
-      return;
-    }
-  }
-
-  const { error: insertError } = await client.from('directory_ad_campaigns').insert({
-    business_id: input.businessId,
-    owner_profile_id: input.ownerProfileId,
-    status: 'active',
-    budget_cents: input.budgetCents,
-    remaining_budget_cents: input.budgetCents,
-    cost_per_click_cents: DIRECTORY_AD_COST_PER_CLICK_CENTS,
-    scope_city: input.scopeCity || business.city,
-    scope_category: input.scopeCategory,
-    starts_at: startsAt,
-    ends_at: endsAt,
-    stripe_checkout_session_id: input.checkoutSessionId,
-    stripe_payment_intent_id: input.paymentIntentId,
-    created_at: startsAt,
-    updated_at: startsAt,
-  });
-  if (insertError) {
-    throw new Error('Unable to save the sponsorship campaign.');
-  }
 }
 
 export async function createDirectoryAdCheckoutForProfile(input: {
@@ -1046,25 +768,29 @@ export async function createDirectoryAdCheckoutForProfile(input: {
   }
 
   const business = await getOwnedBusinessRow(input.profileId, input.businessSlug);
-  const latestCampaign = await getLatestCampaignForBusiness(business.id);
+  const latestCampaign = await getLatestCampaignForBusiness(business.id, input.profileId);
   const topUpCampaignId =
     latestCampaign &&
+    latestCampaign.owner_profile_id === input.profileId &&
+    latestCampaign.scope_city === business.city && latestCampaign.scope_category === business.categorySlug &&
     ['active', 'paused', 'exhausted'].includes(latestCampaign.status) &&
     new Date(latestCampaign.ends_at).getTime() > Date.now()
       ? latestCampaign.id
       : undefined;
 
+  const metadata = {
+    checkout_kind: 'directory_ad',
+    checkout_ref: randomUUID(),
+    business_id: business.id,
+    business_slug: business.slug,
+    owner_profile_id: input.profileId,
+    budget_cents: String(budget.budgetCents),
+    scope_city: business.city,
+    scope_category: business.categorySlug,
+    ...(topUpCampaignId ? { campaign_id: topUpCampaignId } : {}),
+  };
   if (runtimeMode === 'mock') {
-    await upsertDirectoryAdCampaignFromCheckout({
-      budgetCents: budget.budgetCents,
-      businessId: business.id,
-      checkoutSessionId: buildMockStripeId('cs_test'),
-      existingCampaignId: topUpCampaignId,
-      ownerProfileId: input.profileId,
-      paymentIntentId: buildMockStripeId('pi_test'),
-      scopeCategory: business.categorySlug,
-      scopeCity: business.city,
-    });
+    await mockDirectoryCheckout(metadata);
 
     return {
       message: 'Test sponsorship activated in local development mode. No Stripe charge was created.',
@@ -1094,16 +820,9 @@ export async function createDirectoryAdCheckoutForProfile(input: {
         },
       },
     ],
-    metadata: {
-      checkout_kind: 'directory_ad',
-      business_id: business.id,
-      business_slug: business.slug,
-      owner_profile_id: input.profileId,
-      budget_cents: String(budget.budgetCents),
-      scope_city: business.city,
-      scope_category: business.categorySlug,
-      ...(topUpCampaignId ? { campaign_id: topUpCampaignId } : {}),
-    },
+    metadata,
+    payment_intent_data: { metadata: { checkout_ref: metadata.checkout_ref } },
+    locale: input.locale === 'zh' ? 'zh-TW' : 'en',
     customer_email: input.userEmail ?? undefined,
     expires_at: Math.floor(Date.now() / 1000) + 30 * 60,
   });
@@ -1112,6 +831,7 @@ export async function createDirectoryAdCheckoutForProfile(input: {
     throw new Error('Stripe did not return a checkout URL.');
   }
 
+  await reserveDirectoryCheckout(session, metadata);
   return {
     message: 'Sponsored placement checkout created.',
     mode: 'redirect',
@@ -1151,6 +871,14 @@ async function updateDirectoryAdCampaignStatusForProfileWrite(input: {
     if (row.status !== 'paused') {
       throw new Error('Only paused campaigns can be resumed.');
     }
+    const { data: business, error: readError } = await client.from('businesses')
+      .select('slug,owner_profile_id,city,status,verification_state,category:business_categories!inner(slug)')
+      .eq('id', row.business_id).maybeSingle();
+    if (readError || !business || business.owner_profile_id !== row.owner_profile_id ||
+        !checkoutOwnerEligible(business) || business.city !== row.scope_city ||
+        unwrapRelation(business.category)?.slug !== row.scope_category) {
+      throw new Error('This listing is no longer eligible for this campaign.');
+    }
     nextStatus = row.remaining_budget_cents >= row.cost_per_click_cents ? 'active' : 'exhausted';
   } else {
     if (row.status === 'cancelled' || row.status === 'expired') {
@@ -1166,6 +894,8 @@ async function updateDirectoryAdCampaignStatusForProfileWrite(input: {
       updated_at: nowIso(),
     })
     .eq('id', row.id)
+    .eq('status', row.status)
+    .eq('remaining_budget_cents', row.remaining_budget_cents)
     .select('*')
     .maybeSingle();
 
@@ -1234,6 +964,7 @@ async function maybeBillDirectoryAdClick(
         updated_at: nowIso(),
       })
       .eq('id', current.id)
+      .eq('status', 'active')
       .eq('remaining_budget_cents', current.remaining_budget_cents)
       .select('*')
       .maybeSingle();
@@ -1268,7 +999,7 @@ export async function recordDirectoryAdEvent(input: {
   sessionId: string;
   visitorAddress: string;
 }): Promise<DirectoryAdEventResult> {
-  if (!isSupabaseServiceConfigured() || !isDirectoryAdEligiblePath(input.pagePath)) {
+  if (!isDataServiceConfigured() || !isDirectoryAdEligiblePath(input.pagePath)) {
     return {
       billed: false,
       recorded: false,
@@ -1278,11 +1009,11 @@ export async function recordDirectoryAdEvent(input: {
   const client = requireDirectoryAdServiceClient();
   const { data, error } = await client
     .from('directory_ad_campaigns')
-    .select('*')
+    .select(PUBLIC_CAMPAIGN_SELECT)
     .eq('id', input.campaignId)
     .maybeSingle();
 
-  if (error || !data) {
+  if (error || !data || !isCurrentCampaign(data as unknown as CampaignWithOwner)) {
     return {
       billed: false,
       recorded: false,
@@ -1295,15 +1026,13 @@ export async function recordDirectoryAdEvent(input: {
   if (campaignRow.business_id !== input.businessId || !campaignMatchesPath(campaignRow, input.pagePath)) {
     return {
       billed: false,
-      campaign: mapCampaignRow(campaignRow),
       recorded: false,
     };
   }
 
-  if (input.eventType === 'click' && campaignRow.status !== 'active') {
+  if (campaignRow.status !== 'active') {
     return {
       billed: false,
-      campaign: mapCampaignRow(campaignRow),
       recorded: false,
     };
   }
@@ -1334,7 +1063,6 @@ export async function recordDirectoryAdEvent(input: {
     if (String(insertError.message ?? '').toLowerCase().includes('duplicate')) {
       return {
         billed: false,
-        campaign: mapCampaignRow(campaignRow),
         recorded: false,
       };
     }
@@ -1345,7 +1073,6 @@ export async function recordDirectoryAdEvent(input: {
   if (!inserted) {
     return {
       billed: false,
-      campaign: mapCampaignRow(campaignRow),
       recorded: false,
     };
   }
@@ -1368,53 +1095,18 @@ export async function recordDirectoryAdEvent(input: {
 
   return {
     billed,
-    campaign: mapCampaignRow(campaignRow),
     recorded: true,
   };
-}
-
-async function finalizeDirectoryAdCheckout(session: Stripe.Checkout.Session) {
-  if (session.metadata?.checkout_kind !== 'directory_ad') {
-    return;
-  }
-
-  const budgetCents = Number(session.metadata?.budget_cents ?? 0);
-  const businessId = session.metadata?.business_id ?? '';
-  const ownerProfileId = session.metadata?.owner_profile_id ?? '';
-  const scopeCity = session.metadata?.scope_city ?? '';
-  const scopeCategory = session.metadata?.scope_category ?? '';
-  const existingCampaignId = session.metadata?.campaign_id ?? '';
-  const paymentIntentId =
-    typeof session.payment_intent === 'string' ? session.payment_intent : null;
-  await upsertDirectoryAdCampaignFromCheckout({
-    budgetCents,
-    businessId,
-    checkoutSessionId: session.id,
-    existingCampaignId,
-    ownerProfileId,
-    paymentIntentId,
-    scopeCategory,
-    scopeCity,
-  });
 }
 
 export async function handleDirectoryAdStripeEvent(event: Stripe.Event) {
   switch (event.type) {
     case 'checkout.session.completed':
-      await finalizeDirectoryAdCheckout(event.data.object as Stripe.Checkout.Session);
+    case 'checkout.session.async_payment_succeeded':
+    case 'checkout.session.async_payment_failed':
+    case 'checkout.session.expired':
+      await settleDirectoryCheckout('directory_ad', event.data.object as Stripe.Checkout.Session, event.type);
       break;
-    default:
-      break;
-  }
-}
-
-// Writes that change what a listing shows clear the shared directory cache (#524),
-// so the owner and visitors see the change on the next page load.
-async function upsertDirectoryAdCampaignFromCheckout(...args: Parameters<typeof upsertDirectoryAdCampaignFromCheckoutWrite>) {
-  try {
-    return await upsertDirectoryAdCampaignFromCheckoutWrite(...args);
-  } finally {
-    invalidateDirectoryCache();
   }
 }
 

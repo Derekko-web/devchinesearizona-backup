@@ -26,7 +26,7 @@ export function OwnerNextSteps({
 }: {
   locale: Locale;
   pendingClaims: OwnerPendingClaimSummary[];
-  returnNotice?: { message: string; tone: 'error' | 'success' };
+  returnNotice?: { message: string; tone: 'error' | 'success' | 'pending' };
 }) {
   const zh = locale === 'zh';
   if (!returnNotice && pendingClaims.length === 0) {
@@ -41,7 +41,9 @@ export function OwnerNextSteps({
           className={`rounded-[1.25rem] border px-5 py-4 text-sm font-semibold leading-6 ${
             returnNotice.tone === 'success'
               ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-              : 'border-rose-200 bg-rose-50 text-rose-700'
+              : returnNotice.tone === 'pending'
+                ? 'border-amber-200 bg-amber-50 text-amber-800'
+                : 'border-rose-200 bg-rose-50 text-rose-700'
           }`}
         >
           {returnNotice.message}
