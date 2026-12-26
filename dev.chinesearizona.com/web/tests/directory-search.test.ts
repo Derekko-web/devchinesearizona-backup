@@ -322,6 +322,90 @@ describe('city, profession and spoken language together (#683)', () => {
     expect(find('electrician', rows)).toEqual([]);
   });
 
+  it('keeps an unfamiliar Chinese specialty with the city, language or profession regardless of spacing', () => {
+    const rows = [
+      ...providers,
+      listing({ ...mesaDoctor, city: 'Phoenix', slug: 'ent', services: [{ en: 'ENT', zh: '耳鼻喉科' }] }),
+      listing({ slug: 'drinks', name: { en: 'Tea' }, languages: ['Mandarin'] }),
+    ];
+    for (const query of ['鳳凰城耳鼻喉科', '凤凰城 耳鼻喉科', '耳鼻喉科醫生', '耳鼻喉科医生', '粵語耳鼻喉科', '請問鳳凰城有沒有耳鼻喉科醫生']) {
+      expect(find(query, rows), query).toEqual(['ent']);
+    }
+    for (const query of ['梅薩耳鼻喉科', '中文药店', '梅薩藥店', '勞工團體律師', '梅薩助聽器', '助聽器梅薩', '粵語助聽器醫生']) {
+      expect(find(query, rows), query).toEqual([]);
+    }
+    expect(find('鳳凰城藥店', rows)).toEqual(['pharmacy']);
+    expect(find('我想找會講粵語的家庭醫生', rows).sort()).toEqual(['ent', 'family', 'other-city']);
+    expect(find('请问有没有会说粤语的家庭医生', rows)).toEqual(find('粵語家庭醫生', rows));
+    expect(broadenDirectorySearch('梅萨粤语助听器', context)).toEqual({
+      withoutCity: '粤语助听器', withoutLanguage: '梅萨助听器',
+    });
+  });
+
+  it('distinguishes a request for spoken Chinese from a generic language tag', () => {
+    const rows = [
+      listing({ slug: 'advertisement', profession: 'realtor', languages: ['Chinese'] }),
+      listing({ slug: 'speaks', profession: 'realtor', languages: ['Taiwanese'] }),
+      listing({ slug: 'document', profession: 'realtor', languages: ['Traditional Chinese'] }),
+    ];
+    expect(find('中文房仲', rows)).toEqual(['advertisement', 'speaks']);
+    for (const query of ['會說中文的房仲', '会讲中文的房仲', '說中文的房仲', 'Chinese-speaking realtor', 'realtor speaking Chinese']) {
+      expect(find(query, rows), query).toEqual(['speaks']);
+    }
+    expect(find('會說中文的房仲', [rows[0]])).toEqual([]);
+    expect(find('請問鳳凰城有會說台語的房仲嗎', rows)).toEqual(['speaks']);
+  });
+
+  it('matches full business names even when they mention Chinese and no language is recorded', () => {
+    const rows = [
+      listing({ slug: 'buffet', name: { en: 'High Desert Chinese Buffet' } }),
+      listing({ slug: 'school', categorySlug: 'education', name: { en: 'Saguaro Arts', zh: '仙人掌中文藝術學院' } }),
+      listing({ slug: 'other', languages: ['Mandarin'] }),
+    ];
+    expect(find('High Desert Chinese Buffet', rows)).toEqual(['buffet']);
+    expect(find('仙人掌中文艺术学院', rows)).toEqual(['school']);
+    expect(find('Chinese', rows)).toEqual(['other']);
+    expect(find('Mandarin buffet', rows)).toEqual([]);
+  });
+
+  it('requires a matching parcel service or affiliation instead of returning a whole category', () => {
+    const rows = [
+      listing({ slug: 'church', categorySlug: 'faith-community', name: { en: 'Desert Church' } }),
+      listing({ slug: 'temple', categorySlug: 'faith-community', name: { en: 'Desert Buddhist Temple' } }),
+      listing({ slug: 'tour', categorySlug: 'local-services', name: { en: 'Desert Travel and Tours' } }),
+      listing({ slug: 'parcel', categorySlug: 'local-services', name: { en: 'Desert Courier' } }),
+      listing({ slug: 'incidental', categorySlug: 'local-services', shortDescription: { en: 'Near a temple and a courier' } }),
+    ];
+    for (const q of ['教會', 'churches']) expect(find(q, rows), q).toEqual(['church']);
+    for (const q of ['寺廟', '佛寺', '寺庙', 'temple']) expect(find(q, rows), q).toEqual(['temple']);
+    for (const q of ['快遞', '快递', '寄包裹', 'courier']) expect(find(q, rows), q).toEqual(['parcel']);
+    expect(find('旅行社', rows)).toEqual(['tour']);
+    expect(find('寺廟', [rows[0]])).toEqual([]);
+  });
+
+  it('keeps beauty treatments and medical service types separate', () => {
+    const rows = [
+      listing({ slug: 'hair', categorySlug: 'beauty-wellness', name: { en: 'Desert Hair Design' } }),
+      listing({ slug: 'massage', categorySlug: 'beauty-wellness', services: [{ en: 'Massage' }] }),
+      listing({ slug: 'spa', categorySlug: 'beauty-wellness', description: { en: 'Provides head massage and scalp treatments.' } }),
+      listing({ slug: 'shop', categorySlug: 'beauty-wellness', description: { en: 'Store next to a massage studio.' } }),
+      listing({ slug: 'nails', categorySlug: 'beauty-wellness', services: [{ en: 'Manicures' }] }),
+      listing({ slug: 'pharmacy', categorySlug: 'medical', languages: ['Mandarin'], name: { en: 'Desert Pharmacy' } }),
+      listing({ ...mesaDoctor, slug: 'clinic', name: { en: 'Community Clinic' } }),
+      listing({ slug: 'hospital', categorySlug: 'medical', name: { en: 'Desert Hospital' } }),
+    ];
+    expect(find('剪髮', rows)).toEqual(['hair']);
+    expect(find('按摩', rows)).toEqual(['massage', 'spa']);
+    expect(find('美甲', rows)).toEqual(['nails']);
+    expect(find('中文药店', rows)).toEqual(['pharmacy']);
+    expect(find('醫院', rows)).toEqual(['hospital']);
+    expect(find('诊所', rows)).toEqual(['clinic']);
+  });
+
+  it('normalizes both scripts for specialty, food and pet-care searches', () => {
+    expect(normalizeSearchText('妇产科 肠胃科 肿瘤 矫正 北京烤鸭 煎饼 宠物 盐酥鸡')).toBe('婦產科 腸胃科 腫瘤 矯正 北京烤鴨 煎餅 寵物 鹽酥雞');
+  });
+
   it('recognizes school subject, script and schedule without losing exact names containing another city', () => {
     const rows = [
       listing({

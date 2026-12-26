@@ -84,8 +84,21 @@ function legalSpecialty(terms: string[], evidence: RegExp): SearchConcept {
   };
 }
 
+// A category alone does not establish a particular service or affiliation.
+// Check the public name, services and aliases, excluding nearby places in prose.
+function specificService(terms: string[], category: string, evidence: RegExp): SearchConcept {
+  return {
+    terms,
+    categories: [category],
+    requires: (business, listing) => business.categorySlug === category && evidence.test(listing.services.text),
+  };
+}
+
 const SEARCH_CONCEPTS: SearchConcept[] = [
-  { terms: ['醫療', '診所', '醫院', 'medical', 'clinic', 'hospital'], categories: ['medical'] },
+  { terms: ['醫療', 'medical'], categories: ['medical'] },
+  specificService(['診所', 'clinic'], 'medical', /\bclinics?\b|診所/),
+  specificService(['醫院', 'hospital'], 'medical', /\bhospitals?\b|醫院/),
+  specificService(['藥局', '藥房', '藥店', 'pharmacy', 'drugstore'], 'medical', /\b(?:pharmac(?:y|ies)|drug ?stores?)\b|藥[局房店]/),
   {
     terms: ['醫生', '醫師', '看病', '看醫生', '看診', 'doctor', 'physician'],
     professions: ['physician'],
@@ -266,7 +279,7 @@ const SEARCH_CONCEPTS: SearchConcept[] = [
       !business.searchAliases.some((word) => word.toLowerCase() === 'supermarket'),
   },
   {
-    terms: ['火鍋', '涮涮鍋', '麻辣鍋', 'hot pot', 'hotpot', 'shabu'],
+    terms: ['火鍋', '涮涮鍋', '麻辣鍋', '麻辣火鍋', 'hot pot', 'hotpot', 'shabu'],
     categories: ['dining'],
     keywords: ['hot pot', 'hotpot', 'shabu', '火鍋', '涮涮鍋', '麻辣鍋'],
     specialty: /hot[ -]?pot (chain|restaurant)|hotpot\b|火鍋(店|連鎖)|\bshabu/,
@@ -280,7 +293,18 @@ const SEARCH_CONCEPTS: SearchConcept[] = [
     requires: isGrocer,
   },
   { terms: ['購物', '商店', '購物中心'], categories: ['shopping'] },
-  { terms: ['美容', '美髮', '髮廊', '剪髮', '按摩', '美甲', 'salon', 'massage'], categories: ['beauty-wellness'] },
+  { terms: ['美容'], categories: ['beauty-wellness'] },
+  specificService(['美髮', '髮廊', '剪髮', '理髮', 'haircut', 'hair salon'], 'beauty-wellness', /\b(?:hair|haircuts?|hairstylist|barber)|美發|發廊|剪發|理發/),
+  {
+    terms: ['按摩', 'massage'],
+    categories: ['beauty-wellness'],
+    requires: (business, listing) => business.categorySlug === 'beauty-wellness' && (
+      /\bmassage|按摩/.test(listing.services.text) ||
+      /\b(?:head|foot|body|scalp|sports|swedish|deep tissue) massage\b|[頭足腳身部]按摩/.test(listing.all.text)
+    ),
+  },
+  specificService(['美甲', 'nail salon', 'manicure'], 'beauty-wellness', /\b(?:nail|manicur|pedicur)|美甲/),
+  specificService(['salon'], 'beauty-wellness', /\bsalon|髮廊|發廊|美容院/),
   {
     terms: ['裝修', '維修', '修理', '居家', '家居', 'contractor'],
     categories: ['home-services'],
@@ -295,13 +319,20 @@ const SEARCH_CONCEPTS: SearchConcept[] = [
   { terms: ['電工', 'electrician', 'electrical'], categories: ['home-services'], requires: tradeMatch(ELECTRICAL) },
   { terms: ['冷氣', '空調', 'hvac', 'air conditioning'], categories: ['home-services'], requires: tradeMatch(HVAC) },
   { terms: ['搬家', '搬遷', 'movers'], categories: ['moving'] },
-  { terms: ['教會', '教堂', '寺廟', '佛寺', '佛堂', '團契', 'church', 'temple'], categories: ['faith-community'] },
+  specificService(['教會', '教堂', '團契', 'church', 'churches'], 'faith-community', /\b(?:church|fellowship|chapel)\b|教會|教堂|團契/),
+  specificService(['寺廟', 'temple'], 'faith-community', /\btemples?\b|寺廟|佛堂|[寺廟]/),
+  specificService(['佛寺', '佛堂', 'buddhist temple'], 'faith-community', /\bbuddhist (?:temple|monastery)|佛[寺堂]|佛教/),
   { terms: ['旅行社', '旅遊', '機票'], keywords: ['travel', 'tour', '旅行社', '旅遊', '機票'] },
-  { terms: ['快遞', '寄件', '寄包裹'], categories: ['local-services'] },
+  specificService(['快遞', '寄件', '寄包裹', 'courier', 'parcel delivery'], 'local-services', /\b(?:couriers?|shipping|parcel delivery)\b|快遞|寄件|寄包裹/),
   { terms: ['國語', '普通話', '華語', 'mandarin', 'mandarin speaking'], languages: ['Mandarin'] },
   { terms: ['粵語', '廣東話', 'cantonese', 'cantonese speaking'], languages: ['Cantonese'] },
   { terms: ['台語', '閩南語', '台灣話', 'taiwanese'], languages: ['Taiwanese'] },
-  { terms: ['中文', 'chinese', 'chinese speaking'], languages: CHINESE_SPOKEN_LANGUAGE_VALUES },
+  { terms: ['中文', '華人', 'chinese'], languages: CHINESE_SPOKEN_LANGUAGE_VALUES },
+  // A generic Chinese tag may only document an advertisement.
+  {
+    terms: ['會說中文', '會講中文', '說中文', '講中文', '會中文', 'chinese speaking', 'speaking chinese', 'speaks chinese'],
+    languages: CHINESE_SPOKEN_LANGUAGE_VALUES.filter((language) => language !== 'Chinese'),
+  },
 ];
 
 function isGrocer(business: Business, listing: SearchableListing): boolean {
@@ -398,7 +429,8 @@ function buildConceptIndex(context: DirectorySearchContext): ConceptIndex {
 }
 
 // Known terms inside a run of Chinese, longest first: 國語牙醫 → 國語 + 牙醫.
-// Characters between known terms (的, 好, 找…) are skipped.
+// Only conversational connectors can be dropped. Keep the same constraints
+// whether the reader adds spaces between a city and a specialty or not.
 function findChineseConcepts(text: string, index: ConceptIndex): SearchConcept[] {
   const found: SearchConcept[] = [];
   let position = 0;
@@ -418,15 +450,16 @@ function findChineseConcepts(text: string, index: ConceptIndex): SearchConcept[]
     }
     position += matched || 1;
   }
-  // Never silently reduce an unfamiliar specialty such as patent law
-  // to every lawyer. Keep unmatched terms, apart from conversational
-  // connectors, as evidence required on the actual listing.
-  if (found.some((concept) => concept.requires === isLawPractice)) {
-    if (gapStart < text.length) qualifiers.push(text.slice(gapStart));
-    for (const gap of qualifiers) {
-      const word = gap.replace(/我想|請問|推薦|附近|有沒有|能否|尋找|會說|會講|專業|好的|找|的|說|講|嗎|有|好/g, '');
-      if (word) found.push({ terms: [word], requires: (_business, listing) => listing.all.text.includes(word) });
-    }
+  if (!found.length) return found;
+  if (gapStart < text.length) qualifiers.push(text.slice(gapStart));
+  for (const gap of qualifiers) {
+    // Strip request phrases only at the boundaries. A character such as
+    // 好 inside an unfamiliar name can be significant.
+    const word = gap
+      .replace(/^(?:我想|請問|請推薦|推薦|附近|有沒有|有會說|有會講|能否|尋找|會說|會講|專業|好的|好吃的|找|的|說|講)+/, '')
+      .replace(/(?:附近|推薦|的|嗎)$/, '');
+    if (!word || /^(?:有|好|在|會|哪家|哪間|哪裡|哪裏|可以|能|店)$/.test(word)) continue;
+    found.push({ terms: [word], requires: (_business, listing) => listing.all.text.includes(word) });
   }
   return found;
 }
@@ -601,11 +634,9 @@ export function matchesDirectorySearch(
   search: DirectorySearch,
   context: DirectorySearchContext = {}
 ): boolean {
-  // Preserve exact name lookups (e.g. Chinese Linguistic School of Phoenix,
-  // whose campus is in Mesa). Explicit dropdown filters are applied separately.
-  if (isExactName(business, search) && !search.parts.some((part) =>
-    part.concepts.some((concept) => concept.languages && !concept.languages.some((language) => business.languages.includes(language)))
-  )) {
+  // Preserve an exact name even when it contains "Chinese" or a different
+  // city. Explicit dropdown filters still apply, and no language is inferred.
+  if (isExactName(business, search)) {
     return true;
   }
   const listing = searchableListing(business, context);
