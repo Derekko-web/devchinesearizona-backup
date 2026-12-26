@@ -159,11 +159,39 @@ export function listingPlanReturnMessage(
   };
 }
 
+// A deliberately small owner view. Never send payment IDs or session
+// references to the client.
+export type OwnerPlanPayment = {
+  state: 'pending' | 'failed' | 'cancelled' | 'paid' | 'partial_refund' | 'refunded' | 'review';
+  amountCents: number;
+  refundedCents: number;
+  test: boolean;
+};
+
+export function ownerPlanPaymentLabel(payment: OwnerPlanPayment, locale: Locale) {
+  const amount = formatListingPlanUsd(payment.amountCents);
+  const refund = formatListingPlanUsd(payment.refundedCents);
+  const zh = locale === 'zh';
+  const prefix = payment.test ? (zh ? '測試 · ' : 'Test · ') : '';
+  const labels = {
+    pending: zh ? `${amount} 付款處理中，請勿重複付款。` : `${amount} payment pending. Please do not pay again.`,
+    review: zh ? `已收到 ${amount}，請聯絡我們確認商家資格。` : `${amount} received. Contact us to review listing eligibility.`,
+    failed: zh ? '上次付款失敗，尚未新增方案。' : 'Last payment failed. No new term was added.',
+    cancelled: zh ? '上次結帳已關閉。' : 'Last checkout closed.',
+    paid: zh ? `上次付款 ${amount}` : `Last payment · ${amount}`,
+    partial_refund: zh ? `已退還 ${refund}（原付款 ${amount}）。` : `${refund} refunded from a ${amount} payment.`,
+    refunded: zh ? `已全額退款 ${refund}。` : `${refund} fully refunded.`,
+  };
+  return prefix + labels[payment.state];
+}
+
 // What the owner dashboard needs to show one plan for one listing.
 export type ListingPlanOwnerState = {
   planId: ListingPlanId;
   // End of the last paid term, when one is running or queued.
   activeUntil?: string;
+  payment?: OwnerPlanPayment;
+  paymentsUnavailable?: boolean;
   // Whether a new purchase gets the founding price.
   foundingPrice: boolean;
   // Sponsored category only: all spots in this listing's category are taken.

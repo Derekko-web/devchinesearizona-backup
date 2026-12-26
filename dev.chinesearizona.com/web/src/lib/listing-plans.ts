@@ -17,6 +17,7 @@ import {
   type ListingPlanId,
   type ListingPlanInterval,
   type ListingPlanOwnerState,
+  type OwnerPlanPayment,
 } from '@/lib/listing-plan-offers';
 import { withLocale } from '@/lib/routing';
 import { siteUrl } from '@/lib/seo';
@@ -322,30 +323,61 @@ async function listRowsForBusinessIds(businessIds: string[]) {
   return (data ?? []) as ListingPlanRow[];
 }
 
+async function listOwnerPayments(profileId: string, businessIds: string[]) {
+  const { data, error } = await requireServiceClient().from('directory_checkout_receipts')
+    .select('business_id,plan_id,state,mode,amount_cents,refunded_cents')
+    .eq('kind', CHECKOUT_KIND)
+    .eq('owner_profile_id', profileId)
+    .in('business_id', businessIds)
+    .neq('state', 'created')
+    .order('updated_at', { ascending: false });
+  if (error || !data) return null;
+
+  const payments = new Map<string, OwnerPlanPayment>();
+  for (const row of data) {
+    const key = `${row.business_id}/${row.plan_id}`;
+    const existing = payments.get(key);
+    // An unresolved order needs attention even if a later term was paid.
+    if (existing && (existing.state === 'pending' || existing.state === 'review' ||
+        (row.state !== 'pending' && row.state !== 'review'))) continue;
+    payments.set(key, {
+      state: row.state, amountCents: row.amount_cents, refundedCents: row.refunded_cents, test: row.mode !== 'live',
+    });
+  }
+  return payments;
+}
+
 export async function getListingPlanStatesForOwnerBusinesses(
-  businesses: Business[]
+  businesses: Business[],
+  profileId?: string
 ): Promise<Map<string, ListingPlanOwnerState[]>> {
   const states = new Map<string, ListingPlanOwnerState[]>();
-  if (businesses.length === 0 || !(await isListingPlansSchemaReady())) {
+  if (!profileId || businesses.length === 0 || !(await isListingPlansSchemaReady())) {
     return states;
   }
 
   try {
     const now = new Date();
-    const [businessRows, foundingRows, unexpiredRows] = await Promise.all([
-      listRowsForBusinessIds(businesses.map((business) => business.id)),
+    const businessIds = businesses.map((business) => business.id);
+    const [businessRows, foundingRows, unexpiredRows, payments] = await Promise.all([
+      listRowsForBusinessIds(businessIds),
       listFoundingRows(),
       listUnexpiredPlanRows(now),
+      listOwnerPayments(profileId, businessIds).catch(() => null),
     ]);
-
+    const ownerRows = businessRows.filter((row) => row.owner_profile_id === profileId);
     for (const business of businesses) {
-      states.set(
-        business.id,
-        buildListingPlanOwnerStates({ business, businessRows, foundingRows, unexpiredRows, now })
-      );
+      const plans = buildListingPlanOwnerStates({
+        business, businessRows: ownerRows, foundingRows, unexpiredRows, now,
+      });
+      states.set(business.id, plans.map((plan) => ({
+        ...plan,
+        payment: payments?.get(`${business.id}/${plan.planId}`),
+        paymentsUnavailable: !payments,
+      })));
     }
-  } catch (error) {
-    console.error('[listing-plans] Unable to load owner plan states:', error);
+  } catch {
+    console.error('[listing-plans] Unable to load owner plan states.');
   }
 
   return states;
@@ -417,7 +449,7 @@ async function getOwnedLiveBusiness(profileId: string, businessSlug: string, loc
 function dashboardReturnUrl(
   locale: Locale,
   businessSlug: string,
-  outcome: 'success' | 'cancelled',
+  outcome: 'success' | 'cancelled' | 'mock',
   baseUrl = siteUrl
 ) {
   const url = new URL(withLocale(locale, '/dashboard'), checkoutOrigin(baseUrl));
@@ -507,7 +539,7 @@ export async function createListingPlanCheckoutForProfile(input: {
     return {
       message: 'Test plan turned on in local development mode. No Stripe charge was created.',
       mode: 'redirect',
-      url: dashboardReturnUrl(locale, business.slug, 'success', input.baseUrl),
+      url: dashboardReturnUrl(locale, business.slug, 'mock', input.baseUrl),
     };
   }
 

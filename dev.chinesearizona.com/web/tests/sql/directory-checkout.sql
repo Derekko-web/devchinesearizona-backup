@@ -32,6 +32,11 @@ begin
   assert public.apply_directory_checkout(settled) = 'ignored', 'unsolicited checkout';
   assert public.apply_directory_checkout(first_plan) = 'created';
   assert public.apply_directory_checkout(settled || '{"action":"pending"}') = 'pending';
+  begin
+    perform public.apply_directory_checkout(second_plan);
+    assert false, 'second payment requested before delayed settlement';
+  exception when raise_exception then null;
+  end;
   assert public.apply_directory_checkout(settled || '{"mode":"live"}') = 'ignored';
   assert not exists (select from public.directory_listing_plans);
   begin

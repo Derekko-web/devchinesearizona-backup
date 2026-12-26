@@ -169,6 +169,12 @@ begin
     for update of b;
   available := coalesce(eligible, false) and (p_event->>'eligible')::boolean is true;
 
+  if action in ('reserve','mock') and exists (
+    select from public.directory_checkout_receipts
+      where business_id = receipt.business_id and owner_profile_id = receipt.owner_profile_id
+        and kind = receipt.kind and plan_id is not distinct from receipt.plan_id and state in ('pending','review')
+  ) then raise exception 'Existing payment unresolved'; end if;
+
   if receipt.kind = 'directory_ad' then
     if receipt.campaign_id is not null then
       select * into campaign from public.directory_ad_campaigns where id = receipt.campaign_id

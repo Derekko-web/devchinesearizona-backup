@@ -350,7 +350,7 @@ export async function DashboardPageView({
     getBusinessLeadCounts({ businessIds: managedBusinessIds, failOnError: true }).catch(() => null),
     getRecentBusinessInquiries({ businessIds: managedBusinessIds, limit: 10 }),
     getListingPlanAvailability(),
-    getListingPlanStatesForOwnerBusinesses(managedBusinesses),
+    getListingPlanStatesForOwnerBusinesses(managedBusinesses, profile?.id),
     profile ? getPendingBusinessClaimsForProfile(profile.id) : Promise.resolve([]),
   ]);
   const storedBasicsByBusinessId = await getStoredBusinessBasics(managedBusinessIds);

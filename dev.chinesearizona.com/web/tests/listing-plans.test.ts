@@ -26,7 +26,7 @@ function createFakeClient(resolve: Resolver) {
     const call: Call = { table, ops: [] };
     calls.push(call);
     const builder: Record<string, unknown> = {};
-    for (const op of ['select', 'eq', 'gt', 'order', 'limit', 'in', 'insert', 'update']) {
+    for (const op of ['select', 'eq', 'neq', 'gt', 'order', 'limit', 'in', 'insert', 'update']) {
       builder[op] = (...args: unknown[]) => {
         call.ops.push([op, ...args]);
         return builder;
@@ -125,6 +125,8 @@ type Fixture = {
   unexpiredRows?: unknown[];
   checkoutState?: string;
   checkoutError?: unknown;
+  receipts?: unknown[];
+  receiptError?: unknown;
 };
 
 function planResolver(fixture: Fixture): Resolver {
@@ -138,6 +140,7 @@ function planResolver(fixture: Fixture): Resolver {
       };
     }
     if (call.table === 'directory_checkout_receipts') {
+      if (hasOp(call, 'in')) return { data: fixture.receipts ?? [], error: fixture.receiptError ?? null };
       return { data: { session_id: 'cs_test_paid123', owner_profile_id: 'profile-1' }, error: null };
     }
     if (call.table === 'businesses') {
@@ -541,6 +544,33 @@ describe('confirmListingPlanCheckoutForProfile (#449)', () => {
   });
 });
 
+describe('owner payment status', () => {
+  it('filters receipts by the signed-in owner, redacts private data and retains unresolved payments', async () => {
+    const record = {
+      business_id: 'b-1', plan_id: 'sponsored-category', mode: 'live', amount_cents: 5900,
+      refunded_cents: 0, session_id: 'private-session', payment_intent_id: 'private-intent',
+    };
+    const { plans, calls } = await loadPlans(planResolver({
+      ownRows: [planRow({ owner_profile_id: 'other', ends_at: '2099-01-01T00:00:00Z' })],
+      receipts: [{ ...record, state: 'paid' }, { ...record, state: 'pending' }],
+    }));
+    const states = await plans.getListingPlanStatesForOwnerBusinesses([business()], 'profile-1');
+    const receiptQuery = calls.find((call) => call.table === 'directory_checkout_receipts')!;
+    expect(hasOp(receiptQuery, 'eq', 'owner_profile_id', 'profile-1')).toBe(true);
+    const sponsor = states.get('b-1')!.find((state) => state.planId === 'sponsored-category');
+    expect(sponsor?.activeUntil).toBeUndefined();
+    expect(sponsor?.payment).toEqual({ state: 'pending', amountCents: 5900, refundedCents: 0, test: false });
+    expect(JSON.stringify(sponsor)).not.toContain('private');
+  });
+
+  it('keeps available plan data but flags an unavailable payment history', async () => {
+    const { plans } = await loadPlans(planResolver({ receiptError: { message: 'Unavailable' } }));
+    const states = await plans.getListingPlanStatesForOwnerBusinesses([business()], 'profile-1');
+    expect(states.get('b-1')?.every((state) => state.paymentsUnavailable)).toBe(true);
+    expect(await plans.getListingPlanStatesForOwnerBusinesses([business()])).toEqual(new Map());
+  });
+});
+
 describe('listingPlanReturnMessage', () => {
   it('only confirms a purchase from a verified payment in English and Chinese', () => {
     for (const outcome of ['saved', 'duplicate'] as const) {
@@ -725,7 +755,7 @@ describe('createListingPlanCheckoutForProfile', () => {
     const result = await plans.createListingPlanCheckoutForProfile({ ...input, locale: 'zh' });
 
     expect(createSession).not.toHaveBeenCalled();
-    expect(result.url).toBe('https://chinesearizona.com/zh/dashboard?listingPlan=success&business=lotus-kitchen');
+    expect(result.url).toBe('https://chinesearizona.com/zh/dashboard?listingPlan=mock&business=lotus-kitchen');
     expect(opArgs(calls.at(-1)!, 'rpc')[0]).toMatchObject({ action: 'mock', mode: 'mock' });
   });
 });
