@@ -8,6 +8,10 @@ advertising features, and automated directory and article ingestion.
 The interface uses Next.js and React; background ingestion tools use Node.js
 and Python.
 
+For an Arizona installation without a hosted plan, see [Local PostgreSQL and accounts](docs/local-directory.md).
+The [public export](docs/directory-export.md) provides temporary read-only service during a database outage.
+[Staff alerts](docs/notification-delivery.md) and real account email each require their own delivery test.
+
 ## Local development
 
 ```sh
