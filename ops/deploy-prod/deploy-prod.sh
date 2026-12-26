@@ -34,6 +34,7 @@ KEEP_RELEASES="${PROD_KEEP_RELEASES:-3}"
 # points the city domains at the production app (through the host router on
 # port 3000), the smoke check covers them too.
 CITY_NGINX_SITE="${PROD_CITY_NGINX_SITE:-/etc/nginx/sites-enabled/chineseaustin.com.conf}"
+CITY_ROUTING="${SMOKE_CITY_ROUTING-shared}"
 
 LEGACY_RELEASE="legacy-20260517"
 RELEASES_DIR="$PROD_ROOT/releases"
@@ -71,6 +72,17 @@ require_sha() {
     fail "Expected a full 40-character commit SHA, got '${1:-}'."
   fi
 }
+
+# Routing is a property of the host, including during rollback. Never infer
+# independent peers from nginx, the target app's dotenv files or a live reply.
+case "$CITY_ROUTING" in
+  shared)
+    [ -z "${SMOKE_AUSTIN_GIT_SHA+x}${SMOKE_LOS_ANGELES_GIT_SHA+x}${SMOKE_SF_BAY_GIT_SHA+x}" ] ||
+      fail "City revision pins require separate city routing."
+    ;;
+  separate) ;;
+  *) fail "SMOKE_CITY_ROUTING must be shared or separate." ;;
+esac
 
 link_name() {
   # Prints the release name a link points at, or nothing.
@@ -225,6 +237,7 @@ build_release() {
 
 check_release() {
   local name="$1" release="$RELEASES_DIR/$1"
+  check_city_runner "$name" || return 1
   if is_legacy "$name"; then
     [ -f "$release/node_modules/next/dist/bin/next" ]
     return
@@ -312,6 +325,31 @@ city_domains_on_prod() {
   grep -qs 'proxy_pass http://127.0.0.1:3000;' "$CITY_NGINX_SITE"
 }
 
+check_city_runner() {
+  local name="$1" action="${2:-check}"
+  [ "$CITY_ROUTING" = separate ] || return 0
+  # A retained release supplies its own smoke checks. Import the reviewed
+  # contract without invoking the CLI. Reject older or legacy targets before
+  # changing current. Also exercise all independent routes before a deploy.
+  if is_legacy "$name" || ! (
+    cd "$RELEASES_DIR/$name" || exit 1
+    node --input-type=module -e '
+      import { pinnedCityChecks, runSmokeChecks } from "./scripts/smoke-dev.mjs";
+      const checks = pinnedCityChecks();
+      if (process.argv[1] === "probe") {
+        const result = await runSmokeChecks({ checks });
+        if (!result.ok) {
+          console.error("Failed city checks:", result.results.filter(r => !r.ok).map(r => r.id));
+          process.exitCode = 1;
+        }
+      }
+    ' "$action"
+  ); then
+    log "Separate city checks failed for $name. Verify the runner, routing and all three pinned revisions."
+    return 1
+  fi
+}
+
 smoke_release() {
   local name="$1"
   local skip_city_domains=1
@@ -319,7 +357,7 @@ smoke_release() {
     log "Skipping smoke for the legacy app; its pages predate the smoke checks."
     return 0
   fi
-  if city_domains_on_prod; then
+  if [ "$CITY_ROUTING" = separate ] || city_domains_on_prod; then
     skip_city_domains=0
   fi
   (
@@ -438,6 +476,9 @@ cmd_deploy() {
   if [ "$before" = "$sha" ] && [ ! -f "$RELEASES_DIR/$sha/.deploy-complete" ]; then
     fail "Current release lacks its build marker. The live site was not touched."
   fi
+  if [ -z "$pending_target" ] && [ "$before" != "$sha" ]; then
+    check_city_runner "$before" probe || fail "Cannot verify the serving release and separate peers before deployment."
+  fi
   build_release "$sha"
   # Reject a cached build with changed settings before moving the live link.
   directory_release_settings activate "$sha" || fail "Review the release settings and use a fresh build. The live site was not touched."
@@ -448,6 +489,7 @@ cmd_deploy() {
   if [ -n "$pending_target" ]; then
     [ "$DIRECTORY_SOURCE" = snapshot ] ||
       fail "Retry rollback to $pending_target or deploy a distinct reviewed snapshot."
+    check_city_runner "$sha" probe || fail "Separate city checks failed. The pending recovery was preserved."
     check_release "$sha" || fail "Snapshot readiness failed. The pending recovery was preserved."
     record_recovery replacement "$before" "$sha" &&
       finish_recovery replacement "$before" "$sha" ||

@@ -4,6 +4,7 @@ import {
   buildSmokeChecks,
   extractDeployIds,
   extractDirectoryCounts,
+  pinnedCityChecks,
   runSmokeCheck,
   runSmokeChecks,
 } from '../scripts/smoke-dev.mjs';
@@ -155,6 +156,81 @@ describe('deploy smoke script', () => {
 
     expect(result.ok).toBe(true);
     expect(result.locationPath).toBe('/business');
+  });
+});
+
+describe('separately routed city smoke', () => {
+  const env = {
+    SMOKE_CITY_ROUTING: 'separate',
+    SMOKE_EXPECTED_GIT_SHA: 'a'.repeat(40),
+    SMOKE_AUSTIN_GIT_SHA: 'b'.repeat(40),
+    SMOKE_LOS_ANGELES_GIT_SHA: 'c'.repeat(40),
+    SMOKE_SF_BAY_GIT_SHA: 'd'.repeat(40),
+  };
+  const pins = {
+    'https://chineseaustin.com': env.SMOKE_AUSTIN_GIT_SHA,
+    'https://chineselosangeles.com': env.SMOKE_LOS_ANGELES_GIT_SHA,
+    'https://chinesesfbay.com': env.SMOKE_SF_BAY_GIT_SHA,
+  };
+  const checks = pinnedCityChecks(env);
+  const options = { expectedGitSha: env.SMOKE_EXPECTED_GIT_SHA, timeoutMs: 1000, userAgent: 'test' };
+
+  it('requires explicit full pins and never treats a missing or disabled peer as a pass', () => {
+    for (const overrides of [
+      { SMOKE_CITY_ROUTING: 'shared' }, { SMOKE_CITY_ROUTING: 'typo' },
+      { SMOKE_EXPECTED_GIT_SHA: '' }, { SMOKE_AUSTIN_GIT_SHA: undefined },
+      { SMOKE_LOS_ANGELES_GIT_SHA: 'abc1234' }, { SMOKE_SF_BAY_GIT_SHA: 'z'.repeat(40) },
+      { SMOKE_SKIP_PUBLIC_DOMAINS: '1' }, { SMOKE_LOS_ANGELES_URL: 'https://chineseaustin.com' },
+    ]) {
+      expect(() => buildSmokeChecks({ ...env, ...overrides })).toThrow();
+    }
+  });
+
+  it('runs every existing city route at the approved origin with its own expected revision', async () => {
+    expect(checks).toHaveLength(21);
+    const reported = await runSmokeChecks({
+      env, checks, fetchImpl: async (url, init) => {
+        expect(init.redirect).toBe('manual');
+        const request = new URL(url);
+        const check = checks.find((entry) => entry.path === request.pathname && entry.origin === request.origin);
+        if (check.kind === 'redirect') return textResponse('', { status: 308, headers: { location: '/business' } });
+        return textResponse(
+          `<html data-dpl-id="${pins[request.origin]}">${check.requiredText.join(' ')} Showing 1-24 of 219</html>`,
+          { headers: { 'content-type': check.expectedContentType || 'text/html' } }
+        );
+      },
+    });
+    expect(reported.summary).toEqual({ failed: 0, passed: 21, total: 21 });
+    const all = buildSmokeChecks(env);
+    expect(all.filter((check) => check.pinnedCitySha)).toEqual(checks);
+    expect(all.filter((check) => !check.pinnedCitySha)).toEqual(buildSmokeChecks({ SMOKE_SKIP_PUBLIC_DOMAINS: '1' }));
+    for (const [origin, pin] of Object.entries(pins)) {
+      const peer = reported.results.filter((result) => result.url.startsWith(origin + '/'));
+      expect(peer).toHaveLength(7);
+      expect(peer.every((result) => result.expectedGitSha === pin)).toBe(true);
+      expect(peer.filter((result) => result.deployIds)).toHaveLength(4);
+    }
+  });
+
+  it('rejects stale, mixed, skipped or cross-city content for each of the three sites', async () => {
+    for (const [origin, pin] of Object.entries(pins)) {
+      const route = (path) => checks.find((check) => check.origin === origin && check.path === path);
+      const home = route('/');
+      const evaluate = async (check, response) => {
+        const result = await runSmokeCheck(check, { ...options, fetchImpl: async () => response });
+        expect(result.ok).toBe(false);
+      };
+      const brand = home.requiredText[0];
+      await evaluate(home, textResponse(brand));
+      await evaluate(home, textResponse(`<html data-dpl-id="${env.SMOKE_EXPECTED_GIT_SHA}">${brand}</html>`));
+      await evaluate(home, textResponse(`<html data-dpl-id="${pin}">${brand} ?dpl=${env.SMOKE_EXPECTED_GIT_SHA}</html>`));
+      await evaluate(home, textResponse(`${brand} ?dpl=${pin}9`));
+      await evaluate(home, textResponse(`<html data-dpl-id="${pin}">ChineseArizona</html>`));
+      await evaluate(home, textResponse('', { status: 302, headers: { location: 'https://chinesearizona.com' } }));
+      await evaluate(route('/directory'), textResponse('', {
+        status: 308, headers: { location: 'https://chinesearizona.com/business' },
+      }));
+    }
   });
 });
 

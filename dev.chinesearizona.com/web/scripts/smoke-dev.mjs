@@ -56,7 +56,7 @@ export function extractDeployIds(body) {
     ids.add(match[1]);
   }
 
-  for (const match of body.matchAll(/[?&]dpl=([a-f0-9]{7,40})/g)) {
+  for (const match of body.matchAll(/[?&]dpl=([a-f0-9]{7,40})(?![a-zA-Z0-9_-])/g)) {
     ids.add(match[1]);
   }
 
@@ -205,15 +205,62 @@ function citySiteChecks({ brand, detail, directoryCities, directoryOrigin, newsP
   ];
 }
 
+// The three peer sites can move independently of Arizona. A missing pin
+// must never turn their checks into an unversioned availability test.
+const peers = [
+  {
+    key: 'AUSTIN', origin: 'https://chineseaustin.com', brand: 'ChineseAustin',
+    detail: { city: 'Austin', name: 'House of Three Gorges', path: '/business/house-of-three-gorges-austin' },
+    directoryCities: ['Austin', 'Round Rock'],
+  },
+  {
+    key: 'LOS_ANGELES', origin: 'https://chineselosangeles.com', brand: 'ChineseLosAngeles',
+    detail: { city: 'Alhambra', name: 'Lunasia', path: '/business/lunasia-dim-sum-house-alhambra' },
+    directoryCities: ['Los Angeles', 'Alhambra'],
+  },
+  {
+    key: 'SF_BAY', origin: 'https://chinesesfbay.com', brand: 'ChineseSFBay',
+    detail: { city: 'Oakland', name: 'Asian Health Services', path: '/business/asian-health-services-oakland' },
+    directoryCities: ['San Francisco', 'Oakland'],
+  },
+];
+
+function cityChecks(env) {
+  const routing = env.SMOKE_CITY_ROUTING ?? 'shared';
+  if (!['shared', 'separate'].includes(routing)) throw new Error('Invalid SMOKE_CITY_ROUTING');
+  const separate = routing === 'separate';
+  const skip = parseBooleanFlag(env.SMOKE_SKIP_PUBLIC_DOMAINS);
+  if (separate && skip) throw new Error('Cannot skip separately routed cities');
+  return peers.flatMap((peer) => {
+    const key = `SMOKE_${peer.key}_GIT_SHA`;
+    const pin = env[key];
+    if (separate && !/^[a-f0-9]{40}$/.test(pin ?? '')) throw new Error(`Expected full ${key}`);
+    if (!separate && pin !== undefined) throw new Error(`${key} requires separate city routing`);
+    if (skip) return [];
+    const directoryOrigin = normalizeOrigin(env[`SMOKE_${peer.key}_URL`] || peer.origin);
+    if (separate && directoryOrigin !== peer.origin) throw new Error(`Expected ${peer.origin}`);
+    const checks = citySiteChecks({
+      ...peer, directoryOrigin, newsPath: '/news', sitemapNeedle: peer.detail.path,
+    });
+    return separate
+      ? checks.map((check) => ({ ...check, pinnedCitySha: pin, followRedirects: false }))
+      : checks;
+  });
+}
+
+// Imported by Deploy Prod before selecting a release. Older runners without
+// this contract cannot safely recheck an independently routed rollback.
+export function pinnedCityChecks(env = process.env) {
+  if (env.SMOKE_CITY_ROUTING !== 'separate') throw new Error('Separate city routing required');
+  return cityChecks(env);
+}
+
 export function buildSmokeChecks(env = process.env) {
   const baseUrl = normalizeOrigin(env.SMOKE_BASE_URL || env.DEV_SITE_URL || DEFAULT_BASE_URL);
-  const skipPublicDomains = parseBooleanFlag(env.SMOKE_SKIP_PUBLIC_DOMAINS);
   const expectedDirectoryMode = expectedDirectoryModeFromEnv(env);
-  const austinUrl = normalizeOrigin(env.SMOKE_AUSTIN_URL || 'https://chineseaustin.com');
-  const losAngelesUrl = normalizeOrigin(
-    env.SMOKE_LOS_ANGELES_URL || 'https://chineselosangeles.com'
-  );
-  const sfBayUrl = normalizeOrigin(env.SMOKE_SF_BAY_URL || 'https://chinesesfbay.com');
+  if (env.SMOKE_CITY_ROUTING === 'separate' && !/^[a-f0-9]{40}$/.test(expectedGitShaFromEnv(env) ?? '')) {
+    throw new Error('Separate city routing also requires a full Arizona revision');
+  }
 
   const checks = [
     route(baseUrl, '/', {
@@ -255,49 +302,7 @@ export function buildSmokeChecks(env = process.env) {
     }),
   ];
 
-  if (skipPublicDomains) {
-    return checks;
-  }
-
-  return [
-    ...checks,
-    ...citySiteChecks({
-      brand: 'ChineseAustin',
-      detail: {
-        city: 'Austin',
-        name: 'House of Three Gorges',
-        path: '/business/house-of-three-gorges-austin',
-      },
-      directoryCities: ['Austin', 'Round Rock'],
-      directoryOrigin: austinUrl,
-      newsPath: '/news',
-      sitemapNeedle: '/business/house-of-three-gorges-austin',
-    }),
-    ...citySiteChecks({
-      brand: 'ChineseLosAngeles',
-      detail: {
-        city: 'Alhambra',
-        name: 'Lunasia',
-        path: '/business/lunasia-dim-sum-house-alhambra',
-      },
-      directoryCities: ['Los Angeles', 'Alhambra'],
-      directoryOrigin: losAngelesUrl,
-      newsPath: '/news',
-      sitemapNeedle: '/business/lunasia-dim-sum-house-alhambra',
-    }),
-    ...citySiteChecks({
-      brand: 'ChineseSFBay',
-      detail: {
-        city: 'Oakland',
-        name: 'Asian Health Services',
-        path: '/business/asian-health-services-oakland',
-      },
-      directoryCities: ['San Francisco', 'Oakland'],
-      directoryOrigin: sfBayUrl,
-      newsPath: '/news',
-      sitemapNeedle: '/business/asian-health-services-oakland',
-    }),
-  ];
+  return [...checks, ...cityChecks(env)];
 }
 
 function withTimeout(timeoutMs) {
@@ -357,6 +362,9 @@ function addTextAssertions(result, body, check) {
 
     if (result.expectedGitSha && !deployIds.includes(result.expectedGitSha)) {
       result.errors.push(`HTML deploy id does not include expected SHA ${result.expectedGitSha}`);
+    }
+    if (check.pinnedCitySha && deployIds.some((id) => id !== check.pinnedCitySha)) {
+      result.errors.push('Unexpected deployment ID on a separately routed city page');
     }
   }
 }
@@ -446,8 +454,12 @@ function addRedirectAssertions(result, response, check) {
     return;
   }
 
-  const locationPath = new URL(location, check.origin).pathname;
+  const target = new URL(location, check.origin);
+  const locationPath = target.pathname;
   result.locationPath = locationPath;
+  if (check.pinnedCitySha && target.origin !== check.origin) {
+    result.errors.push('City redirect changed origin');
+  }
 
   if (locationPath !== check.expectedLocationPath) {
     result.errors.push(
@@ -457,7 +469,8 @@ function addRedirectAssertions(result, response, check) {
 }
 
 export async function runSmokeCheck(check, options) {
-  const { expectedGitSha, fetchImpl, timeoutMs, userAgent } = options;
+  const { fetchImpl, timeoutMs, userAgent } = options;
+  const expectedGitSha = check.pinnedCitySha ?? options.expectedGitSha;
   const url = `${check.origin}${check.path}`;
   const timer = withTimeout(timeoutMs);
   const startedAt = Date.now();

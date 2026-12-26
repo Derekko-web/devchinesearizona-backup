@@ -19,6 +19,15 @@ export const prodFindingKeys = [
   'prod-smoke',
 ];
 
+// Collection and synchronization share the same scope. Skipping private
+// samples must not close an existing issue as if that check had recovered.
+export function prodScope(env = process.env) {
+  const scope = env.CLOSED_LOOP_PROD_SCOPE ?? 'shared';
+  if (scope === 'public') return { privateChecks: false, keys: ['prod-smoke'] };
+  if (scope === 'shared') return { privateChecks: true, keys: prodFindingKeys };
+  throw new Error('CLOSED_LOOP_PROD_SCOPE must be shared or public');
+}
+
 // CLOSED_LOOP_BASE_URL and the other unprefixed settings belong to dev, so
 // production only reads CLOSED_LOOP_PROD_* overrides.
 export function prodSettings(env = process.env, { appRoot }) {

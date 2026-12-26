@@ -32,6 +32,9 @@ case "$1 \${2:-}" in
     if [ "$(basename "$PWD")" = "\${FAIL_BUILD_SHA:-none}" ]; then exit 1; fi
     mkdir -p .next; echo synthetic > .next/BUILD_ID ;;
   "run smoke:dev")
+    if [ "$SMOKE_CITY_ROUTING" = separate ]; then
+      echo "pins $SMOKE_AUSTIN_GIT_SHA $SMOKE_LOS_ANGELES_GIT_SHA $SMOKE_SF_BAY_GIT_SHA" >> "$STUB_LOG"
+    fi
     if [ "$SMOKE_EXPECTED_GIT_SHA" = "\${FAIL_SMOKE_SHA:-none}" ]; then exit 1; fi ;;
 esac
 exit 0
@@ -330,6 +333,84 @@ describe('deploy-prod.sh deploy', () => {
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain('full 40-character commit SHA');
     expect(fs.existsSync(path.join(prodRoot, 'releases'))).toBe(false);
+  });
+});
+
+describe('separate production city routes', () => {
+  const routing = {
+    SMOKE_CITY_ROUTING: 'separate',
+    SMOKE_AUSTIN_GIT_SHA: 'b'.repeat(40),
+    SMOKE_LOS_ANGELES_GIT_SHA: 'c'.repeat(40),
+    SMOKE_SF_BAY_GIT_SHA: 'd'.repeat(40),
+  };
+
+  // Exercise the real planner with a local-only stand-in for every request.
+  function compatible(label: string) {
+    const runner = 'scripts/smoke-dev.mjs';
+    const source = fs.readFileSync(path.join(process.cwd(), runner), 'utf8');
+    writeFile(path.join(repoDir, 'dev.chinesearizona.com', 'web', runner), source + `
+      globalThis.fetch = async (url) => {
+        const check = pinnedCityChecks().find(c => c.origin + c.path === url);
+        if (!check || process.env.FAIL_PEER === check.origin) throw new Error('unavailable');
+        if (check.kind === 'redirect') {
+          return new Response('', { status: 308, headers: { location: '/business' } });
+        }
+        return new Response('<html data-dpl-id="' + check.pinnedCitySha + '">' +
+          check.requiredText.join(' ') + ' Showing 1-24 of 211</html>', {
+            headers: { 'content-type': check.expectedContentType || 'text/html' }
+          });
+      };
+    `);
+    return releaseWithSettings(label);
+  }
+
+  it('rejects a pre-support primary, standby or legacy target without moving the live link', () => {
+    const first = compatible('new runner');
+    expect(run(['deploy', first], routing).status).not.toBe(0);
+    expect(link('current')).toBe('releases/' + LEGACY);
+    deploy(shas[0]);
+    expect(run(['deploy', first], routing).status).not.toBe(0);
+    expect(pm2State().sha).toBe(shas[0]);
+    deploy(first);
+    const before = stubLog();
+    expect(run(['rollback', shas[0]], routing).status).not.toBe(0);
+    expect(link('current')).toBe('releases/' + first);
+    expect(stubLog()).toBe(before);
+  });
+
+  it('refuses incomplete, bypassed or unhealthy city checks before preparing a switch', () => {
+    const first = compatible('primary');
+    const second = compatible('candidate');
+    deploy(first);
+    const before = stubLog();
+    const invalid: Record<string, string>[] = [
+      { SMOKE_AUSTIN_GIT_SHA: '' }, { SMOKE_SKIP_PUBLIC_DOMAINS: '1' },
+      { SMOKE_CITY_ROUTING: 'shared' }, { SMOKE_CITY_ROUTING: 'other' },
+      { FAIL_PEER: 'https://chinesesfbay.com' },
+    ];
+    for (const extra of invalid) {
+      expect(run(['deploy', second], { ...routing, ...extra }).status).not.toBe(0);
+    }
+    expect(stubLog()).toBe(before);
+    expect(pm2State().sha).toBe(first);
+    expect(fs.existsSync(path.join(prodRoot, 'shared', '.pending-rollback'))).toBe(false);
+  });
+
+  it('retains peer pins during activation, automatic recovery and protected rollback without nginx hints', () => {
+    const first = compatible('primary');
+    const second = compatible('candidate');
+    deploy(first);
+    expect(run(['deploy', second], { ...routing, FAIL_SMOKE_SHA: second }).status).not.toBe(0);
+    expect(pm2State().sha).toBe(first);
+    deploy(second, routing);
+    const recovered = run(['rollback', first], routing);
+    expect(recovered.status, recovered.stderr).toBe(0);
+    expect(pm2State().sha).toBe(first);
+    const log = stubLog().split('\n');
+    const pins = 'pins ' + [routing.SMOKE_AUSTIN_GIT_SHA, routing.SMOKE_LOS_ANGELES_GIT_SHA, routing.SMOKE_SF_BAY_GIT_SHA].join(' ');
+    expect(log.filter((line) => line === pins)).toHaveLength(4);
+    const smokes = log.filter((line) => line.startsWith('npm run smoke:dev') && line.includes('skip=0'));
+    expect(smokes.map((line) => line.split('sha=')[1].split(' ')[0])).toEqual([second, first, second, first]);
   });
 });
 

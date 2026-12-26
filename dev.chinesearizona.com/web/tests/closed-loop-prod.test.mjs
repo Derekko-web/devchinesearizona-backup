@@ -1,3 +1,7 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -6,6 +10,7 @@ import {
   prodFindingKeys,
   prodPm2Findings,
   prodRuntimeLogFindings,
+  prodScope,
   prodSettings,
   prodSmokeFindings,
   prodSmokeRoutes,
@@ -56,6 +61,82 @@ function expectProdFinding(finding, key) {
 }
 
 describe('closed-loop production settings', () => {
+  it('defaults to shared checks and rejects unknown scopes', () => {
+    expect(prodScope({})).toEqual({ privateChecks: true, keys: prodFindingKeys });
+    expect(() => prodScope({ CLOSED_LOOP_PROD_SCOPE: 'publci' })).toThrow(/PROD_SCOPE/);
+  });
+
+  it.each([true, false])('isolates private production checks and issue changes when public health is %s', (ok) => {
+    const root = mkdtempSync(join(tmpdir(), 'public-monitor-'));
+    try {
+      // Run the actual collector with in-memory HTTP, command and private-file sentinels.
+      const child = `
+        import cp from 'node:child_process';
+        import fs from 'node:fs';
+        import { syncBuiltinESMExports } from 'node:module';
+        const trace = { commands: [], routes: [], keys: [], privatePaths: [], alerts: [] };
+        cp.execFileSync = (cmd) => {
+          trace.commands.push(cmd);
+          return JSON.stringify([{ name: 'dev-chinesearizona', pm2_env: { status: 'online' } }]);
+        };
+        const exists = fs.existsSync;
+        fs.existsSync = path => {
+          if (String(path).includes('private-prod')) trace.privatePaths.push(path);
+          return exists(path);
+        };
+        syncBuiltinESMExports();
+        globalThis.fetch = async (url, init) => {
+          const { hostname, pathname, searchParams } = new URL(url);
+          if (hostname === 'api.github.com') {
+            const key = searchParams.get('q')?.split('closed-loop:dev:')[1];
+            if (key?.startsWith('prod-')) trace.keys.push(key);
+            if (pathname.endsWith('/issues') && init.body?.includes('loop/prod')) {
+              trace.alerts.push(JSON.parse(init.body).title);
+            }
+            return Response.json({ items: [] });
+          }
+          if (hostname === 'prod.invalid') {
+            trace.routes.push(pathname);
+            if (pathname === '/api/health') return Response.json({ ok: ${ok} });
+          }
+          return Response.json({ ok: true });
+        };
+        await import('../../ops/closed-loop/collect-dev-signals.mjs');
+        console.log(JSON.stringify(trace));
+      `;
+      const output = execFileSync(process.execPath, ['--input-type=module', '-e', child], {
+        encoding: 'utf8',
+        env: {
+          CLOSED_LOOP_ENV: join(root, 'empty'),
+          CLOSED_LOOP_APP_ROOT: root,
+          CLOSED_LOOP_REPO_ROOT: root,
+          CLOSED_LOOP_ACCESS_LOG: join(root, 'dev-access'),
+          CLOSED_LOOP_RADAR_STORE_PATH: join(root, 'dev-radar'),
+          CLOSED_LOOP_GITHUB_TOKEN: 'synthetic',
+          CLOSED_LOOP_BASE_URL: 'https://dev.invalid',
+          CLOSED_LOOP_ROUTE_ATTEMPTS: '1',
+          CLOSED_LOOP_PROD_SCOPE: 'public',
+          CLOSED_LOOP_PROD_BASE_URL: 'https://prod.invalid',
+          CLOSED_LOOP_PROD_ACCESS_LOG: join(root, 'private-prod-access'),
+          CLOSED_LOOP_PROD_PM2_ERROR_LOG: join(root, 'private-prod-error'),
+          CLOSED_LOOP_PROD_PM2_STATE_FILE: join(root, 'private-prod-state'),
+          CLOSED_LOOP_PROD_PM2_ERROR_LOG_STATE_FILE: join(root, 'private-prod-cursor'),
+          PM2_HOME: join(root, 'dev-pm2'),
+        },
+      });
+      const trace = JSON.parse(output.trim().split('\n').at(-1));
+      expect(trace.commands).toEqual(['pm2']);
+      expect(trace.routes).toEqual(prodSmokeRoutes);
+      expect(trace.privatePaths).toEqual([]);
+      expect(trace.keys).toEqual(['prod-smoke']);
+      expect(trace.alerts).toHaveLength(ok ? 0 : 1);
+      const devCursor = JSON.parse(readFileSync(join(root, 'logs/closed-loop-runtime-log-state.json'), 'utf8'));
+      expect(devCursor.path).toBe(join(root, 'dev-pm2/logs/dev-chinesearizona-error.log'));
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('watches chinesearizona.com even when the dev base URL is configured', () => {
     const settings = prodSettings(
       { CLOSED_LOOP_BASE_URL: 'https://dev.chinesearizona.com' },
