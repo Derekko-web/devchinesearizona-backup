@@ -88,6 +88,11 @@ describe('business cards (#603)', () => {
   it('opens the listing from the whole card, offers Call / Directions / Website, and drops the footer row', async () => {
     const html = await card(listing());
     expect(html).toContain('href="/business/lotus-kitchen"');
+    expect(html).toContain('data-contact-business="lotus-kitchen"');
+    expect(html).toContain('data-directory-event="directory_click"');
+    for (const action of ['call', 'directions', 'website']) {
+      expect(html.split('data-contact-action="' + action + '"')).toHaveLength(2);
+    }
     expect(html).toContain('after:absolute after:inset-0');
     expect(html).toContain('href="tel:+14805550100"');
     expect(html).toContain('>Directions<');

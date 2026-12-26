@@ -13,14 +13,20 @@ import type { SiteProfile } from '@/lib/site-config';
 type AppShellProps = {
   children: ReactNode;
   site: SiteProfile;
+  readOnly?: boolean;
+  snapshotDate?: string;
   newsIsFresh?: boolean;
   linkedCategorySlugs?: string[];
 };
 
-export function AppShell({ children, site, newsIsFresh = false, linkedCategorySlugs = [] }: AppShellProps) {
+export function AppShell({ children, site, readOnly = false, snapshotDate, newsIsFresh = false, linkedCategorySlugs = [] }: AppShellProps) {
   const pathname = usePathname();
   const locale = localeFromPath(pathname);
   const lang = localeLangAttribute(locale);
+
+  const date = snapshotDate && new Intl.DateTimeFormat(locale === 'zh' ? 'zh-TW' : 'en-US', {
+    timeZone: 'America/Phoenix', year: 'numeric', month: 'short', day: 'numeric',
+  }).format(new Date(snapshotDate));
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -28,13 +34,23 @@ export function AppShell({ children, site, newsIsFresh = false, linkedCategorySl
 
   return (
     <>
+      <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[100] focus:rounded-lg focus:bg-white focus:px-4 focus:py-3 focus:text-brand-800">
+        {locale === 'zh' ? '跳至主要內容' : 'Skip to main content'}
+      </a>
       <Suspense fallback={null}>
-        <Navbar site={site} newsIsFresh={newsIsFresh} />
+        <Navbar readOnly={readOnly} site={site} newsIsFresh={newsIsFresh} />
       </Suspense>
-      <main lang={lang} className="flex flex-1 flex-col">
+      <main id="main-content" tabIndex={-1} lang={lang} className="flex flex-1 scroll-mt-24 flex-col">
+        {readOnly && date ? (
+          <aside className="border-b border-[#e5d7c5] bg-[#fff8ed] px-4 py-2 text-center text-sm leading-5 text-[#63462c]">
+            {locale === 'zh'
+              ? `商家資料截至 ${date}。帳號與資料更新暫停，請直接聯絡商家確認營業時間。`
+              : `Directory as of ${date}. Account changes are paused. Confirm hours directly with the business.`}
+          </aside>
+        ) : null}
         {children}
       </main>
-      <Footer site={site} linkedCategorySlugs={linkedCategorySlugs} newsIsFresh={newsIsFresh} />
+      <Footer readOnly={readOnly} site={site} linkedCategorySlugs={linkedCategorySlugs} newsIsFresh={newsIsFresh} />
     </>
   );
 }

@@ -30,6 +30,15 @@ fi
 
 LOCK_FILE="$ROOT_DIR/data/radar-runtime/arizona-radar.lock"
 
-if ! flock -n "$LOCK_FILE" node scripts/arizona_radar/run.cjs run "${args[@]}"; then
+# Acquire the lock separately so a failed worker (including expired sign-in)
+# cannot be mistaken for a successful skip. Keep the descriptor open while it runs.
+exec 9>"$LOCK_FILE"
+if flock -n -E 75 9; then
+  node scripts/arizona_radar/run.cjs run "${args[@]}"
+else
+  status=$?
+  if [[ "$status" -ne 75 ]]; then
+    exit "$status"
+  fi
   printf '{"status":"skipped","reason":"lock_busy","timestamp":"%s"}\n' "$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
 fi

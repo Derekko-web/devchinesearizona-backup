@@ -11,9 +11,11 @@ import {
   getArticleArchivePageAsync,
   getArticleBySlugAsync,
   isLegacyArticle,
-  getProfileBySlug,
+  getPublicProfileBySlug,
   getRelatedBusinesses,
 } from '@/lib/content';
+import { isNewsFresh } from '@/lib/news-freshness';
+import { RadarUnavailableError } from '@/lib/radar-public-cache';
 import { getRadarHeroImageFallback } from '@/lib/radar';
 import { shouldRenderAdSensePlacement } from '@/lib/adsense';
 import { getDirectoryCategories } from '@/lib/directory';
@@ -168,6 +170,10 @@ function isRadarArticle(article: Article): boolean {
   );
 }
 
+function datedArticle(article: Article): Article {
+  return isNewsFresh([article.publishedAt]) ? article : { ...article, freshnessTier: 'archive' };
+}
+
 export async function NewsArchivePageView({
   locale,
   searchParams,
@@ -287,8 +293,8 @@ export async function NewsArchivePageView({
               ? '歷史社群轉載與舊聞'
               : 'Historical community-wire archive'
             : locale === 'zh'
-              ? '目前編輯內容與系列報導'
-              : 'Current editorial archive'}
+              ? '編輯內容與系列報導'
+              : 'Editorial archive'}
         </h1>
         <p className="text-base leading-7 text-slate-600">
           {isLegacyBucket
@@ -296,8 +302,8 @@ export async function NewsArchivePageView({
               ? '這裡保留歷史社群轉載與舊聞，方便查找來源脈絡與過往資料。這些頁面仍可存取，但不再作為搜尋收錄主入口。'
               : 'This archive keeps historical community-wire imports reachable for reference and source tracing. These pages remain available, but they are no longer primary indexed entry points.'
             : locale === 'zh'
-              ? `${siteNewsLabel(site, locale)}首頁只顯示少量最新內容；這裡集中目前主打的原創摘要、系列觀察與編輯內容。`
-              : `The ${siteNewsLabel(site, locale)} homepage shows only a small top layer. This archive keeps the current editorial summaries, recurring series, and current published work together.`}
+              ? `${siteNewsLabel(site, locale)}首頁按日期顯示報導。在這裡可以依系列、來源與日期查找過往文章。`
+              : `The ${siteNewsLabel(site, locale)} homepage lists stories by date. Search this archive by series, source policy or date.`}
         </p>
       </div>
 
@@ -312,7 +318,7 @@ export async function NewsArchivePageView({
                   : 'inline-flex rounded-full border border-brand-200 bg-brand-50 px-4 py-2 text-sm font-semibold text-brand-700'
               }
             >
-              {locale === 'zh' ? '目前編輯內容' : 'Current editorial'}
+              {locale === 'zh' ? '編輯內容' : 'Editorial'}
             </Link>
             {allowLegacyArchive ? (
               <Link
@@ -432,8 +438,8 @@ export async function NewsArchivePageView({
           {isLegacyBucket ? (
             <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">
               {locale === 'zh'
-                ? '舊聞檔案仍可查閱與分享，但不再作為搜尋收錄主入口。若要看目前主推的內容，請切回「目前編輯內容」。'
-                : 'The legacy archive remains available to browse and share, but it is no longer treated as a primary indexed entry point. Switch back to current editorial for the main published surface.'}
+                ? '舊聞檔案仍可查閱與分享，但不再作為搜尋收錄主入口。若要查看其他報導，請切回「編輯內容」。'
+                : 'The legacy archive remains available to browse and share, but it is no longer treated as a primary indexed entry point. Choose Editorial for other stories.'}
             </div>
           ) : null}
 
@@ -461,7 +467,7 @@ export async function NewsArchivePageView({
                   href={getLocalizedNewsArticlePath(locale, site, article.slug)}
                   className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition-shadow hover:shadow-md"
                 >
-                  <ArticleMetaRow article={article} locale={locale} showDate />
+                  <ArticleMetaRow article={datedArticle(article)} locale={locale} showDate />
                   <h2 className="mt-3 text-2xl font-bold text-slate-900">{localizedText.title}</h2>
                   <p className="mt-3 text-sm leading-6 text-slate-600">{localizedText.excerpt}</p>
                 </Link>
@@ -509,7 +515,22 @@ export async function ArticleDetailPageView({
     return null;
   }
 
-  const article = await getArticleBySlugAsync(slug, site);
+  let article;
+  try {
+    article = await getArticleBySlugAsync(slug, site);
+  } catch (error) {
+    if (!(error instanceof RadarUnavailableError)) throw error;
+    return sectionContainer(
+      <div className="space-y-4 py-12">
+        <h1 className="text-2xl font-semibold">
+          {locale === 'zh' ? '暫時無法載入此報導，請稍後再試。' : 'This story is temporarily unavailable. Please try again shortly.'}
+        </h1>
+        <Link href={getLocalizedNewsPath(locale, site)} className="text-brand-700 underline">
+          {locale === 'zh' ? '瀏覽其他報導' : 'Browse other stories'}
+        </Link>
+      </div>
+    );
+  }
   if (!article) {
     return null;
   }
@@ -525,8 +546,8 @@ export async function ArticleDetailPageView({
           body: localizedArticle.body.map(cleanArizonaNewsCopy),
         }
       : localizedArticle;
-  const author = article.authorProfileSlug ? getProfileBySlug(article.authorProfileSlug) : undefined;
-  const relatedBusinesses = getRelatedBusinesses(article.ctaBusinessSlugs, site);
+  const author = article.authorProfileSlug ? getPublicProfileBySlug(article.authorProfileSlug) : undefined;
+  const relatedBusinesses = await getRelatedBusinesses(article.ctaBusinessSlugs, site);
   // Articles carry no city, so the way into the directory is its sections (#645).
   // A story that names its own businesses already leads there, so it gets no second block.
   const directoryOnRamp = relatedBusinesses.length === 0 ? await loadDirectoryOnRamp(site) : null;
@@ -616,7 +637,14 @@ export async function ArticleDetailPageView({
           <div className="min-w-0">
             <header className="max-w-4xl space-y-5">
               <div className="space-y-3">
-                <ArticleMetaRow article={article} locale={locale} showDate />
+                <ArticleMetaRow article={datedArticle(article)} locale={locale} showDate />
+                {!legacyArticle && !isNewsFresh([article.publishedAt]) ? (
+                  <p className="text-sm leading-6 text-[#6f5a4a]">
+                    {locale === 'zh'
+                      ? '這是存檔報導。資訊可能已有變動，請查閱原始來源。'
+                      : 'Archived story. Details may have changed since publication. Check the original sources for updates.'}
+                  </p>
+                ) : null}
                 {legacyArticle ? (
                   <div className="inline-flex items-center rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold uppercase tracking-[0.18em] text-amber-800">
                     {locale === 'zh' ? '舊聞檔案／不收錄搜尋' : 'Legacy archive / noindex'}
@@ -750,7 +778,7 @@ export async function ArticleDetailPageView({
       {relatedBusinesses.length > 0 ? (
         <div className="mt-12 space-y-4">
           <h2 className="text-2xl font-semibold text-[#2b1f18] [font-family:var(--font-display)]">
-            {locale === 'zh' ? '文章中提到的可信服務' : 'Trusted providers mentioned in this story'}
+            {locale === 'zh' ? '相關商家' : 'Related businesses'}
           </h2>
           <div className="grid gap-4 lg:grid-cols-2">
             {relatedBusinesses.map((business) => (

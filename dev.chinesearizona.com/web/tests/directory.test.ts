@@ -558,7 +558,7 @@ describe('directory trust gates', () => {
 
     expect(query.calls).toEqual([
       { method: 'neq', args: ['slug', 'trusted-test-business'] },
-      { method: 'in', args: ['status', ['live', 'stale']] },
+      { method: 'eq', args: ['status', 'live'] },
       { method: 'ilike', args: ['city', 'Phoenix'] },
       { method: 'eq', args: ['category.slug', 'medical'] },
       { method: 'neq', args: ['verification_state', 'unverified'] },
@@ -747,7 +747,7 @@ describe('directory trust gates', () => {
     expect(options.languages).toEqual(['English', 'Mandarin', 'Taiwanese', 'Traditional Chinese']);
   });
 
-  it('falls back to fixture businesses when the Supabase query errors', async () => {
+  it('never substitutes fixture businesses when the database query errors', async () => {
     setEnv('NODE_ENV', 'development');
     setEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://example.supabase.co');
     setEnv('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY', 'test-publishable-key');
@@ -799,7 +799,7 @@ describe('directory trust gates', () => {
     const { getDirectoryBusinesses: getReloadedDirectoryBusinesses } = await import('@/lib/directory');
     const businesses = await getReloadedDirectoryBusinesses();
 
-    expect(businesses.length).toBeGreaterThan(200);
+    expect(businesses).toEqual([]);
   });
 
   it('serves Los Angeles directory listings from LA data without Arizona fixture fallback', async () => {

@@ -41,8 +41,8 @@ describe('proxy host handling', () => {
     expect(shouldRedirectToApex('chinesearizona.com')).toBe(false);
   });
 
-  it('preserves the path and query string when redirecting www traffic', () => {
-    const response = proxy(
+  it('preserves the path and query string when redirecting www traffic', async () => {
+    const response = await proxy(
       buildRequest(
         'https://www.chinesearizona.com/zh/community?tab=events',
         'www.chinesearizona.com'
@@ -55,8 +55,8 @@ describe('proxy host handling', () => {
     );
   });
 
-  it('does not redirect ads.txt on the www alias', () => {
-    const response = proxy(
+  it('does not redirect ads.txt on the www alias', async () => {
+    const response = await proxy(
       buildRequest('https://www.chinesearizona.com/ads.txt', 'www.chinesearizona.com') as never
     );
 
@@ -65,8 +65,8 @@ describe('proxy host handling', () => {
     expect(response.headers.get('location')).toBeNull();
   });
 
-  it('does not emit noindex response headers for the live Austin host', () => {
-    const response = proxy(
+  it('does not emit noindex response headers for the live Austin host', async () => {
+    const response = await proxy(
       buildRequest('https://chineseaustin.com/', 'chineseaustin.com') as never
     );
 
@@ -75,8 +75,8 @@ describe('proxy host handling', () => {
     expect(response.headers.get('X-Robots-Tag')).toBeNull();
   });
 
-  it('does not emit noindex response headers for the live dev host', () => {
-    const response = proxy(
+  it('does not emit noindex response headers for the live dev host', async () => {
+    const response = await proxy(
       buildRequest('https://dev.chinesearizona.com/', 'dev.chinesearizona.com') as never
     );
 
@@ -85,8 +85,8 @@ describe('proxy host handling', () => {
     expect(response.headers.get('X-Robots-Tag')).toBeNull();
   });
 
-  it('does not emit noindex response headers for the live Los Angeles host', () => {
-    const response = proxy(
+  it('does not emit noindex response headers for the live Los Angeles host', async () => {
+    const response = await proxy(
       buildRequest('https://chineselosangeles.com/', 'chineselosangeles.com') as never
     );
 
@@ -95,8 +95,8 @@ describe('proxy host handling', () => {
     expect(response.headers.get('X-Robots-Tag')).toBeNull();
   });
 
-  it('emits noindex response headers for unconfigured city hosts', () => {
-    const response = proxy(
+  it('emits noindex response headers for unconfigured city hosts', async () => {
+    const response = await proxy(
       buildRequest('https://chicago.example/', 'chicago.example') as never
     );
 
@@ -105,14 +105,14 @@ describe('proxy host handling', () => {
     expect(response.headers.get('X-Robots-Tag')).toBe('noindex, nofollow');
   });
 
-  it('rejects synthetic server action probes before Next logs missing action errors', () => {
+  it('rejects synthetic server action probes before Next logs missing action errors', async () => {
     const request = buildRequest('https://dev.chinesearizona.com/en', 'dev.chinesearizona.com', {
       headers: {
         'next-action': 'x',
       },
       method: 'POST',
     });
-    const response = proxy(request as never);
+    const response = await proxy(request as never);
 
     expect(shouldRejectServerActionRequest(request as never)).toBe(true);
     expect(response.status).toBe(400);
@@ -130,8 +130,8 @@ describe('English URLs', () => {
     expect(englishCanonicalPath(undefined)).toBeNull();
   });
 
-  it('permanently redirects /en pages to the unprefixed URL, keeping the query string', () => {
-    const response = proxy(
+  it('permanently redirects /en pages to the unprefixed URL, keeping the query string', async () => {
+    const response = await proxy(
       buildRequest('https://chinesearizona.com/en/business?category=medical&page=2', 'chinesearizona.com') as never
     );
 
@@ -139,8 +139,8 @@ describe('English URLs', () => {
     expect(response.headers.get('location')).toBe('https://chinesearizona.com/business?category=medical&page=2');
   });
 
-  it('uses the public scheme and host behind our proxies, not the internal address', () => {
-    const response = proxy(
+  it('uses the public scheme and host behind our proxies, not the internal address', async () => {
+    const response = await proxy(
       buildRequest('http://127.0.0.1:3001/en/business', 'chinesearizona.com', {
         headers: { 'x-forwarded-proto': 'https' },
       }) as never
@@ -150,15 +150,15 @@ describe('English URLs', () => {
     expect(response.headers.get('location')).toBe('https://chinesearizona.com/business');
   });
 
-  it('redirects the bare /en home page to /', () => {
-    const response = proxy(buildRequest('https://chinesearizona.com/en', 'chinesearizona.com') as never);
+  it('redirects the bare /en home page to /', async () => {
+    const response = await proxy(buildRequest('https://chinesearizona.com/en', 'chinesearizona.com') as never);
 
     expect(response.status).toBe(308);
     expect(response.headers.get('location')).toBe('https://chinesearizona.com/');
   });
 
-  it('strips /en in the same hop as the www redirect', () => {
-    const response = proxy(
+  it('strips /en in the same hop as the www redirect', async () => {
+    const response = await proxy(
       buildRequest('https://www.chinesearizona.com/en/news?lane=chinese', 'www.chinesearizona.com') as never
     );
 
@@ -166,8 +166,8 @@ describe('English URLs', () => {
     expect(response.headers.get('location')).toBe('https://chinesearizona.com/news?lane=chinese');
   });
 
-  it('keeps serving Chinese pages under /zh', () => {
-    const response = proxy(buildRequest('https://chinesearizona.com/zh/business', 'chinesearizona.com') as never);
+  it('keeps serving Chinese pages under /zh', async () => {
+    const response = await proxy(buildRequest('https://chinesearizona.com/zh/business', 'chinesearizona.com') as never);
 
     expect(response.status).toBe(200);
     expect(response.headers.get('location')).toBeNull();

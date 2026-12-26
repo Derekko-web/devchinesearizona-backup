@@ -4,12 +4,9 @@ import { requireApiUser, withApiAuthSession } from '@/lib/api-auth';
 import { submitModerationReport } from '@/lib/directory-moderation';
 import { resolveLocale } from '@/lib/i18n';
 import { checkRateLimit } from '@/lib/rate-limit';
-import { recordAnalyticsEvent } from '@/lib/runtime-store';
+import { untagged } from '@/lib/directory-metrics';
+import { recordDirectoryMetric } from '@/lib/directory-metrics.server';
 import type { ModerationReport } from '@/lib/types';
-
-function requesterKey(request: NextRequest): string {
-  return request.headers.get('x-forwarded-for') ?? 'local-request';
-}
 
 export async function POST(request: NextRequest) {
   const locale = resolveLocale(request.headers.get('x-locale') ?? undefined);
@@ -24,7 +21,7 @@ export async function POST(request: NextRequest) {
   const json = (body: unknown, init?: ResponseInit) =>
     withApiAuthSession(NextResponse.json(body, init), auth);
 
-  const key = requesterKey(request);
+  const key = auth.user?.id ?? 'unknown';
   if (!checkRateLimit(`report:${key}`, 10, 60_000)) {
     return json(
       {
@@ -37,26 +34,34 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const body = (await request.json()) as {
+  const body = (await request.json().catch(() => null)) as null | {
     entitySlug?: string;
     entityType?: ModerationReport['entityType'];
     reason?: string;
   };
-  if (!body.entitySlug || !body.reason) {
+  if (!body || typeof body.entitySlug !== 'string' || !body.entitySlug.trim() || body.entitySlug.length > 200 ||
+    (body.entityType !== undefined && !['business', 'review', 'community_post'].includes(body.entityType)) ||
+    typeof body.reason !== 'string' || !['spam', 'unsafe', 'incorrect'].includes(body.reason)) {
     return json(
       { message: locale === 'zh' ? '缺少檢舉必填資訊。' : 'Missing required report details.' },
       { status: 400 }
     );
   }
 
-  await submitModerationReport({
-    entitySlug: body.entitySlug,
-    entityType: body.entityType,
-    reason: body.reason,
+  try {
+    await submitModerationReport({
+      entitySlug: body.entitySlug,
+      entityType: body.entityType,
+      reason: body.reason,
+    });
+  } catch {
+    return json({
+      message: locale === 'zh' ? '目前無法確認收到檢舉，請稍後再試。' : 'We could not confirm your report. Please try again later.',
+    }, { status: 503 });
+  }
+  await recordDirectoryMetric(request, 'report_submission', {
+    locale, surface: body.entityType === 'business' ? 'listing' : 'community', ...untagged,
   });
-  const path =
-    body.entityType === 'business' ? '/business' : '/community';
-  recordAnalyticsEvent('report_submission', body.entitySlug, path);
 
   return json({
     message:

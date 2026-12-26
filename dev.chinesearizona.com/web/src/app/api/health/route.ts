@@ -1,8 +1,14 @@
 import { NextResponse } from 'next/server';
 
-import { getAdminNotificationEmail, isEmailConfigured } from '@/lib/email';
+import { getSnapshotInfo } from '@/lib/directory-availability';
+import { isReadOnlyDirectory } from '@/lib/directory-mode';
+import { emailTransport, getAdminNotificationEmail } from '@/lib/email';
 import { isStripeConfigured, getStripeWebhookSecret } from '@/lib/stripe';
-import { isSupabaseConfigured, isSupabaseServiceConfigured, probeSupabase } from '@/lib/supabase';
+import { isSupabaseConfigured, isSupabaseServiceConfigured } from '@/lib/supabase';
+import { localImageStorageReady } from '@/lib/local-business-images';
+import { probeLocalAuth } from '@/lib/local-auth';
+import { authLoginOptions } from '@/lib/auth-login-options';
+import { isLocalDirectory, probeDirectoryDatabase, probeLocalDirectoryWrites } from '@/lib/directory-database';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,29 +32,56 @@ function envValue(name: string) {
 }
 
 export async function GET() {
-  const supabaseProbe = await probeSupabase();
+  const readOnly = isReadOnlyDirectory();
+  const local = isLocalDirectory();
+  const login = authLoginOptions();
+  const authRequired = local && Boolean(envValue('LOCAL_AUTH_PORT') || envValue('NEXT_PUBLIC_AUTH_ORIGIN') || login.emailDelivery || login.googleLogin);
+  const [authReady, writesReady] = await Promise.all([
+    authRequired ? probeLocalAuth() : false,
+    local ? probeLocalDirectoryWrites() : false,
+  ]);
+  const snapshot = readOnly ? getSnapshotInfo() : null;
+  const supabaseProbe = readOnly
+    ? { ok: false, message: 'Hosted directory reads and account changes are paused.' }
+    : await probeDirectoryDatabase();
 
+  const mail = emailTransport();
   const checks = {
     app: check('Next.js route handler responded.', true),
     siteUrl: check('NEXT_PUBLIC_SITE_URL is configured.', Boolean(envValue('NEXT_PUBLIC_SITE_URL'))),
-    supabasePublic: check('Supabase public client is configured.', isSupabaseConfigured()),
-    supabaseReachable: check(supabaseProbe.message, supabaseProbe.ok),
-    supabaseService: check('Supabase service role is configured.', isSupabaseServiceConfigured(), false),
+    ...(readOnly ? {
+      publicSnapshot: check(snapshot ? 'Public directory export is current.' : 'Public directory export missing, invalid or expired.', Boolean(snapshot)),
+      writes: check('Account and listing changes are paused.', false, false),
+    } : {}),
+    ...(local ? {
+      localImages: check('Local business image storage is configured.', await localImageStorageReady(), Boolean(envValue('DIRECTORY_IMAGE_ROOT'))),
+      writes: check(writesReady ? 'Directory write roles and migrations are ready.' : 'Directory write capabilities are missing.', writesReady),
+      accountService: check(authReady ? 'Local account service answered.' : 'Local accounts are disabled or unavailable.', authReady, authRequired),
+      postgres: check(supabaseProbe.message, supabaseProbe.ok),
+      stableAnalyticsKey: check('A separate visitor digest key is set.', Boolean(envValue('DIRECTORY_VISITOR_KEY')), false),
+    } : {
+      supabasePublic: check('Supabase public client is configured.', isSupabaseConfigured(), !readOnly),
+      supabaseReachable: check(supabaseProbe.message, supabaseProbe.ok, !readOnly),
+      supabaseService: check('Supabase service role is configured.', isSupabaseServiceConfigured(), false),
+    }),
+    loginEmail: check('Email signup and password recovery are enabled.', !readOnly && (local ? authReady : isSupabaseConfigured()) && login.emailDelivery, false),
+    loginGoogle: check('Google login is enabled.', !readOnly && (local ? authReady : isSupabaseConfigured()) && login.googleLogin, false),
     stripeSecret: check('Stripe secret key is configured.', isStripeConfigured(), false),
     stripeWebhook: check('Stripe webhook secret is configured.', Boolean(getStripeWebhookSecret()), false),
     // Not required: inquiries and claims are saved and shown in /dashboard and
     // /admin without email, but nobody is emailed about them (#464).
     email: check(
-      isEmailConfigured()
-        ? 'Email sending (RESEND_API_KEY and EMAIL_FROM) is configured.'
-        : 'Email is off: RESEND_API_KEY or EMAIL_FROM is missing. Inquiries and claims are saved and shown in /dashboard and /admin, but nobody is emailed about them.',
-      isEmailConfigured(),
+      mail === 'smtp' ? 'SMTP notifications are configured. This check does not test delivery.'
+        : mail === 'resend' ? 'Resend notifications are configured. This check does not test delivery.'
+        : mail === 'capture' ? 'Local capture only. No notifications leave this test server.'
+        : 'Email alerts are disabled or incomplete. Check the staff inbox and claims queue because nobody is emailed.',
+      mail === 'smtp' || mail === 'resend',
       false
     ),
     adminNotificationEmail: check(
       getAdminNotificationEmail()
         ? 'ADMIN_NOTIFICATION_EMAIL is configured.'
-        : 'ADMIN_NOTIFICATION_EMAIL is missing, so new claims and inquiries on unclaimed listings have no one to email.',
+        : 'Admin email is missing or invalid. Check the staff inbox and claims queue.',
       Boolean(getAdminNotificationEmail()),
       false
     ),
@@ -59,6 +92,9 @@ export async function GET() {
   return NextResponse.json(
     {
       ok,
+      mode: readOnly ? 'snapshot' : local ? 'local' : 'database',
+      readOnly,
+      ...(snapshot ? { snapshot } : {}),
       gitSha:
         envValue('GIT_SHA') ??
         envValue('NEXT_PUBLIC_GIT_SHA') ??
