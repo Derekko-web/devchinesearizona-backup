@@ -1,3 +1,4 @@
+import { isReadOnlyDirectory } from '@/lib/directory-mode';
 /* eslint-disable @next/next/no-img-element */
 import {
   ArrowRight,
@@ -716,7 +717,7 @@ export function CommunityPageView({ locale, site = defaultSiteProfile }: Communi
         )}
       </section>
 
-      <section className="bg-[#fcf8f1] px-6 py-12 sm:px-8 xl:px-10">
+      {!isReadOnlyDirectory() && <section className="bg-[#fcf8f1] px-6 py-12 sm:px-8 xl:px-10">
         <div className="grid items-center gap-7 rounded-[28px] border border-[#e0d0bf] bg-[#fffaf3] p-6 shadow-[0_24px_55px_-44px_rgba(72,49,27,0.45)] md:grid-cols-[1fr_auto] md:p-8">
           <div>
             <h2 className="text-[2rem] font-semibold leading-tight tracking-tight text-[#261b15] [font-family:var(--font-display)]">
@@ -732,7 +733,7 @@ export function CommunityPageView({ locale, site = defaultSiteProfile }: Communi
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </Link>
         </div>
-      </section>
+      </section>}
     </div>
   );
 }

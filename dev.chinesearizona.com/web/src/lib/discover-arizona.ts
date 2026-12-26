@@ -6,6 +6,7 @@ import {
   isDiscoveryCategory,
   isDiscoveryQueueStatus,
 } from '@/lib/discovery-taxonomy';
+import { isReadOnlyDirectory } from '@/lib/directory-mode';
 import { getSupabaseServiceClient } from '@/lib/supabase';
 import type {
   DiscoverAdminQueueItem,
@@ -276,6 +277,7 @@ export async function getPublishedDiscoverArticles(
     featuredOnly?: boolean;
   } = {}
 ): Promise<DiscoverArticle[]> {
+  if (isReadOnlyDirectory()) return [];
   const serviceClient = getSupabaseServiceClient();
   const limit = options.limit ?? 0;
 
