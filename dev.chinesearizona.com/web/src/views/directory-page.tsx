@@ -187,7 +187,7 @@ export async function DirectoryPageView({
   // categories. Recovery links change just the constraint they name.
   const context = { cityNamesZh: site.directory.cityNamesZh };
   const { withoutCity, withoutLanguage } = hasListings ? {} : broadenDirectorySearch(filters.q, context);
-  const repairHelp = !hasListings && site.key === 'arizona' ? arizonaRepairHelp(filters, context) : [];
+  const repairHelp = !hasListings && site.key === 'arizona' ? arizonaRepairHelp(filters, context, locale) : [];
   const recoveryLinks = [
     {
       label: locale === 'zh' ? '在全部城市搜尋' : 'Search all cities',
@@ -415,7 +415,7 @@ export async function DirectoryPageView({
                 {repairHelp.length > 0 ? (
                   <section data-testid="repair-help" className="mt-5 border-t border-[#eadbca] pt-5 text-left">
                     <h3 className="font-semibold text-[#30231c]">
-                      {locale === 'zh' ? '亞利桑那州官方修繕資訊' : 'Official Arizona home repair resources'}
+                      {locale === 'zh' ? '亞利桑那州住家修繕資源' : 'Arizona home repair resources'}
                     </h3>
                     <ul className="mt-3 grid gap-3">
                       {repairHelp.map((item) => (

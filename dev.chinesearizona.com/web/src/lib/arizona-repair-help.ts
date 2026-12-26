@@ -26,6 +26,28 @@ const consumer: Resource = {
   },
 };
 
+const referralLine: Resource = {
+  href: 'https://211arizona.org/about-us/',
+  title: { en: '211 Arizona referral line', zh: '亞利桑那州 211 轉介服務' },
+  detail: {
+    en: 'Dial 211 to ask about repair assistance and request an interpreter. Confirm eligibility and the contractor’s language separately.',
+    zh: '撥打 211 詢問修繕資源，可提出口譯需求。申請資格及承包商的服務語言須另行確認。',
+  },
+};
+
+function pimaRepairs(locale: 'en' | 'zh'): Resource {
+  return {
+    href: locale === 'zh'
+      ? 'https://pcoa.org/zh-CN/directory?cat_id=252'
+      : 'https://pcoa.org/directory?cat_id=252',
+    title: { en: 'Pima Council on Aging repair directory', zh: '皮馬縣老年人理事會修繕名錄（簡體中文）' },
+    detail: {
+      en: 'Clients pay for these services. Ask about costs, licensing and language support before booking.',
+      zh: '名錄所列服務需自費。預約前，請確認費用、執照與服務語言。',
+    },
+  };
+}
+
 const homeGuide: Resource = {
   href: 'https://www.epa.gov/lead/protect-your-family-lead-your-home-real-estate-disclosure',
   title: { en: 'EPA guide for homes built before 1978', zh: '美國環保署老屋修繕指南' },
@@ -73,7 +95,8 @@ const cityPrograms: Record<string, Resource> = {
 
 export function arizonaRepairHelp(
   filters: { category?: string; q?: string; city?: string },
-  context: DirectorySearchContext
+  context: DirectorySearchContext,
+  locale: 'en' | 'zh' = 'en'
 ): Resource[] {
   const search = parseDirectorySearch(filters.q, context);
   const concepts = search?.parts.flatMap((part) => part.concepts) ?? [];
@@ -86,5 +109,5 @@ export function arizonaRepairHelp(
   const program = city === 'tucson' && /\bplumb(?:ing|ers?)\b|水管/.test(search?.normalized ?? '')
     ? tucsonWater
     : Object.hasOwn(cityPrograms, city) ? cityPrograms[city] : consumer;
-  return [registry, program, homeGuide];
+  return [registry, program, referralLine, ...(city === 'tucson' ? [pimaRepairs(locale)] : []), homeGuide];
 }

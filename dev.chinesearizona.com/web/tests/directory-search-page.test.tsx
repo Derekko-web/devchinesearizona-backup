@@ -86,6 +86,10 @@ describe('directory search page (#545)', () => {
       expect(html).toContain('data-testid="repair-help"');
       expect(html).toContain('/contractor-search');
       expect(html).toContain('/Free-Emergency-Plumbing-Repairs');
+      expect(html).toContain('https://211arizona.org/about-us/');
+      expect(html).toContain(locale === 'zh' ? 'https://pcoa.org/zh-CN/directory?cat_id=252' : 'https://pcoa.org/directory?cat_id=252');
+      expect(html).toContain(locale === 'zh' ? '口譯' : 'interpreter');
+      expect(html).not.toMatch(/Official Arizona home repair resources|亞利桑那州官方修繕資訊/);
       expect(html).toContain('referrerPolicy="no-referrer"');
       expect(html).toContain(locale === 'zh' ? '查詢亞利桑那州承包商執照' : 'Arizona contractor license lookup');
       expect(html).toContain('language=Cantonese');
