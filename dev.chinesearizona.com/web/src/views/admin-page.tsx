@@ -10,7 +10,7 @@ import { AdminLeadOverview } from '@/components/directory/BusinessLeadPanels';
 import { getAdminSnapshot } from '@/lib/content';
 import { getDiscoverAdminQueue } from '@/lib/discover-arizona';
 import { getRadarAdminSnapshotAsync } from '@/lib/radar';
-import { isSupabaseServiceConfigured } from '@/lib/supabase';
+import { isDataServiceConfigured } from '@/lib/directory-database';
 import { getDirectoryBusinesses, getDirectoryCategories } from '@/lib/directory';
 import { getBusinessLeadCounts, getRecentBusinessInquiries } from '@/lib/business-leads';
 import { getAdminListingPlans } from '@/lib/listing-plans';
@@ -59,7 +59,7 @@ export async function AdminPageView({ locale }: { locale: Locale }) {
     getRecentAdvertiseInquiries(20, { failOnError: true }).catch(() => null),
     getAutoApprovedClaims(20),
   ]);
-  const discoverWriteEnabled = isSupabaseServiceConfigured();
+  const discoverWriteEnabled = isDataServiceConfigured();
   const moderationQueueCount = moderationReports ? moderationReports.length + snapshot.flaggedPosts.length : null;
   const totalTrustItems = pendingClaims && correctionQueue && moderationQueueCount !== null
     ? pendingClaims.length + moderationQueueCount + correctionQueue.count

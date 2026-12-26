@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 
 import { isReadOnlyDirectory, directoryFixturesEnabled } from '@/lib/directory-mode';
 import { readDirectorySnapshot } from '@/lib/directory-snapshot';
-import { probeSupabase } from '@/lib/supabase';
+import { probeDirectoryDatabase } from '@/lib/directory-database';
 
 // Only the Arizona directory depends on this source. Independent articles,
 // event pages, static assets and other metros can still respond during a fault.
@@ -25,7 +25,7 @@ export function getSnapshotInfo() {
 // Share the bounded probe. A crawler burst must not result in a probe per URL.
 function databaseReady() {
   if (!probe || Date.now() >= probe.expires || process.env.NODE_ENV === 'test') {
-    probe = { expires: Date.now() + 30_000, ready: probeSupabase('businesses').then((result) => result.ok) };
+    probe = { expires: Date.now() + 30_000, ready: probeDirectoryDatabase().then((result) => result.ok) };
   }
   return probe.ready;
 }

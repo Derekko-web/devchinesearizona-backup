@@ -5,7 +5,7 @@ import { isReadOnlyDirectory } from '@/lib/directory-mode';
 import { notificationFailure, type StaffInboxOptions } from '@/lib/inquiry-notifications';
 import { getAdminNotificationEmail, isEmailConfigured, sendEmail } from '@/lib/email';
 import { defaultSiteProfile, siteProfiles, type SiteProfile } from '@/lib/site-config';
-import { getSupabaseServiceClient } from '@/lib/supabase';
+import { getDataServiceClient } from '@/lib/directory-database';
 import type { Locale } from '@/lib/types';
 
 // Advertising inquiries from the "Talk to us" form on /advertise (#474). They
@@ -206,7 +206,7 @@ export async function submitAdvertiseInquiry(input: {
   site: SiteProfile;
 }): Promise<{ id: string; notified: boolean }> {
   const { inquiry, locale, site } = input;
-  const client = isReadOnlyDirectory() ? null : getSupabaseServiceClient();
+  const client = isReadOnlyDirectory() ? null : getDataServiceClient();
   if (!client) {
     throw new AdvertiseInquiryError(
       localized(
@@ -303,7 +303,7 @@ type AdvertiseInquiryRow = {
 export async function getRecentAdvertiseInquiries(
   limit = 20, options: StaffInboxOptions = {}
 ): Promise<AdvertiseInquirySummary[]> {
-  const client = isReadOnlyDirectory() ? null : getSupabaseServiceClient();
+  const client = isReadOnlyDirectory() ? null : getDataServiceClient();
   if (!client) {
     if (options.failOnError) throw new Error('Staff inbox unavailable.');
     return [];

@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { isReadOnlyDirectory } from '@/lib/directory-mode';
-import { getSupabaseServiceClient } from '@/lib/supabase';
+import { getDataServiceClient } from '@/lib/directory-database';
 
 // This is the transport boundary for private review transactions. Each call
 // must commit in one PostgreSQL transaction, including its audit entry.
@@ -11,7 +11,7 @@ export async function commitClaimReview(input: {
   note: string;
   listing: Record<string, unknown> | null;
 }): Promise<void> {
-  const client = isReadOnlyDirectory() ? null : getSupabaseServiceClient();
+  const client = isReadOnlyDirectory() ? null : getDataServiceClient();
   if (!client) throw new Error('Claim review is unavailable.');
   const { data, error } = await client.rpc('review_directory_claim', {
     p_claim_id: input.claimId,

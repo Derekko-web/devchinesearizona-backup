@@ -12,7 +12,7 @@ import sfBayRadarSourceManifestData from '@/data/sf-bay-radar-source-manifest.js
 import { isReadOnlyDirectory } from '@/lib/directory-mode';
 import { cachedRadarQuery, clearPublicRadarCache, RadarUnavailableError } from '@/lib/radar-public-cache';
 import { defaultSiteProfile, hasLiveNewsData, siteProfiles, type SiteKey, type SiteProfile } from '@/lib/site-config';
-import { getSupabaseClient, getSupabaseServiceClient, isSupabaseServiceConfigured } from '@/lib/supabase';
+import { getPublicDataClient, getDataServiceClient, isDataServiceConfigured } from '@/lib/directory-database';
 import type {
   Article,
   LocalizedText,
@@ -276,7 +276,7 @@ function shouldUseSupabaseRadarStore(site?: RadarSiteInput): boolean {
     return false;
   }
 
-  if (!isSupabaseServiceConfigured()) {
+  if (!isDataServiceConfigured()) {
     return false;
   }
 
@@ -702,7 +702,7 @@ export function mutateRadarStore(
 }
 
 async function readRadarStoreFromSupabase(): Promise<RadarStoreSnapshot> {
-  const supabase = getSupabaseServiceClient();
+  const supabase = getDataServiceClient();
   if (!supabase) {
     return defaultStore();
   }
@@ -778,7 +778,7 @@ export async function readRadarStoreAsync(
 }
 
 async function getRadarServiceClientOrThrow() {
-  const supabase = getSupabaseServiceClient();
+  const supabase = getDataServiceClient();
   if (!supabase) {
     throw new Error('Supabase service role is not configured for Arizona Radar.');
   }
@@ -910,7 +910,7 @@ function isPublishedNow(article: RadarArticle) {
 }
 
 function publishedQuery<Fields extends string>(fields: Fields) {
-  const client = getSupabaseClient() ?? getSupabaseServiceClient();
+  const client = getPublicDataClient() ?? getDataServiceClient();
   if (!client) throw new RadarUnavailableError();
   return client
     .from('radar_articles')

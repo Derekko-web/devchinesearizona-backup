@@ -20,7 +20,7 @@ import {
 import { withLocale } from '@/lib/routing';
 import { siteUrl } from '@/lib/seo';
 import { getStripeClient, isStripeConfigured } from '@/lib/stripe';
-import { getSupabaseServiceClient, isSupabaseServiceConfigured } from '@/lib/supabase';
+import { getDataServiceClient, isDataServiceConfigured } from '@/lib/directory-database';
 import type { Business, Locale } from '@/lib/types';
 import { invalidateDirectoryCache } from '@/lib/directory-cache';
 
@@ -74,7 +74,7 @@ function text(locale: Locale, en: string, zh: string) {
 }
 
 function requireServiceClient() {
-  const client = getSupabaseServiceClient();
+  const client = getDataServiceClient();
   if (!client) {
     throw new ListingPlanError('Supabase service role is required for listing plans.', 503);
   }
@@ -91,7 +91,7 @@ export function resetListingPlanSchemaCache() {
 }
 
 async function isListingPlansSchemaReady() {
-  if (!isSupabaseServiceConfigured()) {
+  if (!isDataServiceConfigured()) {
     return false;
   }
 
@@ -198,7 +198,7 @@ async function listUnexpiredPlanRows(now = new Date()): Promise<ListingPlanRow[]
 }
 
 export async function attachActiveListingPlans(businesses: Business[]): Promise<Business[]> {
-  if (businesses.length === 0 || !isSupabaseServiceConfigured()) {
+  if (businesses.length === 0 || !isDataServiceConfigured()) {
     return businesses;
   }
 
@@ -686,7 +686,7 @@ export async function confirmListingPlanCheckoutForProfile(input: {
   checkoutSessionId: string;
   profileId: string;
 }): Promise<ListingPlanCheckoutOutcome> {
-  if (!CHECKOUT_SESSION_ID_PATTERN.test(input.checkoutSessionId) || !isSupabaseServiceConfigured()) {
+  if (!CHECKOUT_SESSION_ID_PATTERN.test(input.checkoutSessionId) || !isDataServiceConfigured()) {
     return 'ignored';
   }
 

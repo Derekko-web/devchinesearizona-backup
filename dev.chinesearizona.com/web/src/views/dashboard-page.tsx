@@ -12,7 +12,8 @@ import { OwnedBusinessDeleteButton } from '@/components/directory/OwnedBusinessD
 import { OwnerNextSteps } from '@/components/directory/OwnerNextSteps';
 import { getBusinessCategories } from '@/lib/content';
 import { isIllustrationImageUrl } from '@/lib/directory-ai-replacements';
-import { isSupabaseConfigured, isSupabaseServiceConfigured } from '@/lib/supabase';
+import { isSupabaseConfigured } from '@/lib/supabase';
+import { isDataServiceConfigured } from '@/lib/directory-database';
 import { getDirectoryBusinesses } from '@/lib/directory';
 import {
   getBusinessLeadCounts,
@@ -373,7 +374,7 @@ export async function DashboardPageView({
           }
         : undefined;
   // Lead counts and inquiries need the service key; without it the dashboard says nothing about leads.
-  const showLeads = managedBusinesses.length > 0 && isSupabaseServiceConfigured();
+  const showLeads = managedBusinesses.length > 0 && isDataServiceConfigured();
   const leadCountsById = new Map(leadCounts.map((row) => [row.businessId, row]));
   const anyLeads = showLeads && managedBusinesses.some((business) => hasLeads(leadCountsById.get(business.id)));
   const claimBusinessHref = withLocale(locale, '/add-business');

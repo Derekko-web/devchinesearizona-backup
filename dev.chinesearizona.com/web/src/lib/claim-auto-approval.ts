@@ -4,7 +4,7 @@ import type { User } from '@supabase/supabase-js';
 
 import { approveBusinessClaim } from '@/lib/directory-moderation';
 import { normalizePhoneDigits } from '@/lib/phone';
-import { getSupabaseServiceClient } from '@/lib/supabase';
+import { getDataServiceClient } from '@/lib/directory-database';
 
 // Instant claim approval (#537, CEO decision). A claim is approved the moment
 // it is submitted only when ALL of these hold:
@@ -105,7 +105,7 @@ export async function decideClaimAutoApproval(input: {
     return { approve: false, reason: 'no_google_verified_email' };
   }
 
-  const client = getSupabaseServiceClient();
+  const client = getDataServiceClient();
   if (!client) {
     return { approve: false, reason: 'no_database' };
   }

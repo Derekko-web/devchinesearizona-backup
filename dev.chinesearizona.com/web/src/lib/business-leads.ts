@@ -7,7 +7,7 @@ import { isReadOnlyDirectory } from '@/lib/directory-mode';
 import { notificationFailure, type StaffInboxOptions } from '@/lib/inquiry-notifications';
 import { getAdminNotificationEmail, isEmailConfigured, sendEmail } from '@/lib/email';
 import { defaultSiteProfile, type SiteProfile } from '@/lib/site-config';
-import { getSupabaseServiceClient, isSupabaseServiceConfigured } from '@/lib/supabase';
+import { getDataServiceClient, isDataServiceConfigured, visitorDigestKey } from '@/lib/directory-database';
 import type { Locale, LocalizedText } from '@/lib/types';
 
 // Free leads for listings (issue #410). Leads are never billed per inquiry or
@@ -62,7 +62,7 @@ export function businessLeadsEnabled(site: SiteProfile): boolean {
   return (
     site.key === defaultSiteProfile.key &&
     !isReadOnlyDirectory() &&
-    isSupabaseServiceConfigured() &&
+    isDataServiceConfigured() &&
     process.env.DIRECTORY_USE_FIXTURES !== '1'
   );
 }
@@ -138,7 +138,7 @@ export function parseBusinessInquiryInput(body: unknown, locale: Locale): Busine
 }
 
 function requireLeadClient(locale: Locale) {
-  const client = isReadOnlyDirectory() ? null : getSupabaseServiceClient();
+  const client = isReadOnlyDirectory() ? null : getDataServiceClient();
   if (!client) {
     throw new BusinessLeadError(
       localized(
@@ -164,7 +164,7 @@ type LeadBusinessRow = {
 };
 
 async function findLeadBusiness(
-  client: NonNullable<ReturnType<typeof getSupabaseServiceClient>>,
+  client: NonNullable<ReturnType<typeof getDataServiceClient>>,
   slug: string
 ): Promise<LeadBusinessRow | null> {
   const { data, error } = await client
@@ -188,7 +188,7 @@ function isPublicStatus(status: string | null): boolean {
 }
 
 async function findOwnerEmail(
-  client: NonNullable<ReturnType<typeof getSupabaseServiceClient>>,
+  client: NonNullable<ReturnType<typeof getDataServiceClient>>,
   ownerProfileId: string
 ): Promise<string | null> {
   const { data: profile } = await client
@@ -353,7 +353,7 @@ export function buildContactClickDedupeKey(
   visitorAddress: string,
   now = new Date()
 ): string {
-  const visitor = createHmac('sha256', process.env.SUPABASE_SERVICE_ROLE_KEY ?? '')
+  const visitor = createHmac('sha256', visitorDigestKey())
     .update(visitorAddress.trim())
     .digest('hex')
     .slice(0, 32);
@@ -366,7 +366,7 @@ export async function recordBusinessContactClick(input: {
   action: ContactAction;
   visitorAddress: string;
 }): Promise<{ recorded: boolean }> {
-  const client = getSupabaseServiceClient();
+  const client = getDataServiceClient();
   if (!client) {
     return { recorded: false };
   }
@@ -438,7 +438,7 @@ export async function getBusinessLeadCounts(
     return [];
   }
 
-  const client = getSupabaseServiceClient();
+  const client = getDataServiceClient();
   if (!client) {
     return [];
   }
@@ -508,7 +508,7 @@ export async function getRecentBusinessInquiries(
     return [];
   }
 
-  const client = isReadOnlyDirectory() ? null : getSupabaseServiceClient();
+  const client = isReadOnlyDirectory() ? null : getDataServiceClient();
   if (!client) {
     if (options.failOnError) throw new Error('Staff inbox unavailable.');
     return [];

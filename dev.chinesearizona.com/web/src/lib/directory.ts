@@ -31,7 +31,7 @@ import {
 import { defaultSiteProfile, hasLiveDirectoryData, type SiteProfile } from '@/lib/site-config';
 import { cachedDirectoryRead } from '@/lib/directory-cache';
 import { matchesDirectorySearch, parseDirectorySearch, rankDirectoryMatches, type DirectorySearchContext } from '@/lib/directory-search';
-import { getSupabaseClient, getSupabaseServiceClient } from '@/lib/supabase';
+import { getPublicDataClient, getDataServiceClient } from '@/lib/directory-database';
 import { isReadOnlyDirectory, directoryFixturesEnabled } from '@/lib/directory-mode';
 import { readDirectorySnapshot } from '@/lib/directory-snapshot';
 import { getBusinessHoursState, normalize } from '@/lib/directory-hours';
@@ -248,7 +248,7 @@ const PROFESSION_DIRECTORY_SELECT_FIELDS = `
 const SELECT_FIELD_TIERS = [PROFESSION_DIRECTORY_SELECT_FIELDS, DIRECTORY_SELECT_FIELDS, BASE_DIRECTORY_SELECT_FIELDS];
 
 function getDirectoryDbClient() {
-  return getSupabaseServiceClient() ?? getSupabaseClient();
+  return getDataServiceClient() ?? getPublicDataClient();
 }
 
 export function matchesPaymentFilter(business: Business, payment?: PaymentFilter): boolean {

@@ -8,12 +8,12 @@ import { invalidateDirectoryCache } from '@/lib/directory-cache';
 import type { CorrectionReview, parseCorrection } from '@/lib/directory-corrections';
 import { isReadOnlyDirectory } from '@/lib/directory-mode';
 import { isPublicDirectoryBusiness } from '@/lib/directory-visibility';
-import { getSupabaseServiceClient } from '@/lib/supabase';
+import { getDataServiceClient } from '@/lib/directory-database';
 
 // Storage boundary for review. No fixtures, in-memory fallback, browser client
 // or notification delivery are part of a successful submission.
 function reviewClient() {
-  const client = isReadOnlyDirectory() ? null : getSupabaseServiceClient();
+  const client = isReadOnlyDirectory() ? null : getDataServiceClient();
   if (!client) throw new Error('Review storage is unavailable.');
   return client;
 }

@@ -3,7 +3,7 @@ import { parseBusinessPhotoSet } from '@/lib/business-media';
 import { getDirectoryCategories } from '@/lib/directory';
 import { commitClaimReview } from '@/lib/directory-review-store';
 import { isReadOnlyDirectory } from '@/lib/directory-mode';
-import { getSupabaseServiceClient } from '@/lib/supabase';
+import { getDataServiceClient } from '@/lib/directory-database';
 import type { BusinessClaim, BusinessCategory, ModerationReport, ProfileRole } from '@/lib/types';
 import { invalidateDirectoryCache } from '@/lib/directory-cache';
 
@@ -155,7 +155,7 @@ function resolveCategorySlug(
 }
 
 async function buildUniqueBusinessSlug(
-  client: NonNullable<ReturnType<typeof getSupabaseServiceClient>>,
+  client: NonNullable<ReturnType<typeof getDataServiceClient>>,
   preferredSlug?: string,
   businessName?: string
 ) {
@@ -183,7 +183,7 @@ async function buildUniqueBusinessSlug(
 // Only the profile recorded from the authenticated session can own a listing.
 // An email typed into a form is a private contact, never proof of ownership.
 async function ensureClaimantProfile(
-  client: NonNullable<ReturnType<typeof getSupabaseServiceClient>>,
+  client: NonNullable<ReturnType<typeof getDataServiceClient>>,
   claim: BusinessClaimRow
 ): Promise<ClaimantProfileRow | null> {
   if (!claim.profile_id) return null;
@@ -196,7 +196,7 @@ async function ensureClaimantProfile(
 }
 
 async function getClaimBusiness(
-  client: NonNullable<ReturnType<typeof getSupabaseServiceClient>>,
+  client: NonNullable<ReturnType<typeof getDataServiceClient>>,
   claim: BusinessClaimRow
 ): Promise<BusinessOwnerRow | null> {
   const businessSlug = textOrUndefined(claim.business_slug);
@@ -218,7 +218,7 @@ async function getClaimBusiness(
 }
 
 async function resolveCategoryId(
-  client: NonNullable<ReturnType<typeof getSupabaseServiceClient>>,
+  client: NonNullable<ReturnType<typeof getDataServiceClient>>,
   categorySlug: string
 ): Promise<string> {
   const { data, error } = await client
@@ -244,7 +244,7 @@ export async function submitBusinessClaim(input: ClaimInput): Promise<BusinessCl
   const details = textOrUndefined(input.details);
   const heroImage = textOrUndefined(input.heroImage);
   const gallery = input.gallery ?? [];
-  const serviceClient = getSupabaseServiceClient();
+  const serviceClient = getDataServiceClient();
   if (serviceClient && !isReadOnlyDirectory() && input.profileId) {
     let businessId: string | undefined;
     if (businessSlug) {
@@ -304,7 +304,7 @@ export async function submitBusinessClaim(input: ClaimInput): Promise<BusinessCl
 }
 
 async function approveBusinessClaimWrite(input: ClaimApprovalInput): Promise<ClaimApprovalResult> {
-  const client = getSupabaseServiceClient();
+  const client = getDataServiceClient();
   if (!client || isReadOnlyDirectory()) {
     throw new Error('Business claim approval is temporarily unavailable.');
   }
@@ -400,7 +400,7 @@ export async function rejectBusinessClaim(input: { claimId: string; reviewerId: 
 }
 
 export async function submitModerationReport(input: ReportInput): Promise<ModerationReport> {
-  const serviceClient = getSupabaseServiceClient();
+  const serviceClient = getDataServiceClient();
   if (serviceClient && !(input.entityType === 'business' && isReadOnlyDirectory())) {
     const { data, error } = await serviceClient
       .from('reports')
@@ -427,7 +427,7 @@ export async function submitModerationReport(input: ReportInput): Promise<Modera
 }
 
 export async function getPendingBusinessClaimsSnapshot(): Promise<BusinessClaim[]> {
-  const client = getSupabaseServiceClient();
+  const client = getDataServiceClient();
   if (client) {
     const { data, error } = await client
       .from('business_claims')
@@ -467,7 +467,7 @@ export type OwnerPendingClaim = {
 // Claims this owner sent that staff have not reviewed yet, so the dashboard
 // can say "under review" instead of showing nothing (#451).
 export async function getPendingBusinessClaimsForProfile(profileId: string): Promise<OwnerPendingClaim[]> {
-  const client = getSupabaseServiceClient();
+  const client = getDataServiceClient();
   if (!client || !profileId) {
     return [];
   }
@@ -495,7 +495,7 @@ export async function getPendingBusinessClaimsForProfile(profileId: string): Pro
 }
 
 export async function getModerationReportsSnapshot(): Promise<ModerationReport[]> {
-  const client = getSupabaseServiceClient();
+  const client = getDataServiceClient();
   if (client) {
     const { data, error } = await client
       .from('reports')
@@ -529,7 +529,7 @@ export type AutoApprovedClaim = {
 
 // Claims the instant-approval rule approved, newest first, for /admin.
 export async function getAutoApprovedClaims(limit = 20): Promise<AutoApprovedClaim[]> {
-  const client = getSupabaseServiceClient();
+  const client = getDataServiceClient();
   if (!client) {
     return [];
   }
