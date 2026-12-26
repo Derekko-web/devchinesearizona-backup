@@ -8,6 +8,10 @@ advertising features, and automated directory and article ingestion.
 The interface uses Next.js and React; background ingestion tools use Node.js
 and Python.
 
+For an Arizona installation without a hosted plan, see [Local PostgreSQL and accounts](docs/local-directory.md).
+The [public export](docs/directory-export.md) provides temporary read-only service during a database outage.
+[Staff alerts](docs/notification-delivery.md) and real account email each require their own delivery test.
+
 ## Local development
 
 ```sh
@@ -25,7 +29,18 @@ npm run verify
 ```
 
 This runs linting, tests with coverage, and the production build. Browser checks
-run separately with `npm run e2e`.
+run separately with `npm run e2e`. For the signed-out form checks, build and run the
+isolated browser suite with the same test-only configuration as the Playwright job.
+
+```sh
+export NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:3000
+export NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=local-browser-test
+export AUTH_EMAIL_DELIVERY=enabled AUTH_GOOGLE_LOGIN=enabled
+npm run build && npm run e2e
+```
+
+Run this in a separate shell with no live service credentials. The loopback key is
+a test label. The browser checks must never submit to an outside account service.
 
 ## Build dependencies
 
@@ -48,13 +63,10 @@ counts in `/dashboard`; staff see counts per listing and recent inquiries in
 `/admin`. Tables: `business_inquiries` and `business_contact_clicks`
 (`supabase/migrations/20261125_setup_business_leads.sql`).
 
-Inquiries are saved even when email is off. To email each one to the listing
-owner (or to the admin while the listing is unclaimed), set these in the
-server's `.env.local`:
-
-- `RESEND_API_KEY`: a Resend API key with a verified sending domain.
-- `EMAIL_FROM`: the sender, for example `ChineseArizona <leads@chinesearizona.com>`.
-- `ADMIN_NOTIFICATION_EMAIL`: where leads for unclaimed listings go.
+Inquiries are saved even when email is off. Staff can review saved forms at
+`/admin/inbox` and claims at `/admin`. Optional alerts use a configured SMTP
+relay or the existing Resend integration. See [Notification delivery and local
+tests](docs/notification-delivery.md) for server settings and a loopback-only check.
 
 Leads are free. Never bill per inquiry or per closed deal: for real estate and
 mortgage that is required by RESPA section 8, so sponsors there pay flat
@@ -120,8 +132,15 @@ Production deploys run only through the manual `Deploy Prod` workflow
 `ops/deploy-prod/deploy-prod.sh` on the VPS. Nobody edits `/var/www` by hand.
 
 **Deploy.** In GitHub, open Actions > Deploy Prod > Run workflow and leave
-`action=deploy`. Leave `sha` empty to ship the commit dev is running now, then
-approve the run in the `production` environment. The run:
+`action=deploy`. Enter the exact reviewed 40-character `sha` that passed Dev CI
+and the deployment check on development. Confirm that the intended main revision,
+release settings and fallback are ready before approving the run in the
+`production` environment. A blank SHA follows the current dev target and can
+select a different change. Follow the [directory release guide](docs/directory-export.md)
+for the first activation, separate environment accounts, shared build lock,
+retained read-only build and transfer to a different writable revision.
+
+The workflow performs these checks.
 
 1. refuses any SHA that is not on `main`, has no successful Dev CI run, or has
    not shipped to dev through Deploy Dev;
@@ -132,14 +151,32 @@ approve the run in the `production` environment. The run:
 4. points `current` at the new release, restarts `main-chinesearizona`, waits
    for `/api/health` to report the new SHA, and runs `smoke:dev` against
    `https://chinesearizona.com`;
-5. if a check fails, points `current` back at the release that was live and
-   restarts again.
+5. if activation fails, tries to restore the former release with its saved
+   settings and checks. Recovery can fail if the underlying service is down.
 
-**Roll back.** Run Deploy Prod with `action=rollback`. With `sha` empty it
-switches to the previous release. Nothing is rebuilt, so the switch takes
-seconds. Run it again to go forward again. To pick an older release, pass a
-SHA that is still in `releases/`. The last 3 releases are kept, plus whatever
-`current` and `previous` point at.
+**Roll back.** Pause writes and workers. Use Deploy Prod with `action=rollback`
+and the intended retained SHA. An empty target selects the previous release or
+an interrupted recovery. The workflow restores saved settings and checks the
+retained build before activation. Verify the serving SHA, directory mode,
+listing count, contact behavior and data continuity before resuming writes.
+The last three deployments plus the linked releases are normally retained.
+
+**Interrupted recovery.** A changed `current` link alone cannot prove that the
+app is serving. If rollback stops during activation, keep writes paused, diagnose
+the failure and fix the underlying dependency. Retry the same protected
+`action=rollback`. A private `shared/.pending-rollback` record identifies the
+original release and intended target. The workflow rechecks the target before
+restarting it, also when `current` already points there. It clears the record
+after the public checks and PM2 save. A failed new deployment never becomes
+the previous known release through automatic recovery.
+
+If the original recovery build is unusable, prepare a separate reviewed
+snapshot release with a fresh SHA and approved export through the normal
+dev and production gates. During a pending recovery only this read-only
+replacement can supersede the target. It never automatically switches back to
+the failed build. Requalify a separate fallback before the next deployment.
+Stop on an invalid record or inconsistent links. Inspect the protected run
+and restore trusted records through the approved recovery process.
 
 **Layout on the VPS** (`/var/www/chinesearizona.com`):
 
@@ -149,12 +186,13 @@ SHA that is still in `releases/`. The last 3 releases are kept, plus whatever
 - `releases/legacy-20260517`: a link to `app/`, the hand-copied app that ran
   before this pipeline. The first deploy creates it and leaves `app/` in place
   as the first rollback target.
-- `shared/.env.local`: the production env (Supabase production project, Stripe
-  keys), linked into every release. The first deploy copies it from
-  `app/.env.local`.
+- `shared/.env.local` holds private production settings and is linked into
+  every release. The first deploy copies it from `app/.env.local`. Retain
+  the approved snapshot path and compatible dependencies during transfers.
 - `shared/main-ecosystem.config.cjs`: the pm2 config from the live release
-  (tracked as `chinesearizona.com/main-ecosystem.config.cjs`). It leaves
-  `RADAR_STORAGE_MODE` unset, so Arizona news keeps coming from Supabase.
+  (tracked as `chinesearizona.com/main-ecosystem.config.cjs`). The PM2 config
+  leaves `RADAR_STORAGE_MODE` unset. Follow the [local archive guide](docs/radar-local-archive.md)
+  for a file-backed Arizona archive when hosted news is unavailable.
 - `current`, `previous`: links to the live release and the rollback target.
 - Runtime data lives in `/var/www/runtime-data/chinesearizona.com/web`. It is
   seeded from repo fixtures only when a file is missing and is never copied from

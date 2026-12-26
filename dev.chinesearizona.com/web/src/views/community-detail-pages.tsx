@@ -5,6 +5,7 @@ import { BusinessCard } from '@/components/BusinessCard';
 import { ReportIssueForm } from '@/components/forms/ReportIssueForm';
 import {
   getEventBySlug,
+  isPastEvent,
   getProfileBySlug,
   getCommunityPostBySlug,
   shouldNoIndexCommunityPost,
@@ -12,6 +13,8 @@ import {
 import { getDirectoryBusinessBySlug } from '@/lib/directory';
 import { descriptiveImageAlt, formatDate, formatDateTime, t } from '@/lib/i18n';
 import { JsonLd } from '@/lib/schema';
+import { liveEventLinks } from '@/lib/event-dates';
+import { resolveAbsoluteAssetUrl } from '@/lib/seo';
 import type { Business, CommunityPostType, Locale } from '@/lib/types';
 import { sectionContainer } from '@/views/site-page-shared';
 
@@ -21,19 +24,22 @@ export async function EventDetailPageView({ locale, slug }: { locale: Locale; sl
     return null;
   }
 
+  const now = new Date();
+  const past = isPastEvent(event, now);
+  const links = liveEventLinks(event, now);
   const relatedBusinesses = (
     await Promise.all(event.relatedBusinessSlugs.map((relatedSlug) => getDirectoryBusinessBySlug(relatedSlug)))
   ).filter((business): business is Business => Boolean(business));
   const jsonLd = {
     '@context': 'https://schema.org',
     '@type': 'Event',
-    name: event.title.en,
-    description: event.excerpt.en,
+    name: t(event.title, locale),
+    description: t(event.excerpt, locale),
     startDate: event.startDate,
     ...(event.endDate ? { endDate: event.endDate } : {}),
     eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
     eventStatus: 'https://schema.org/EventScheduled',
-    image: [event.heroImage],
+    image: [resolveAbsoluteAssetUrl(event.heroImage)],
     location: {
       '@type': 'Place',
       name: event.venueName,
@@ -53,7 +59,7 @@ export async function EventDetailPageView({ locale, slug }: { locale: Locale; sl
 
   return sectionContainer(
     <div className="space-y-10 py-12">
-      <JsonLd data={jsonLd} />
+      {!past ? <JsonLd data={jsonLd} /> : null}
       <article className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
         <div className="relative h-72 w-full bg-slate-200">
           <Image
@@ -71,6 +77,11 @@ export async function EventDetailPageView({ locale, slug }: { locale: Locale; sl
                   public page, and the event's note says which one (#569). */}
               {event.organizer}
             </div>
+            {past ? (
+              <p className="font-semibold text-amber-800">
+                {locale === 'zh' ? '此活動已結束，以下為存檔資料。' : 'This event has ended. This page is an archive.'}
+              </p>
+            ) : null}
             <h1 className="text-4xl font-bold tracking-tight text-slate-900">{t(event.title, locale)}</h1>
             <p className="max-w-3xl text-base leading-7 text-slate-600">{t(event.excerpt, locale)}</p>
           </div>
@@ -103,16 +114,20 @@ export async function EventDetailPageView({ locale, slug }: { locale: Locale; sl
                 </li>
               </ul>
               <p className="mt-4 rounded-xl bg-white p-3 text-sm leading-6 text-slate-600">{t(event.languageNote, locale)}</p>
-              {event.ticketUrl ? (
+              {!past && event.ticketOptions && !links.length ? (
+                <p className="mt-4 font-semibold">{locale === 'zh' ? '預訂已截止。' : 'Advance reservations have closed.'}</p>
+              ) : null}
+              {links.map((link) => (
                 <a
-                  href={event.ticketUrl}
+                  key={link.url}
+                  href={link.url}
                   target="_blank"
                   rel="noreferrer"
                   className="mt-4 inline-flex rounded-lg bg-brand-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-800"
                 >
-                  {locale === 'zh' ? '查看官方活動頁' : 'Open official event page'}
+                  {event.ticketOptions ? t(link.label, locale) : locale === 'zh' ? '查看官方活動頁' : 'Open official event page'}
                 </a>
-              ) : null}
+              ))}
             </aside>
           </div>
         </div>

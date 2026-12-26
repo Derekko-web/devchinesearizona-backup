@@ -190,6 +190,11 @@ jobs:
 
       - name: Deploy exact SHA to VPS
         run: |
+          set -euo pipefail
+          if ! [[ "$DEPLOY_SHA" =~ ^[0-9a-f]{40}$ ]] || [ "$DEPLOY_SHA" != "$(git rev-parse HEAD)" ]; then
+            echo "Deployment requires the full SHA of the verified checkout." >&2
+            exit 1
+          fi
           ssh -i ~/.ssh/dev_key \
             -p "$VPS_PORT" \
             -o BatchMode=yes \
@@ -202,8 +207,9 @@ jobs:
           set -euo pipefail
 
           # Dev and production builds share 2 CPUs and no swap, so they never
-          # overlap. ops/deploy-prod/deploy-prod.sh takes the same lock.
-          exec 9>"$HOME/.chinesearizona-vps-build.lock"
+          # overlap. Match the trusted host setting used by deploy-prod.sh,
+          # including when the two release accounts have different homes.
+          exec 9>>"${VPS_BUILD_LOCK_FILE:-$HOME/.chinesearizona-vps-build.lock}"
           echo "Waiting for the VPS build lock."
           flock -w 1800 9
 
@@ -319,6 +325,31 @@ jobs:
             exit 1
           fi
 
+          directory_release_settings() {
+            local action="$1" record="$runtime_data_root/directory-releases/$2.json" values
+            if [ -f scripts/directory/release-settings.mjs ]; then
+              values="$(node scripts/directory/release-settings.mjs "$action" "$record")" || return 1
+            else
+              # Releases predating the mode gate used the hosted directory.
+              [ ! -e "$record" ] || return 1
+              if [ "$action" != restore ] && grep -qsE '^[[:space:]]*(export[[:space:]]+)?(DIRECTORY_SOURCE|SMOKE_EXPECTED_DIRECTORY_MODE|SMOKE_MIN_DIRECTORY_COUNT)[[:space:]]*=' .env.production.local .env.local .env.production .env; then
+                echo "This build cannot check the configured directory settings." >&2
+                return 1
+              fi
+              values='||'
+            fi
+            IFS='|' read -r DIRECTORY_SOURCE SMOKE_EXPECTED_DIRECTORY_MODE SMOKE_MIN_DIRECTORY_COUNT <<< "$values" || return 1
+            # An explicit empty value clears any stale PM2 reload environment.
+            export DIRECTORY_SOURCE SMOKE_EXPECTED_DIRECTORY_MODE SMOKE_MIN_DIRECTORY_COUNT
+          }
+
+          # Confirm the old record is usable while the previous selector is still
+          # checked out. A release before that selector has only the hosted default.
+          (
+            cd dev.chinesearizona.com/web
+            directory_release_settings restore "$previous_sha"
+          )
+
           git fetch origin main
           git fetch origin "$DEPLOY_SHA"
           latest_main_sha="$(git rev-parse origin/main)"
@@ -328,6 +359,8 @@ jobs:
           else
             git checkout --force --detach "$DEPLOY_SHA"
           fi
+
+          [ "$(git rev-parse HEAD)" = "$DEPLOY_SHA" ] || exit 1
 
           for generated_path in "${generated_data_paths[@]}"; do
             external_path="$runtime_data_root/${generated_path#dev.chinesearizona.com/web/}"
@@ -346,20 +379,42 @@ jobs:
           export ARTICLE_EN_TRANSLATION_CACHE_PATH="$runtime_data_root/data/article-ingest-staging/english-translation-cache.json"
           export ARTICLE_ZH_TRANSLATION_CACHE_PATH="$runtime_data_root/data/article-ingest-staging/chinese-translation-cache.json"
           export GENERATED_LOCAL_ARTICLES_PATH="$runtime_data_root/src/data/generated-local-articles.json"
-          npm ci
-          node scripts/arizona_radar/repair_current_article_images.cjs --strict
-          # tsconfig includes .next/dev/types, which only `next dev` writes. A
-          # stale copy still imports deleted routes and fails the type check.
-          # The production server never reads .next/dev.
-          rm -rf .next/dev
-          npm run build
+
+          # The production app serves the other city domains.
+          export SMOKE_SKIP_PUBLIC_DOMAINS=1
+          export GIT_SHA="$DEPLOY_SHA"
+          export NEXT_PUBLIC_GIT_SHA="$DEPLOY_SHA"
+          export NEXT_DEPLOYMENT_ID="$DEPLOY_SHA"
+          export SMOKE_EXPECTED_GIT_SHA="$DEPLOY_SHA"
+          BUILD_TIME="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+          export BUILD_TIME NEXT_PUBLIC_BUILD_TIME="$BUILD_TIME"
+
+          check_release() {
+            local actual
+            actual="$(git rev-parse HEAD)" || return 1
+            [ "$actual" = "$GIT_SHA" ] && [ -s .next/BUILD_ID ] &&
+              [ -f node_modules/next/dist/bin/next ] && [ -f ecosystem.config.cjs ] || return 1
+            case "$DIRECTORY_SOURCE" in
+              local|snapshot)
+                node scripts/directory/check-release.mjs >/dev/null 2>&1 || return 1
+                ;;
+            esac
+          }
+
+          # A repeat deploy is a read-only recheck, never a rebuild of the only
+          # recovery target. Use a fresh reviewed commit for configuration changes.
+          if [ "$previous_sha" = "$DEPLOY_SHA" ]; then
+            directory_release_settings activate "$DEPLOY_SHA"
+            check_release
+            npm run smoke:dev
+            exit 0
+          fi
 
           app_health_url="http://127.0.0.1:3002/api/health"
 
           # PM2 runs the app in fork mode, so a reload stops the old process
           # before the new one is listening and nginx answers 502 meanwhile.
-          # Wait until the new process serves the expected SHA. Smoke stays the
-          # pass/fail gate, so callers ignore a timeout here.
+          # Require the intended release before continuing to public smoke.
           wait_for_app_ready() {
             local expected_sha="$1"
             local attempt
@@ -377,63 +432,84 @@ jobs:
               sleep 2
             done
 
-            echo "App did not serve $expected_sha within 60 seconds; running smoke anyway." >&2
+            echo "App did not serve $expected_sha before the readiness deadline." >&2
             return 1
           }
 
-          export GIT_SHA="$DEPLOY_SHA"
-          export NEXT_PUBLIC_GIT_SHA="$DEPLOY_SHA"
-          export BUILD_TIME="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
-          export NEXT_PUBLIC_BUILD_TIME="$BUILD_TIME"
-          pm2 startOrReload ecosystem.config.cjs --only dev-chinesearizona --update-env 9>&-
-          pm2 save 9>&-
-          wait_for_app_ready "$DEPLOY_SHA" || true
-          # Older builds overwrote the runtime local article list with the radar
-          # store. Repair it once the new code serves, so the old server can't
-          # overwrite it again.
-          node scripts/arizona_radar/restore_local_articles_runtime.cjs || echo "Could not check the runtime local article list." >&2
-
-          # The city domains are served by the production app (#373), so the dev
-          # deploy only checks dev.chinesearizona.com.
-          export SMOKE_SKIP_PUBLIC_DOMAINS=1
-
-          rollback_to_previous_sha() {
-            if [ "$previous_sha" = "$DEPLOY_SHA" ]; then
-              echo "Smoke failed, but previous SHA matches deploy SHA; no rollback target is available." >&2
-              return 1
-            fi
-
-            echo "Smoke failed; rolling back to previous SHA $previous_sha." >&2
-            cd /var/www
-            git fetch origin "$previous_sha" || true
-            latest_main_sha="$(git rev-parse origin/main)"
-            if [ "$previous_sha" = "$latest_main_sha" ]; then
-              git checkout --force -B main "$previous_sha"
-              git branch --set-upstream-to=origin/main main
-            else
-              git checkout --force --detach "$previous_sha"
-            fi
-
-            cd /var/www/dev.chinesearizona.com/web
-            export GIT_SHA="$previous_sha"
-            export NEXT_PUBLIC_GIT_SHA="$previous_sha"
-            export BUILD_TIME="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
-            export NEXT_PUBLIC_BUILD_TIME="$BUILD_TIME"
-            # smoke-dev.mjs prefers SMOKE_EXPECTED_GIT_SHA over DEPLOY_SHA, which
-            # still names the failed deploy.
-            export SMOKE_EXPECTED_GIT_SHA="$previous_sha"
-            npm ci
-            rm -rf .next/dev
-            npm run build
-            pm2 startOrReload ecosystem.config.cjs --only dev-chinesearizona --update-env 9>&-
-            pm2 save 9>&-
-            wait_for_app_ready "$previous_sha" || true
-            npm run smoke:dev
+          # Bash disables errexit inside functions used as conditions. Test each
+          # prerequisite explicitly and never persist a process before smoke passes.
+          build_started=false
+          prepare_candidate() {
+            directory_release_settings prepare "$DEPLOY_SHA" || return 1
+            build_started=true
+            npm ci || return 1
+            node scripts/arizona_radar/repair_current_article_images.cjs --strict || return 1
+            # Stale development types can refer to routes removed in this release.
+            rm -rf .next/dev || return 1
+            npm run build || return 1
+            check_release || return 1
+            directory_release_settings record "$DEPLOY_SHA" || return 1
           }
 
-          if ! npm run smoke:dev; then
+          rollback_to_previous_sha() {
+            local restart="$1" actual
+            cd /var/www || return 1
+            latest_main_sha="$(git rev-parse origin/main)" || return 1
+            if [ "$previous_sha" = "$latest_main_sha" ]; then
+              git checkout --force -B main "$previous_sha" || return 1
+              git branch --set-upstream-to=origin/main main || return 1
+            else
+              git checkout --force --detach "$previous_sha" || return 1
+            fi
+            actual="$(git rev-parse HEAD)" || return 1
+            [ "$actual" = "$previous_sha" ] || return 1
+
+            cd /var/www/dev.chinesearizona.com/web || return 1
+            export GIT_SHA="$previous_sha"
+            export NEXT_PUBLIC_GIT_SHA="$previous_sha"
+            export NEXT_DEPLOYMENT_ID="$previous_sha"
+            BUILD_TIME="$(date -u '+%Y-%m-%dT%H:%M:%SZ')" || return 1
+            export BUILD_TIME NEXT_PUBLIC_BUILD_TIME="$BUILD_TIME"
+            export SMOKE_EXPECTED_GIT_SHA="$previous_sha"
+            directory_release_settings restore "$previous_sha" || return 1
+            if [ "$build_started" = true ]; then
+              npm ci || return 1
+              rm -rf .next/dev || return 1
+              npm run build || return 1
+            fi
+            check_release || return 1
+            if [ "$restart" = yes ]; then
+              pm2 startOrReload ecosystem.config.cjs --only dev-chinesearizona --update-env 9>&- || return 1
+              wait_for_app_ready "$previous_sha" || return 1
+              npm run smoke:dev || return 1
+              pm2 save 9>&- || return 1
+            fi
+          }
+
+          if ! prepare_candidate; then
+            echo "Candidate build or directory readiness failed before restart. Restoring the checkout." >&2
+            if ! rollback_to_previous_sha no; then
+              echo "Could not restore the previous checkout and build. Operator recovery required." >&2
+            fi
+            exit 1
+          fi
+
+          activate_candidate() {
+            pm2 startOrReload ecosystem.config.cjs --only dev-chinesearizona --update-env 9>&- || return 1
+            wait_for_app_ready "$DEPLOY_SHA" || return 1
+            # Repair only once the old server cannot overwrite the list again.
+            node scripts/arizona_radar/restore_local_articles_runtime.cjs || echo "Could not check the runtime local article list." >&2
+            npm run smoke:dev || return 1
+            pm2 save 9>&- || return 1
+          }
+
+          if ! activate_candidate; then
+            echo "Activation or smoke failed. Rolling back to previous SHA $previous_sha." >&2
             npm run loop:collect || true
-            rollback_to_previous_sha || true
+            if ! rollback_to_previous_sha yes; then
+              echo "Rollback failed. Check the serving release before retrying." >&2
+              exit 1
+            fi
             npm run loop:collect || true
             exit 1
           fi

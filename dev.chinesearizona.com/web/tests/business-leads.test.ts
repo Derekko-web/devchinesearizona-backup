@@ -57,6 +57,10 @@ const realEstateBusiness = {
   id: 'b-1',
   slug: 'elite-az-realty-team',
   name_en: 'Elite AZ Realty Team',
+  phone: '480-101-2222',
+  address: 'Business plaza',
+  website: 'https://business.test',
+  city: 'Gilbert',
   name_zh_tw: '亞利桑那菁英地產',
   status: 'live',
   owner_profile_id: null as string | null,
@@ -242,7 +246,7 @@ describe('recordBusinessContactClick', () => {
   it('stores one click per listing, action, visitor and day, without the raw address', async () => {
     const { leads, calls } = await loadLeads((call) => {
       if (call.table === 'businesses') {
-        return { data: { id: 'b-1' }, error: null };
+        return { data: realEstateBusiness, error: null };
       }
       return { data: [{ id: 'click-1' }], error: null };
     });
@@ -263,7 +267,7 @@ describe('recordBusinessContactClick', () => {
 
   it('reports a repeat click as not recorded', async () => {
     const { leads } = await loadLeads((call) =>
-      call.table === 'businesses' ? { data: { id: 'b-1' }, error: null } : { data: [], error: null }
+      call.table === 'businesses' ? { data: realEstateBusiness, error: null } : { data: [], error: null }
     );
 
     const result = await leads.recordBusinessContactClick({
@@ -273,6 +277,37 @@ describe('recordBusinessContactClick', () => {
     });
 
     expect(result).toEqual({ recorded: false });
+  });
+
+  it.each([
+    { status: 'suppressed' }, { status: 'pending_review' }, { status: 'stale' }, { phone: null }, { phone: '480-555-1111' },
+  ])('ignores a call for a non-public listing or a missing phone %o', async (override) => {
+    const { leads, calls } = await loadLeads(leadResolver({ ...realEstateBusiness, ...override }));
+    const result = await leads.recordBusinessContactClick({
+      businessSlug: realEstateBusiness.slug, action: 'call', visitorAddress: '203.0.113.7',
+    });
+    expect(result.recorded).toBe(false);
+    expect(calls.some((call) => call.table === 'business_contact_clicks')).toBe(false);
+  });
+
+  it('never counts a menu as an official website', async () => {
+    const { leads, calls } = await loadLeads(leadResolver({ ...realEstateBusiness, website: 'https://business.test/menu' }));
+    const result = await leads.recordBusinessContactClick({
+      businessSlug: realEstateBusiness.slug, action: 'website', visitorAddress: '203.0.113.7',
+    });
+    expect(result.recorded).toBe(false);
+    expect(calls.some((call) => call.table === 'business_contact_clicks')).toBe(false);
+  });
+
+  it('rejects direction events for listings that only serve a region', async () => {
+    const { leads, calls } = await loadLeads(
+      leadResolver({ ...realEstateBusiness, address: null, service_area_text: 'East Valley' })
+    );
+    const result = await leads.recordBusinessContactClick({
+      businessSlug: realEstateBusiness.slug, action: 'directions', visitorAddress: '203.0.113.7',
+    });
+    expect(result).toEqual({ recorded: false });
+    expect(calls.some((call) => call.table === 'business_contact_clicks')).toBe(false);
   });
 
   it('ignores clicks for listings that are not in the database', async () => {
@@ -300,6 +335,11 @@ describe('recordBusinessContactClick', () => {
     expect(again).toBe(first);
     expect(otherVisitor).not.toBe(first);
     expect(nextDay).not.toBe(first);
+    expect(first).toMatch(/^[a-f0-9]{64}$/);
+    expect(leads.buildContactClickDedupeKey('b-1', 'call', '203.0.113.7', new Date('2026-11-26T06:59:59Z'))).toBe(first);
+    expect(leads.buildContactClickDedupeKey('b-1', 'call', '203.0.113.7', new Date('2026-11-26T07:00:00Z'))).toBe(nextDay);
+    expect(leads.buildContactClickDedupeKey('b-2', 'call', '203.0.113.7', day)).not.toBe(first);
+    expect(leads.buildContactClickDedupeKey('b-1', 'website', '203.0.113.7', day)).not.toBe(first);
   });
 });
 
@@ -310,6 +350,11 @@ describe('lead counts', () => {
     // 05:00 UTC on Dec 1 is still Nov 30 in Arizona.
     expect(leads.startOfLeadMonth(new Date('2026-12-01T05:00:00Z')).toISOString()).toBe('2026-11-01T07:00:00.000Z');
     expect(leads.startOfLeadMonth(new Date('2026-12-01T08:00:00Z')).toISOString()).toBe('2026-12-01T07:00:00.000Z');
+  });
+
+  it('lets the dashboard distinguish a failed request from an empty month', async () => {
+    const { leads } = await loadLeads(() => ({ data: null, error: { message: 'outage' } }));
+    await expect(leads.getBusinessLeadCounts({ failOnError: true })).rejects.toThrow('unavailable');
   });
 
   it('maps the per-listing counts from the database function', async () => {

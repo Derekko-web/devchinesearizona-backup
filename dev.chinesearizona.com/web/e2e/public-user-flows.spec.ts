@@ -135,6 +135,41 @@ test.describe('directory on a phone', () => {
 });
 
 test.describe('directory discovery', () => {
+  for (const [path, width] of [['/business', 1280], ['/zh/business', 390]] as const) {
+    test(`selects city and distance in a single search on ${path}`, async ({ page, baseURL }) => {
+      const origin = new URL(baseURL!).origin;
+      await page.route('**/*', (route) =>
+        new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto(path);
+      const form = page.getByRole('search');
+      if (width < 1024) await form.getByRole('button', { name: '篩選', exact: true }).click();
+      const city = form.locator('select[name="city"]');
+      const sort = form.locator('select[name="sort"]');
+      const distance = sort.locator('option[value="distance"]');
+      await expect(distance).toBeDisabled();
+      await city.selectOption('Phoenix');
+      await expect(distance).toBeEnabled();
+      await sort.selectOption('distance');
+      await expect(distance).toHaveText(path.startsWith('/zh') ? '有座標優先' : 'Mapped first');
+      await expect(sort).toHaveAccessibleDescription(path.startsWith('/zh') ? /不使用您的位置/ : /Your location stays private/);
+      await city.selectOption('');
+      await expect(distance).toBeDisabled();
+      await expect(sort).toHaveValue('featured');
+      await sort.selectOption('newest');
+      await city.selectOption('Phoenix');
+      await city.selectOption('');
+      await expect(sort).toHaveValue('newest');
+      await city.selectOption('Phoenix');
+      await sort.selectOption('distance');
+      await form.getByRole('button', { name: width < 1024 ? '套用篩選' : 'Search', exact: true }).click();
+      await expect(page).toHaveURL(/sort=distance/);
+      expect(new URL(page.url()).searchParams.get('city')).toBe('Phoenix');
+      await expect(sort).toHaveValue('distance');
+      await expect(page.getByTestId('map-order-summary')).toBeVisible();
+    });
+  }
+
   test('searches, filters, and opens a business detail page', async ({ page }) => {
     await page.goto('/business');
 

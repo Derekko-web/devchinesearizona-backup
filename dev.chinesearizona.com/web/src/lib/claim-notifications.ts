@@ -62,8 +62,8 @@ export async function notifyAdminOfBusinessClaim(
     const email = buildClaimNotificationEmail(claim, options);
     await sendEmail({ to, subject: email.subject, text: email.text, replyTo: claim.email });
     return 'sent';
-  } catch (error) {
-    console.error('[claims] Unable to email the admin about a new claim:', error);
+  } catch {
+    console.error('[claims] Unable to email the admin about a new claim.');
     return 'failed';
   }
 }
