@@ -38,7 +38,43 @@ URLs. Other metros keep their own datasets. Do not use this mode to accept leads
    Run the repository's normal review and release workflow. Environment settings belong to the
    respective service manager. Never copy an export into a public directory or commit it.
 
-## Check the intended release mode
+## Configure the release checks
+
+Use the approved environment configuration for **each site independently**. Dev reads the
+web checkout's environment files. Production reads its own release directory, where
+`.env.local` links to production's `shared/.env.local`. Both use Next's production file order
+for the three keys below. The first definition of each key wins in `.env.production.local`,
+`.env.local`, `.env.production`, then `.env`. Check for higher-priority overrides before a
+cutover. The release scripts ignore inherited SSH settings for these keys. Use literal
+values, without variable expansion or shell commands.
+
+| Setting | Release behavior |
+| --- | --- |
+| `DIRECTORY_SOURCE` | Selects the runtime backend. Use `local` for PostgreSQL, `snapshot` for a reviewed export, or leave unset for hosted service. |
+| `SMOKE_EXPECTED_DIRECTORY_MODE` | Optional assertion of `local`, `snapshot` or `database`. Defaults to the configured source. A conflict stops deployment before restart. An assertion alone cannot enable local or snapshot mode. |
+| `SMOKE_MIN_DIRECTORY_COUNT` | Optional positive integer for the minimum number of visible Arizona listings. Without a mode, specifying only the count checks the hosted database. |
+
+With all three keys absent, legacy checks still apply. A release that predates the selector
+can run the legacy checks but cannot qualify a new source. Keep the existing protected
+release workflow and approvals. The job checks the deployed SHA as well as the approved
+directory settings. The other cities keep their existing checks.
+
+On a successful build the workflow records only the three validated settings in
+`directory-releases/<sha>.json` under that site's private runtime data root. Keep the
+record with the corresponding release through the rollback window. A cached production
+build whose settings have changed cannot be promoted again. Build a new reviewed SHA.
+Browser-visible settings such as a changed public origin also require a fresh build.
+
+Before changing source, verify the previous backend and its access settings will still work
+through the rollback window. The record contains no credentials, paths, data, or copies of
+the environment files. Retain the previous reviewed secret configuration separately. The
+automatic recovery and protected production rollback restore the previous source, mode and
+count from that build's record. A pre-selector release reverts to its hosted defaults.
+If other environment settings changed incompatibly, restore the matching private
+configuration through the approved environment procedure before rolling back. Confirm the
+restored SHA, health, directory count and account availability afterward.
+
+## Check the intended release mode manually
 
 Run these read-only checks from the web checkout against the reviewed candidate. Set
 `CANDIDATE_URL` to its origin and `REVIEWED_SHA` to the Git SHA baked into the build.
@@ -59,8 +95,9 @@ SMOKE_BASE_URL="${CANDIDATE_URL:?}" SMOKE_EXPECTED_GIT_SHA="${REVIEWED_SHA:?}" \
   SMOKE_SKIP_PUBLIC_DOMAINS=1 npm run smoke:dev
 ```
 
-Export the expected mode **in the process running the smoke script**. The plain Node command
-does not load Next.js environment files. An explicit `SMOKE_EXPECTED_DIRECTORY_MODE` wins
+For manual checks, export the expected mode **in the process running the smoke script**.
+The plain Node command does not load Next.js environment files.
+An explicit `SMOKE_EXPECTED_DIRECTORY_MODE` wins
 over an exported `DIRECTORY_SOURCE`. Without either variable, the script keeps the legacy
 checks and cannot certify the backend. Never infer the promotion target from the health
 response. Omit `SMOKE_SKIP_PUBLIC_DOMAINS` for the normal cross-domain release check.
