@@ -17,6 +17,7 @@ import {
 } from '@/lib/directory';
 import { isPaymentFilter, isSpokenLanguage, paymentLabels } from '@/lib/business-bilingual';
 import { directorySearchParams, type DirectorySearchParams } from '@/lib/directory-params';
+import { arizonaRepairHelp } from '@/lib/arizona-repair-help';
 import { isReadOnlyDirectory } from '@/lib/directory-mode';
 import { broadenDirectorySearch, searchCategorySuggestions } from '@/lib/directory-search';
 import { languageLabel, t } from '@/lib/i18n';
@@ -186,6 +187,7 @@ export async function DirectoryPageView({
   // categories. Recovery links change just the constraint they name.
   const context = { cityNamesZh: site.directory.cityNamesZh };
   const { withoutCity, withoutLanguage } = hasListings ? {} : broadenDirectorySearch(filters.q, context);
+  const repairHelp = !hasListings && site.key === 'arizona' ? arizonaRepairHelp(filters, context) : [];
   const recoveryLinks = [
     {
       label: locale === 'zh' ? '在全部城市搜尋' : 'Search all cities',
@@ -408,6 +410,24 @@ export async function DirectoryPageView({
                     {locale === 'zh' ? '」' : ''}
                   </Link>
                 ))}
+                {repairHelp.length > 0 ? (
+                  <section data-testid="repair-help" className="mt-5 border-t border-[#eadbca] pt-5 text-left">
+                    <h3 className="font-semibold text-[#30231c]">
+                      {locale === 'zh' ? '亞利桑那州官方修繕資訊' : 'Official Arizona home repair resources'}
+                    </h3>
+                    <ul className="mt-3 grid gap-3">
+                      {repairHelp.map((item) => (
+                        <li key={item.href} className="text-sm leading-6 text-[#6d584c]">
+                          <a className="inline-flex min-h-11 items-center font-semibold text-brand-700 underline underline-offset-4"
+                            href={item.href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">
+                            {item.title[locale]}<span aria-hidden="true" className="ml-1">↗</span>
+                          </a>
+                          <p>{item.detail[locale]}</p>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                ) : null}
               </div>
             ) : null}
 

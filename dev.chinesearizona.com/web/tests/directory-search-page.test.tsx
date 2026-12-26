@@ -76,6 +76,27 @@ describe('directory search page (#545)', () => {
     expect(html).toContain('href="/zh/business/category/medical"');
   });
 
+  it('separates state resources from paid listings and preserves explicit filters on empty repair searches', async () => {
+    const { DirectoryPageView } = await import('@/views/site-pages');
+    const { siteProfiles } = await import('@/lib/site-config');
+    const searchParams = { q: 'Tucson plumber', language: 'Cantonese' };
+    for (const locale of ['en', 'zh'] as const) {
+      const html = renderToStaticMarkup(await DirectoryPageView({ locale, searchParams }));
+      expect(html).toContain('data-testid="directory-no-results"');
+      expect(html).toContain('data-testid="repair-help"');
+      expect(html).toContain('/contractor-search');
+      expect(html).toContain('/Free-Emergency-Plumbing-Repairs');
+      expect(html).toContain('referrerPolicy="no-referrer"');
+      expect(html).toContain(locale === 'zh' ? '查詢亞利桑那州承包商執照' : 'Arizona contractor license lookup');
+      expect(html).toContain('language=Cantonese');
+      expect(html).not.toContain('data-contact-action=');
+    }
+    const otherSite = renderToStaticMarkup(await DirectoryPageView({ locale: 'en', site: siteProfiles.austin, searchParams }));
+    expect(otherSite).not.toContain('data-testid="repair-help"');
+    const otherService = renderToStaticMarkup(await DirectoryPageView({ locale: 'zh', searchParams: { q: '牙醫', city: 'Nowhere' } }));
+    expect(otherService).not.toContain('data-testid="repair-help"');
+  });
+
   it('finds Chinese queries and names cities in Chinese on Chinese pages', async () => {
     const { DirectoryPageView } = await import('@/views/site-pages');
     const html = renderToStaticMarkup(await DirectoryPageView({ locale: 'zh', searchParams: { q: '醫生' } }));
