@@ -40,9 +40,10 @@ export function cityContentUnavailableMetadata(
 export function publisherPageMetadata(
   locale: Locale,
   slug: PublisherPageSlug,
-  site: SiteProfile = defaultSiteProfile
+  site: SiteProfile = defaultSiteProfile,
+  paused = false
 ): Metadata {
-  const page = getPublisherPageCopy(slug, locale, site);
+  const page = getPublisherPageCopy(slug, locale, site, paused);
 
   return buildMetadata({
     title: `${page.title} | ${site.brandName}`,

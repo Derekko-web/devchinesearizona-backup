@@ -7,13 +7,16 @@ import {
   Store,
   SunMedium,
 } from 'lucide-react';
+import { getImageProps } from 'next/image';
 import Link from 'next/link';
 
+import { LocalGuideLinks } from '@/components/LocalGuideLinks';
 import { CategoryIcon } from '@/components/CategoryIcon';
 import { getLocalizedNewsArticlePath, getLocalizedNewsPath } from '@/lib/arizona-news';
 import { canServeArizonaOnlyContent } from '@/lib/arizona-only-routes';
 import { publicContactEmail } from '@/lib/contact-email';
 import { getBusinessCategories, getCurrentArticlesAsync } from '@/lib/content';
+import { isReadOnlyDirectory } from '@/lib/directory-mode';
 import { getDirectoryBusinesses } from '@/lib/directory';
 import { isIllustrationImageUrl } from '@/lib/directory-ai-replacements';
 import { localeLangAttribute, t } from '@/lib/i18n';
@@ -219,7 +222,7 @@ function HomeSectionHeading({
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="flex items-baseline gap-3">
         <h2 className="text-[1.72rem] font-semibold tracking-tight text-[#261b15] sm:text-[1.85rem]">{title}</h2>
-        <span className="text-[13px] leading-none text-[#8d7768]">{subtitle}</span>
+        <span className="text-[13px] leading-none text-[#705e52]">{subtitle}</span>
       </div>
 
       {href && hrefLabel ? (
@@ -415,6 +418,19 @@ export function buildHomeJsonLd(site: SiteProfile, locale: Locale): Array<Record
 
 export async function HomePageView({ locale, site = defaultSiteProfile }: HomePageViewProps) {
   const home = site.home;
+  const foreground = {
+    src: home.heroForegroundImageUrl,
+    alt: copy(locale, home.heroForegroundAlt.en, home.heroForegroundAlt.zh),
+    loading: 'eager',
+    decoding: 'async',
+  } as const;
+  const { alt: foregroundAlt, ...foregroundProps } = home.heroForegroundSize
+    ? getImageProps({
+        ...foreground,
+        ...home.heroForegroundSize,
+        sizes: '(min-width: 80rem) 24.2rem, (min-width: 46rem) 23.5rem, 52vw',
+      }).props
+    : foreground;
   const directoryIsLive = hasLiveDirectoryData(site);
   const newsIsLive = hasLiveNewsData(site);
   const canShowArizonaOnlyLinks = canServeArizonaOnlyContent(site);
@@ -471,7 +487,15 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
     .map((card, index) => {
       const listing = listingBySlug.get(card.slug);
       const photo = featuredCardPhoto(card, listing);
-      return { card, listing, photo, score: featuredCardScore(listing, photo), index };
+      const category = listing && categoryBySlug.get(listing.categorySlug);
+      const place = listing?.address || listing?.serviceAreaText || listing?.city || '';
+      const current = listing && site.key === 'arizona' ? {
+        ...card,
+        nameEn: listing.name.en, nameZh: listing.name.zh || listing.name.en,
+        categoryEn: category?.name.en || card.categoryEn, categoryZh: category?.name.zh || card.categoryZh,
+        line1En: place, line1Zh: place, line2En: '', line2Zh: '',
+      } : card;
+      return { card: current, listing, photo, score: featuredCardScore(listing, photo), index };
     })
     .sort((a, b) => b.score - a.score || a.index - b.index);
   const popularCategories = popularSearchSlugs
@@ -510,7 +534,7 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
           <div className="grid xl:grid-cols-[0.90fr_1.10fr]">
             <div className="relative z-20 flex flex-col justify-center px-6 py-6 sm:px-8 sm:py-7 xl:px-10 xl:py-7">
               <h1
-                className="max-w-[20.4ch] text-[3.1rem] leading-[0.91] [text-wrap:balance] tracking-[-0.05em] text-[#2c2019] sm:text-[3.38rem] xl:text-[3.76rem] [font-family:var(--font-display)] [font-weight:900]"
+                className="max-w-[20.4ch] text-[clamp(2.18rem,10.25vw,3.1rem)] leading-[0.99] sm:leading-[0.91] [text-wrap:balance] tracking-[-0.05em] text-[#2c2019] sm:text-[3.38rem] xl:text-[3.76rem] [font-family:var(--font-display)] [font-weight:900]"
                 style={{
                   WebkitTextStroke: '0.56px rgba(44, 32, 25, 0.58)',
                   textShadow: '0.015em 0 0 rgba(44, 32, 25, 0.3)',
@@ -519,11 +543,11 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
                 <HeadlineText text={copy(locale, home.headline.en, home.headline.zh)} />
               </h1>
 
-              <p className="mt-2.5 text-[1.45rem] font-semibold text-brand-600 sm:text-[1.55rem]">
+              <p className="mt-2.5 text-[1.08rem] font-semibold text-brand-600 sm:text-[1.55rem]">
                 {oppositeCopy(locale, home.kicker.en, home.kicker.zh)}
               </p>
 
-              <p className="mt-2 text-[0.95rem] leading-7 text-[#6c584d] lg:whitespace-nowrap">
+              <p className="mt-2 text-[0.95rem] leading-6 text-[#6c584d] lg:whitespace-nowrap">
                 {copy(locale, home.intro.en, home.intro.zh)}
               </p>
 
@@ -540,10 +564,11 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
                       <input
                         type="text"
                         name="q"
+                        aria-label={copy(locale, 'Search businesses or services', '搜尋商家、服務或關鍵字')}
                         placeholder={copy(locale, 'Search businesses or services', '搜尋商家、服務或關鍵字')}
                         className="w-full bg-transparent text-base font-medium text-[#3a2b23] outline-none placeholder:text-[#8f7a6d] md:text-[13px]"
                       />
-                      <span className="mt-1 block text-[11px] leading-none text-[#ab978a]">
+                      <span className="mt-1 block text-[11px] leading-none text-[#705e52]">
                         {oppositeCopy(locale, 'Search businesses, services, and keywords', '搜尋商家、服務與關鍵字')}
                       </span>
                     </span>
@@ -553,6 +578,7 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
                     <MapPin className="h-5 w-5 text-[#978272]" />
                     <select
                       name="city"
+                      aria-label={copy(locale, 'City', '城市')}
                       className="w-full bg-transparent pr-7 text-base font-medium text-[#3a2b23] outline-none md:text-sm"
                       defaultValue={home.defaultSearchCity}
                     >
@@ -576,7 +602,7 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
                     <Search className="h-4.5 w-4.5" />
                     <span className="flex flex-col items-start leading-none">
                       <span className="text-base font-semibold">{copy(locale, 'Search', '搜尋')}</span>
-                      <span className="mt-1 text-[10px] font-medium tracking-[0.08em] text-white/80">
+                      <span className="mt-1 text-[10px] font-medium tracking-[0.08em] text-white">
                         {oppositeCopy(locale, 'Search', '搜尋')}
                       </span>
                     </span>
@@ -590,18 +616,24 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
                   <span className="mx-2 text-[#c7ae9a]">/</span>
                   {oppositeCopy(locale, 'Popular discovery', '熱門發現')}
                 </p>
-                <div className="mt-3 flex flex-wrap gap-2">
+                <div className="mt-2 flex flex-wrap gap-1.5 sm:gap-2">
                   {popularCategories.map((category) => (
                     <Link
                       key={category.slug}
                       href={buildDirectoryHref(locale, { category: category.slug })}
-                      className="rounded-full bg-[#f3e8dc] px-3.5 py-1.5 text-[13px] font-medium text-[#5d4a3f] transition-colors hover:bg-[#efdfcd] hover:text-brand-600"
+                      className="rounded-full bg-[#f3e8dc] px-2 py-2.5 text-[13px] sm:px-3.5 font-medium text-[#5d4a3f] transition-colors hover:bg-[#efdfcd] hover:text-brand-600"
                     >
                       {t(category.name, locale)}
                     </Link>
                   ))}
                 </div>
               </div>
+
+              {canShowArizonaOnlyLinks ? (
+                <div className="mt-5 border-y border-[#e4d5c5] py-2 sm:hidden">
+                  <LocalGuideLinks locale={locale} />
+                </div>
+              ) : null}
 
               <div className="mt-5 grid gap-3 sm:grid-cols-3 sm:divide-x sm:divide-[#e7d8ca]">
                 <div className="flex items-start gap-3 sm:pr-3">
@@ -612,8 +644,10 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
                     </p>
                     <p className="text-[13px] font-medium text-[#3a2b23]">{copy(locale, 'Listed businesses', '收錄商家')}</p>
                     {/* Break only between words, never leaving 領 alone on a line (#603). */}
-                    <p className="text-xs text-[#8b786c] [word-break:keep-all] [overflow-wrap:anywhere]">
-                      {locale === 'zh' ? (
+                    <p className="text-xs text-[#705e52] [word-break:keep-all] [overflow-wrap:anywhere]">
+                      {site.key === 'arizona' && isReadOnlyDirectory()
+                        ? copy(locale, 'Browse by city', '可依城市瀏覽')
+                        : locale === 'zh' ? (
                         <>
                           業主可<wbr />免費<wbr />認領
                         </>
@@ -662,15 +696,13 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
 
               <div className="absolute -bottom-3 -right-4 z-20 w-[22.8rem] max-w-[52%] sm:w-[23.5rem] xl:w-[24.2rem]">
                 <img
-                  src={home.heroForegroundImageUrl}
-                  alt={copy(locale, home.heroForegroundAlt.en, home.heroForegroundAlt.zh)}
+                  {...foregroundProps}
+                  alt={foregroundAlt}
                   className={
                     home.heroForegroundTransparent
                       ? 'block w-full'
                       : 'block aspect-[1.42] w-full rounded-[28px] border border-[#e8d7c6] object-cover shadow-[0_18px_42px_-26px_rgba(74,48,29,0.42)]'
                   }
-                  loading="eager"
-                  decoding="async"
                 />
 
                 <div className="absolute bottom-[12%] left-[9%] inline-flex items-center gap-2.5 rounded-[22px] border border-[#e8d7c6] bg-[#fff9f0] px-3.5 py-2 shadow-[0_16px_30px_-20px_rgba(74,48,29,0.34)]">
@@ -690,6 +722,12 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
             </div>
           </div>
         </section>
+
+        {canShowArizonaOnlyLinks ? (
+          <div className="hidden border-b border-[#dccbbb] bg-[#fffaf3] px-4 py-3 sm:block">
+            <LocalGuideLinks locale={locale} />
+          </div>
+        ) : null}
 
         <section className="overflow-hidden border-b border-[#dccbbb] bg-[#fcf8f1]">
           <div className="grid xl:grid-cols-[1.24fr_0.86fr]">
@@ -718,7 +756,9 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
                 title={copy(locale, 'Explore by Neighborhood', '按社區探索')}
                 subtitle={oppositeCopy(locale, 'Explore by Neighborhood', '按社區探索')}
                 href={withLocale(locale, '/business')}
-                hrefLabel={copy(locale, 'View map', '查看地圖')}
+                hrefLabel={site.key === 'arizona'
+                  ? copy(locale, 'Browse by city', '依城市瀏覽')
+                  : copy(locale, 'View map', '查看地圖')}
               />
 
               <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -743,7 +783,7 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
                   >
                     <span className="flex flex-col leading-none">
                       <span className="text-[13px] font-semibold">{copy(locale, 'Explore all areas', '探索所有區域')}</span>
-                      <span className="mt-1 text-[11px] text-[#8d7768]">
+                      <span className="mt-1 text-[11px] text-[#705e52]">
                         {oppositeCopy(locale, 'Explore all areas', '探索所有區域')}
                       </span>
                     </span>
@@ -808,7 +848,7 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
                       </div>
                       <div>
                         <p className="text-[13px] font-semibold leading-tight text-[#30241d]">{copy(locale, tile.labelEn, tile.labelZh)}</p>
-                        <p className="mt-1 text-[11px] leading-tight text-[#8a776a]">{oppositeCopy(locale, tile.labelEn, tile.labelZh)}</p>
+                        <p className="mt-1 text-[11px] leading-tight text-[#705e52]">{oppositeCopy(locale, tile.labelEn, tile.labelZh)}</p>
                       </div>
                     </Link>
                   );
@@ -848,7 +888,7 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
                   >
                     <span className="flex flex-col items-start leading-none">
                       <span>{copy(locale, 'Explore Relocation Guide', '查看搬家指南')}</span>
-                      <span className="mt-1 text-[10px] font-medium tracking-[0.06em] text-white/80">
+                      <span className="mt-1 text-[10px] font-medium tracking-[0.06em] text-white">
                         {oppositeCopy(locale, 'Explore Relocation Guide', '查看搬家指南')}
                       </span>
                     </span>

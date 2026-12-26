@@ -4,7 +4,9 @@ import {
   buildSmokeChecks,
   extractDeployIds,
   extractDirectoryCounts,
+  pinnedCityChecks,
   runSmokeCheck,
+  runSmokeChecks,
 } from '../scripts/smoke-dev.mjs';
 
 function textResponse(body, init = {}) {
@@ -154,5 +156,241 @@ describe('deploy smoke script', () => {
 
     expect(result.ok).toBe(true);
     expect(result.locationPath).toBe('/business');
+  });
+});
+
+describe('separately routed city smoke', () => {
+  const env = {
+    SMOKE_CITY_ROUTING: 'separate',
+    SMOKE_EXPECTED_GIT_SHA: 'a'.repeat(40),
+    SMOKE_AUSTIN_GIT_SHA: 'b'.repeat(40),
+    SMOKE_LOS_ANGELES_GIT_SHA: 'c'.repeat(40),
+    SMOKE_SF_BAY_GIT_SHA: 'd'.repeat(40),
+  };
+  const pins = {
+    'https://chineseaustin.com': env.SMOKE_AUSTIN_GIT_SHA,
+    'https://chineselosangeles.com': env.SMOKE_LOS_ANGELES_GIT_SHA,
+    'https://chinesesfbay.com': env.SMOKE_SF_BAY_GIT_SHA,
+  };
+  const checks = pinnedCityChecks(env);
+  const options = { expectedGitSha: env.SMOKE_EXPECTED_GIT_SHA, timeoutMs: 1000, userAgent: 'test' };
+
+  it('requires explicit full pins and never treats a missing or disabled peer as a pass', () => {
+    for (const overrides of [
+      { SMOKE_CITY_ROUTING: 'shared' }, { SMOKE_CITY_ROUTING: 'typo' },
+      { SMOKE_EXPECTED_GIT_SHA: '' }, { SMOKE_AUSTIN_GIT_SHA: undefined },
+      { SMOKE_LOS_ANGELES_GIT_SHA: 'abc1234' }, { SMOKE_SF_BAY_GIT_SHA: 'z'.repeat(40) },
+      { SMOKE_SKIP_PUBLIC_DOMAINS: '1' }, { SMOKE_LOS_ANGELES_URL: 'https://chineseaustin.com' },
+    ]) {
+      expect(() => buildSmokeChecks({ ...env, ...overrides })).toThrow();
+    }
+  });
+
+  it('runs every existing city route at the approved origin with its own expected revision', async () => {
+    expect(checks).toHaveLength(21);
+    const reported = await runSmokeChecks({
+      env, checks, fetchImpl: async (url, init) => {
+        expect(init.redirect).toBe('manual');
+        const request = new URL(url);
+        const check = checks.find((entry) => entry.path === request.pathname && entry.origin === request.origin);
+        if (check.kind === 'redirect') return textResponse('', { status: 308, headers: { location: '/business' } });
+        return textResponse(
+          `<html data-dpl-id="${pins[request.origin]}">${check.requiredText.join(' ')} Showing 1-24 of 219</html>`,
+          { headers: { 'content-type': check.expectedContentType || 'text/html' } }
+        );
+      },
+    });
+    expect(reported.summary).toEqual({ failed: 0, passed: 21, total: 21 });
+    const all = buildSmokeChecks(env);
+    expect(all.filter((check) => check.pinnedCitySha)).toEqual(checks);
+    expect(all.filter((check) => !check.pinnedCitySha)).toEqual(buildSmokeChecks({ SMOKE_SKIP_PUBLIC_DOMAINS: '1' }));
+    for (const [origin, pin] of Object.entries(pins)) {
+      const peer = reported.results.filter((result) => result.url.startsWith(origin + '/'));
+      expect(peer).toHaveLength(7);
+      expect(peer.every((result) => result.expectedGitSha === pin)).toBe(true);
+      expect(peer.filter((result) => result.deployIds)).toHaveLength(4);
+    }
+  });
+
+  it('rejects stale, mixed, skipped or cross-city content for each of the three sites', async () => {
+    for (const [origin, pin] of Object.entries(pins)) {
+      const route = (path) => checks.find((check) => check.origin === origin && check.path === path);
+      const home = route('/');
+      const evaluate = async (check, response) => {
+        const result = await runSmokeCheck(check, { ...options, fetchImpl: async () => response });
+        expect(result.ok).toBe(false);
+      };
+      const brand = home.requiredText[0];
+      await evaluate(home, textResponse(brand));
+      await evaluate(home, textResponse(`<html data-dpl-id="${env.SMOKE_EXPECTED_GIT_SHA}">${brand}</html>`));
+      await evaluate(home, textResponse(`<html data-dpl-id="${pin}">${brand} ?dpl=${env.SMOKE_EXPECTED_GIT_SHA}</html>`));
+      await evaluate(home, textResponse(`${brand} ?dpl=${pin}9`));
+      await evaluate(home, textResponse(`<html data-dpl-id="${pin}">ChineseArizona</html>`));
+      await evaluate(home, textResponse('', { status: 302, headers: { location: 'https://chinesearizona.com' } }));
+      await evaluate(route('/directory'), textResponse('', {
+        status: 308, headers: { location: 'https://chinesearizona.com/business' },
+      }));
+    }
+  });
+});
+
+describe('Arizona release mode checks', () => {
+  const passing = { ok: true, required: true };
+  const paused = { ok: false, required: false };
+  const common = { ok: true, gitSha: 'release', buildTime: '2026-06-03T23:32:58Z' };
+  const local = {
+    ...common,
+    mode: 'local',
+    readOnly: false,
+    checks: { postgres: passing, writes: passing, accountService: passing },
+  };
+  const snapshot = {
+    ...common,
+    mode: 'snapshot',
+    readOnly: true,
+    snapshot: { generatedAt: new Date().toISOString(), rows: 1 },
+    checks: { publicSnapshot: passing, writes: paused },
+  };
+  const options = { expectedGitSha: 'release', timeoutMs: 1000, userAgent: 'test' };
+
+  function checkById(env, id) {
+    return buildSmokeChecks(env).find((check) => check.id === 'dev:' + id);
+  }
+
+  function health(body, env = { DIRECTORY_SOURCE: 'local' }) {
+    return runSmokeCheck(checkById(env, 'health'), {
+      ...options, fetchImpl: async () => Response.json(body),
+    });
+  }
+
+  it('retains the legacy route set and accepts health without source metadata by default', async () => {
+    expect(buildSmokeChecks({ SMOKE_SKIP_PUBLIC_DOMAINS: '1' })).toHaveLength(9);
+    expect((await health(common, {})).ok).toBe(true);
+    expect((await health(common)).ok).toBe(false);
+  });
+
+  it('prioritizes the stated promotion target and rejects invalid gate configuration', async () => {
+    const env = { DIRECTORY_SOURCE: 'snapshot', SMOKE_EXPECTED_DIRECTORY_MODE: 'local' };
+    expect(await health(local, env)).toMatchObject({ ok: true, mode: 'local', readOnly: false });
+    expect((await health(snapshot, env)).errors).toContain('Directory mode snapshot does not match expected local');
+    expect(() => buildSmokeChecks({ DIRECTORY_SOURCE: 'snapsh0t' })).toThrow(/directory mode/);
+    for (const value of ['0', '-1', '1.5', 'NaN']) {
+      expect(() => buildSmokeChecks({ ...env, SMOKE_MIN_DIRECTORY_COUNT: value })).toThrow(/positive integer/);
+    }
+  });
+
+  it.each([
+    ['read-only', { readOnly: true }],
+    ['missing readOnly', { readOnly: undefined }],
+    ['mode mismatch', { mode: 'database' }],
+    ['missing writes', { checks: { postgres: passing } }],
+    ['paused writes', { checks: { postgres: passing, writes: paused } }],
+    ['optional writes', { checks: { postgres: passing, writes: { ok: true, required: false } } }],
+    ['missing postgres', { checks: { writes: passing } }],
+    ['failed postgres', { checks: { postgres: { ok: false, required: true }, writes: passing } }],
+    ['missing account check', { checks: { postgres: passing, writes: passing } }],
+    ['optional account check', { checks: { ...local.checks, accountService: { ok: true, required: false } } }],
+    ['disabled accounts', { checks: { ...local.checks, accountService: paused } }],
+    ['required account outage', {
+      checks: { ...local.checks, accountService: { ok: false, required: true } },
+    }],
+  ])('rejects a falsely healthy local deployment with %s', async (_reason, overrides) => {
+    expect((await health({ ...local, ...overrides })).ok).toBe(false);
+  });
+
+  it('requires the hosted database probes for an explicit hosted recovery', async () => {
+    const env = { SMOKE_EXPECTED_DIRECTORY_MODE: 'database' };
+    const hosted = { ...common, mode: 'database', readOnly: false };
+    expect((await health(hosted, env)).ok).toBe(false);
+    const checks = { supabasePublic: passing, supabaseReachable: passing };
+    expect((await health({ ...hosted, checks }, env)).ok).toBe(true);
+  });
+
+  it.each([
+    ['read-write', { readOnly: false }],
+    ['writable probe', { checks: { ...snapshot.checks, writes: passing } }],
+    ['missing pause', { checks: { publicSnapshot: passing } }],
+    ['missing probe', { checks: { writes: paused } }],
+    ['missing metadata', { snapshot: null }],
+    ['zero rows', { snapshot: { ...snapshot.snapshot, rows: 0 } }],
+    ['invalid date', { snapshot: { rows: 1, generatedAt: 'bad' } }],
+    ['missing time', { snapshot: { rows: 1, generatedAt: new Date().toISOString().slice(0, 10) } }],
+    ['expired', { snapshot: { rows: 1, generatedAt: new Date(Date.now() - 31 * 86_400_000).toISOString() } }],
+    ['future date', { snapshot: { rows: 1, generatedAt: new Date(Date.now() + 600_000).toISOString() } }],
+  ])('rejects an invalid snapshot despite HTTP 200 and ok=true (%s)', async (_reason, overrides) => {
+    const result = await health({ ...snapshot, ...overrides }, { DIRECTORY_SOURCE: 'snapshot' });
+    expect(result.ok).toBe(false);
+  });
+
+  it('checks rendered counts and the paused banner in both languages without weakening city checks', async () => {
+    const env = { DIRECTORY_SOURCE: 'snapshot', SMOKE_MIN_DIRECTORY_COUNT: '2' };
+    const city = buildSmokeChecks(env).find((check) => check.id === 'ChineseAustin:business-directory');
+    expect(city.minDirectoryCount).toBe(200);
+    expect(extractDirectoryCounts('Showing 1-9 of 20 Showing 1-24 of 1 Showing 1-0 of 0')).toEqual([]);
+    for (const [id, count, notice] of [
+      ['business-directory', 'Showing 1-1 of 1', 'Account changes are paused.'],
+      ['chinese-business-directory', '顯示 1-1，共 1 筆', '帳號與資料更新暫停'],
+    ]) {
+      const html = '<main data-dpl-id="release">ChineseArizona ' + count + '</main>';
+      const run = (config, body) => runSmokeCheck(checkById(config, id), {
+        ...options, fetchImpl: async () => textResponse(body),
+      });
+      expect((await run(env, html)).errors).toContain('Missing required text: ' + notice);
+      expect((await run(env, html + notice)).errors).toContain('Directory count 1 is below required minimum 2');
+      expect((await run({ DIRECTORY_SOURCE: 'local' }, html + notice)).errors)
+        .toContain('Found forbidden text: ' + notice);
+    }
+  });
+
+  it('accepts a one-row staged snapshot with retryable, non-mutating pause checks', async () => {
+    const env = {
+      SMOKE_BASE_URL: 'https://dev.example.com',
+      SMOKE_SKIP_PUBLIC_DOMAINS: '1',
+      SMOKE_EXPECTED_DIRECTORY_MODE: 'snapshot',
+    };
+    const fetchImpl = async (url, init) => {
+      expect(init.method ?? 'GET').toBe('GET');
+      const path = new URL(url).pathname;
+      const headers = { 'retry-after': '120' };
+      switch (path) {
+        case '/en':
+        case '/directory':
+          return textResponse('', { status: 308, headers: { location: path === '/en' ? '/' : '/business' } });
+        case '/api/health':
+          return Response.json(snapshot);
+        case '/add-business':
+          return textResponse('Accounts and listing changes are paused', {
+            status: 503, headers: { ...headers, 'content-type': 'text/html' },
+          });
+        case '/api/directory/inquiries':
+          return Response.json({ ok: false, message: 'Directory changes are paused.' }, { status: 503, headers });
+        case '/robots.txt':
+          return new Response('Sitemap: https://dev.example.com/sitemap.xml');
+        case '/sitemap.xml':
+          return textResponse('/business', { headers: { 'content-type': 'application/xml' } });
+        default:
+          return textResponse('<main data-dpl-id="release">ChineseArizona ' + (
+            path === '/zh/business' ? '顯示 1-1，共 1 筆 帳號與資料更新暫停' : 'Showing 1-1 of 1 Account changes are paused.'
+          ) + '</main>');
+      }
+    };
+    const report = await runSmokeChecks({ env, fetchImpl, ...options });
+    expect(report.results.filter((result) => !result.ok)).toEqual([]);
+    expect(report.summary).toEqual({ total: 12, passed: 12, failed: 0 });
+  });
+
+  it('distinguishes an intentional pause from a generic outage or an open write surface', async () => {
+    const check = checkById({ DIRECTORY_SOURCE: 'snapshot' }, 'paused-inquiries');
+    const body = { ok: false, message: 'Directory changes are paused.' };
+    const headers = { 'retry-after': '60' };
+    for (const response of [
+      Response.json(body, { status: 503 }),
+      Response.json(body, { status: 200, headers }),
+      Response.json({ ...body, ok: true }, { status: 503, headers }),
+      textResponse('Service unavailable', { status: 503, headers }),
+    ]) {
+      const result = await runSmokeCheck(check, { ...options, fetchImpl: async () => response });
+      expect(result.ok).toBe(false);
+    }
   });
 });

@@ -82,6 +82,21 @@ describe('claim page opened from a listing', () => {
     expect(html).not.toContain('快速核准');
   });
 
+  it.each([
+    ['en', 'Sign in to claim', 'What happens next', 'Send the claim', 'Manage your listing'],
+    ['zh', '登入以認領', '接下來會怎樣', '送出認領', '管理你的商家頁面'],
+  ] as const)('keeps one ordered walkthrough below the signed-out prompt in %s', async (locale, signIn, heading, send, manage) => {
+    const html = await render(locale, claimParams);
+    const start = html.indexOf(signIn);
+    expect(start).toBeGreaterThan(-1);
+    expect(html.split(heading)).toHaveLength(2);
+    expect(html.indexOf(heading)).toBeGreaterThan(start);
+    const steps = html.split(heading)[1].split('</ol>')[0];
+    expect(steps.match(/<li /g)).toHaveLength(2);
+    expect(steps.indexOf(send)).toBeGreaterThan(-1);
+    expect(steps.indexOf(manage)).toBeGreaterThan(steps.indexOf(send));
+  });
+
   it('signed in: the form is titled with the business and names the listing instead of asking again (#615)', async () => {
     authMock.mockReturnValue({ user: { email: 'owner@example.com', user_metadata: {} }, isLoading: false });
     const html = await render('en', claimParams);

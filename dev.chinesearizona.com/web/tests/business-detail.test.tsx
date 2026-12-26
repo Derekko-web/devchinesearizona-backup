@@ -67,6 +67,34 @@ describe('BusinessDetailPageView', () => {
     expect(html).not.toContain('https://chinesearizona.com/business/lunasia-dim-sum-house-alhambra');
   });
 
+  it.each(['en', 'zh'] as const)('describes an Arizona service area without routing to an unconfirmed point in %s', async (locale) => {
+    const directory = await import('@/lib/directory');
+    const { BusinessDetailPageView } = await import('@/views/site-pages');
+    const slug = 'grace-tung-gilbert';
+    const business = await directory.getDirectoryBusinessBySlug(slug);
+    expect(business).toBeDefined();
+    const spy = vi.spyOn(directory, 'getDirectoryBusinessBySlug').mockResolvedValue({
+      ...business!, address: undefined, serviceAreaText: 'East Valley', coordinates: { lat: 33, lng: -111 },
+    });
+    try {
+      const html = renderToStaticMarkup(await BusinessDetailPageView({ locale, slug }));
+      expect(html).toContain('data-testid="listing-area"');
+      expect(html).toContain(locale === 'zh' ? '服務範圍' : 'Service area');
+      expect(html).toContain('"areaServed":"East Valley"');
+      expect(html).not.toContain('data-testid="listing-location"');
+      // Related listings have their own contact links below the primary profile.
+      const primary = html.split('data-contact-business="')[1];
+      expect(primary).toMatch(/^grace-tung-gilbert"/);
+      expect(primary).toContain('data-testid="listing-area"');
+      expect(primary).not.toContain('data-contact-action="directions"');
+      expect(html).not.toContain('"geo":');
+      expect(html).not.toContain('"streetAddress":');
+      expect(primary).toContain('data-contact-action="call"');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('shows the full description once, in the About section, not again in the top section', async () => {
     const [{ BusinessDetailPageView }, { siteProfiles }, { getDirectoryBusinessBySlug }] = await Promise.all([
       import('@/views/site-pages'),
@@ -115,6 +143,28 @@ describe('BusinessDetailPageView', () => {
       expect(en).toContain('Accepts WeChat Pay');
       expect(en).toContain('"knowsLanguage":["Cantonese","Mandarin","English"]');
       expect(en).toContain('"paymentAccepted":"WeChat Pay, Alipay"');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('discloses paid placement in either language without adding an editor pick', async () => {
+    const directory = await import('@/lib/directory');
+    const { siteProfiles } = await import('@/lib/site-config');
+    const { BusinessDetailPageView } = await import('@/views/site-pages');
+    const site = siteProfiles['los-angeles'];
+    const slug = 'lunasia-dim-sum-house-alhambra';
+    const sample = await directory.getDirectoryBusinessBySlug(slug, { site });
+    const spy = vi.spyOn(directory, 'getDirectoryBusinessBySlug').mockResolvedValue({
+      ...sample!, featured: false, sponsored: true, paidPlans: ['sponsored-category'],
+    });
+    try {
+      const en = renderToStaticMarkup(await BusinessDetailPageView({ locale: 'en', slug, site }));
+      const zh = renderToStaticMarkup(await BusinessDetailPageView({ locale: 'zh', slug, site }));
+      expect(en).toContain('Sponsored listing');
+      expect(zh).toContain('贊助刊登');
+      expect(en).not.toContain('>Featured</span>');
+      expect(zh).not.toContain('>精選</span>');
     } finally {
       spy.mockRestore();
     }

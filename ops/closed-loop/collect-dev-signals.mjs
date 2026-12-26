@@ -2,6 +2,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -12,9 +13,9 @@ import { evaluatePm2Health, pm2ProcessState } from './pm2-health.mjs';
 import {
   PROD_PROCESS_NAME,
   prodAccessLogFindings,
-  prodFindingKeys,
   prodPm2Findings,
   prodRuntimeLogFindings,
+  prodScope,
   prodSettings,
   prodSmokeFindings,
   prodSmokeRoutes,
@@ -52,6 +53,7 @@ const labels = {
 const requiredRoutes = ['/', '/en', '/zh', '/directory', '/arizona-news', '/api/health'];
 
 loadEnvFile(process.env.CLOSED_LOOP_ENV || resolve(__dirname, '.env'));
+const production = prodScope();
 
 const githubToken =
   process.env.CLOSED_LOOP_GITHUB_TOKEN || process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
@@ -268,7 +270,9 @@ function collectAccessLogFindings() {
 
 function collectRuntimeLogFindings() {
   const pm2ErrorLog =
-    process.env.CLOSED_LOOP_PM2_ERROR_LOG || '/home/derek/.pm2/logs/dev-chinesearizona-error.log';
+    process.env.CLOSED_LOOP_PM2_ERROR_LOG || (production.privateChecks
+      ? '/home/derek/.pm2/logs/dev-chinesearizona-error.log'
+      : resolve(process.env.PM2_HOME || resolve(homedir(), '.pm2'), 'logs/dev-chinesearizona-error.log'));
   const stateFile =
     process.env.CLOSED_LOOP_PM2_ERROR_LOG_STATE_FILE ||
     resolve(APP_ROOT, 'logs/closed-loop-runtime-log-state.json');
@@ -387,6 +391,10 @@ async function collectProdFindings() {
   const smokeResults = await Promise.all(
     prodSmokeRoutes.map((path) => smokeCheck(path, settings.baseUrl))
   );
+  const smoke = prodSmokeFindings(smokeResults, { baseUrl: settings.baseUrl });
+  if (!production.privateChecks) {
+    return smoke.map((item) => ({ ...item, source: settings.baseUrl }));
+  }
 
   const pm2State = readJsonFile(settings.pm2StateFile) ?? {};
   const pm2 = prodPm2Findings(run('pm2', ['jlist']), {
@@ -414,7 +422,7 @@ async function collectProdFindings() {
   }
 
   return [
-    ...prodSmokeFindings(smokeResults, { baseUrl: settings.baseUrl }),
+    ...smoke,
     ...pm2.findings,
     ...prodAccessLogFindings(accessLines, {
       threshold: Number(process.env.CLOSED_LOOP_5XX_THRESHOLD || 5),
@@ -482,7 +490,7 @@ const knownKeys = [
   'smoke',
   'stale-radar-store',
   'stale-sunbird-sync',
-  ...prodFindingKeys,
+  ...production.keys,
 ];
 
 const findings = [
