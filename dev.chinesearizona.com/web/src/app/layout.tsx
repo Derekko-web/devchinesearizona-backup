@@ -16,7 +16,7 @@ import { getLinkableCategorySlugs } from '@/lib/metro-categories';
 import { isSiteNewsFresh } from '@/lib/news-freshness.server';
 import { getCurrentSiteProfile } from '@/lib/site-config.server';
 
-const adSenseClientId = getAdSenseClientId();
+const configuredAdSenseClientId = getAdSenseClientId();
 const iconVersion = '20260423b';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -48,7 +48,9 @@ export default async function RootLayout({
   const site = await getCurrentSiteProfile();
   const readOnly = site.key === 'arizona' && isReadOnlyDirectory();
   const snapshot = readOnly ? getSnapshotInfo() : null;
-  const pageLocale = (await headers()).get(PAGE_LOCALE_HEADER) === 'zh' ? 'zh' : 'en';
+  const requestHeaders = await headers();
+  const pageLocale = requestHeaders.get(PAGE_LOCALE_HEADER) === 'zh' ? 'zh' : 'en';
+  const adSenseClientId = requestHeaders.get('x-account-page') === '1' ? null : configuredAdSenseClientId;
   // News stays reachable by URL, but is linked only while it has a recent story.
   const newsIsFresh = await isSiteNewsFresh(site);
   // The footer links only categories with 3+ public listings (#562).

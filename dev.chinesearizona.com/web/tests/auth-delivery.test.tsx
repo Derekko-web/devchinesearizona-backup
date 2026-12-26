@@ -41,6 +41,7 @@ function location(response: Response) {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv('DIRECTORY_SOURCE', 'local');
+  vi.stubEnv('NEXT_PUBLIC_AUTH_ORIGIN', 'http://localhost:3000');
   vi.stubEnv('AUTH_EMAIL_DELIVERY', '');
   vi.stubEnv('AUTH_GOOGLE_LOGIN', '');
   vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'http://127.0.0.1:51000');
@@ -88,7 +89,7 @@ describe('auth capabilities and feedback', () => {
     expect(first.href).toBe(second.href);
     expect(first.searchParams.get('message')).not.toContain('Google');
     expect(resend).toHaveBeenCalledWith({
-      type: 'signup', email: 'owner@shop.test', options: { emailRedirectTo: 'http://localhost:3000' + next },
+      type: 'signup', email: 'owner@shop.test', options: { emailRedirectTo: 'http://localhost:3000/zh/auth/join?complete=1&next=' + encodeURIComponent(next) },
     });
   });
 

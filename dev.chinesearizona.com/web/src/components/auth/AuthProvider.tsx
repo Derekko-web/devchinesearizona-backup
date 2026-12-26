@@ -65,7 +65,8 @@ export function AuthProvider({ children, disabled = false }: { disabled?: boolea
           setCookieUser(nextSession?.user ?? null);
           setIsLoading(false);
 
-          if (nextSession) {
+          // Interactive sign-in and confirmation await their own cookie writes.
+          if (nextSession && event === 'TOKEN_REFRESHED') {
             void persistServerSession(nextSession).catch(() => {});
           } else if (event === 'SIGNED_OUT') {
             void clearServerSession().catch(() => {});
@@ -90,6 +91,7 @@ export function AuthProvider({ children, disabled = false }: { disabled?: boolea
         setCookieUser(nextSession?.user ?? null);
 
         if (nextSession) {
+          // Restore a still-valid browser session if the HTTP-only cookies expired.
           void persistServerSession(nextSession).catch(() => {});
         } else {
           const response = await fetch('/api/auth/session', {

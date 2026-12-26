@@ -1,7 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
 
-import { authMailUnavailable, buildJoinPath, buildPostAuthRedirectUrl, pendingSignupMessage, sanitizeAuthRedirect } from '@/lib/auth';
+import { authMailUnavailable, buildAuthCompleteUrl, buildJoinPath, buildPostAuthRedirectUrl, pendingSignupMessage, sanitizeAuthRedirect } from '@/lib/auth';
 import { authLoginOptions } from '@/lib/auth-login-options';
 import { resolveLocale } from '@/lib/i18n';
 import { checkRateLimit } from '@/lib/rate-limit';
@@ -95,7 +95,7 @@ export async function POST(request: NextRequest) {
     }
   );
 
-  const emailRedirectTo = buildPostAuthRedirectUrl(baseUrl, locale, nextPath);
+  const emailRedirectTo = buildAuthCompleteUrl(baseUrl, locale, 'join', nextPath);
 
   if (resend) {
     const { error } = await supabase.auth.resend({

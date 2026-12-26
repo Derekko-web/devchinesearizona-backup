@@ -63,7 +63,14 @@ function publicRequestOrigin(request: Pick<NextRequest, 'headers' | 'nextUrl'>):
 function nextWithPageLocale(request: NextRequest): NextResponse {
   const headers = new Headers(request.headers);
   headers.set(PAGE_LOCALE_HEADER, localeFromPath(request.nextUrl.pathname));
-  return NextResponse.next({ request: { headers } });
+  const accountPage = /^\/(?:zh\/)?auth(?:\/|$)/.test(request.nextUrl.pathname);
+  headers.set('x-account-page', accountPage ? '1' : '0');
+  const response = NextResponse.next({ request: { headers } });
+  if (accountPage) {
+    response.headers.set('Referrer-Policy', 'no-referrer');
+    response.headers.set('Cache-Control', 'private, no-store');
+  }
+  return response;
 }
 
 export function shouldEmitNoIndexHeader(host?: string | null): boolean {

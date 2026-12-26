@@ -124,6 +124,8 @@ export function ResetPasswordPageClient({
   const canRequest = isConfigured && emailDelivery;
   const [isBusy, setIsBusy] = useState(false);
   const [isRecoveryMode, setIsRecoveryMode] = useState(false);
+  const [checkingLink, setCheckingLink] = useState(false);
+  const [invalidLink, setInvalidLink] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>(() => {
     const nextFieldErrors: FieldErrors = {};
 
@@ -163,18 +165,43 @@ export function ResetPasswordPageClient({
 
     const currentUrl = new URL(window.location.href);
     const hashParams = new URLSearchParams(currentUrl.hash.startsWith('#') ? currentUrl.hash.slice(1) : currentUrl.hash);
-    const hasRecoveryState =
-      currentUrl.searchParams.get('type') === 'recovery' ||
-      hashParams.get('type') === 'recovery' ||
-      Boolean(hashParams.get('access_token') && hashParams.get('refresh_token'));
-
-    if (hasRecoveryState) {
-      setIsRecoveryMode(true);
+    const access = hashParams.get('access_token');
+    const refresh = hashParams.get('refresh_token');
+    const code = currentUrl.searchParams.get('code');
+    const failed = currentUrl.searchParams.has('error') || hashParams.has('error');
+    const hasRecoveryState = currentUrl.searchParams.get('type') === 'recovery' ||
+      hashParams.get('type') === 'recovery' || code || failed;
+    if (!hasRecoveryState) return;
+    setIsRecoveryMode(true);
+    if (failed) {
+      setInvalidLink(true);
+      return;
     }
+    if (!access && !refresh && !code) return;
+    // Support the default provider template too. Server forms can return a
+    // fragment while the browser SDK automatically exchanges a PKCE code.
+    const client = getSupabaseBrowserClient();
+    currentUrl.hash = '';
+    currentUrl.searchParams.delete('code');
+    currentUrl.searchParams.set('type', 'recovery');
+    history.replaceState(history.state, '', currentUrl.pathname + currentUrl.search);
+    if (!client) {
+      setInvalidLink(true);
+      return;
+    }
+    setCheckingLink(true);
+    const verify = async () => {
+      const result = access && refresh
+        ? await client.auth.setSession({ access_token: access, refresh_token: refresh })
+        : await client.auth.getSession();
+      if (result.error || !result.data.session) throw new Error();
+      await persistServerSession(result.data.session);
+    };
+    void verify().catch(() => setInvalidLink(true)).finally(() => setCheckingLink(false));
   }, []);
 
   useEffect(() => {
-    if (!isRecoveryMode || user || isLoading) {
+    if (!isRecoveryMode || checkingLink || (!invalidLink && (user || isLoading))) {
       return;
     }
 
@@ -191,7 +218,7 @@ export function ResetPasswordPageClient({
         tone: 'error',
       };
     });
-  }, [isLoading, isRecoveryMode, locale, user]);
+  }, [checkingLink, invalidLink, isLoading, isRecoveryMode, locale, user]);
 
   async function getBrowserClient() {
     let client: ReturnType<typeof getSupabaseBrowserClient> = null;
@@ -348,8 +375,8 @@ export function ResetPasswordPageClient({
     }
   }
 
-  const isUpdatingPassword = isRecoveryMode && Boolean(user);
-  const isResolvingRecovery = isRecoveryMode && !user && isLoading;
+  const isUpdatingPassword = isRecoveryMode && !checkingLink && !invalidLink && Boolean(user);
+  const isResolvingRecovery = isRecoveryMode && !invalidLink && (checkingLink || (!user && isLoading));
 
   return (
     <div className="px-4 py-10 sm:px-6 lg:px-8">

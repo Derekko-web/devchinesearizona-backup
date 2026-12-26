@@ -396,7 +396,12 @@ export function AuthPageClient({
       }
     }
 
-    void finalizeAuthCallback();
+    void finalizeAuthCallback().catch(() => {
+      if (!isCancelled) setStatus({
+        tone: 'error',
+        message: locale === 'zh' ? '無法完成登入，請重試。' : 'Unable to finish signing in. Please try again.',
+      });
+    });
 
     return () => {
       isCancelled = true;
@@ -404,7 +409,7 @@ export function AuthPageClient({
   }, [hardRedirect, initialComplete, isConfigured, locale, redirectPath]);
 
   useEffect(() => {
-    if (!initialComplete || session || isLoading || typeof window === 'undefined') {
+    if (!initialComplete || session || isLoading || completedAuthCallbackRef.current || typeof window === 'undefined') {
       return;
     }
 
@@ -505,7 +510,7 @@ export function AuthPageClient({
           email,
           password,
           options: {
-            emailRedirectTo: buildPostAuthUrl() ?? undefined,
+            emailRedirectTo: buildOAuthCompleteUrl() ?? undefined,
             data: fullName ? { full_name: fullName } : undefined,
           },
         });
