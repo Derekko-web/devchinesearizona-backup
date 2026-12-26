@@ -99,7 +99,8 @@ export function listingPlanTermLabel(interval: ListingPlanInterval, locale: Loca
 // What happened to a checkout reported by the webhook or by the owner's
 // return from Stripe: the plan was saved now, was already saved, waits for a
 // delayed payment, or the session was not a usable plan purchase (#449).
-export type ListingPlanCheckoutOutcome = 'saved' | 'duplicate' | 'pending' | 'ignored';
+export type ListingPlanCheckoutOutcome =
+  | 'saved' | 'duplicate' | 'pending' | 'ignored' | 'failed' | 'cancelled' | 'refunded' | 'review';
 
 // The note an owner sees on the dashboard after Stripe Checkout sends them
 // back. `outcome` is unknown when the return could not be checked.
@@ -107,42 +108,86 @@ export function listingPlanReturnMessage(
   returned: 'success' | 'cancelled',
   outcome: ListingPlanCheckoutOutcome | undefined,
   locale: Locale
-): { message: string; tone: 'error' | 'success' } {
+): { message: string; tone: 'error' | 'success' | 'pending' } {
   const zh = locale === 'zh';
   // A factual next step after paying (#587), with no timing promise. The two
   // sections it names are on the same dashboard page.
   const nextStep = zh
     ? '接下來，可以在這一頁的「商家資料」與「商家照片」加入照片和介紹。'
     : 'Next, add your photos and description in the Listing details and Business photos sections on this page.';
-  if (returned === 'cancelled') {
+  if (returned === 'cancelled' || outcome === 'cancelled') {
     return {
       tone: 'error',
-      message: zh ? '已取消結帳，沒有收取任何費用。' : 'Checkout was cancelled. You were not charged.',
+      message: zh ? '已離開結帳頁或結帳已過期。請查看下方的方案狀態。' : 'Checkout was closed or expired. Check your plan status below.',
     };
   }
-
   if (outcome === 'saved' || outcome === 'duplicate') {
     return {
       tone: 'success',
-      message: zh ? `已收到付款，謝謝！你的方案已經啟用。${nextStep}` : `Payment received, thank you! Your plan is now on. ${nextStep}`,
+      message: zh
+        ? `已確認付款。請在下方查看方案期限。${nextStep}`
+        : `Payment confirmed. Check your plan dates below. ${nextStep}`,
     };
   }
-
   if (outcome === 'pending') {
     return {
-      tone: 'success',
+      tone: 'pending',
       message: zh
-        ? `謝謝！你的銀行付款仍在處理中，款項確認後方案會自動啟用。${nextStep}`
-        : `Thank you! Your bank payment is still processing. The plan turns on by itself once the payment clears. ${nextStep}`,
+        ? '仍在等待付款確認。款項入帳後才會啟用方案，請勿重複付款。'
+        : 'Payment is still processing. Your plan starts after payment clears. Please do not pay again.',
     };
   }
-
+  if (outcome === 'refunded') {
+    return { tone: 'error', message: zh ? '這筆付款已退款，對應的方案已取消。' : 'This payment was refunded and its plan term was cancelled.' };
+  }
+  if (outcome === 'failed') {
+    return { tone: 'error', message: zh ? '付款失敗，尚未新增方案。' : 'Payment failed. No new plan was added.' };
+  }
+  if (outcome === 'review') {
+    return {
+      tone: 'error',
+      message: zh
+        ? '款項已入帳，商家資格需要重新審核。請聯絡我們，請勿重複付款。'
+        : 'Payment received. The listing needs review. Contact us before paying again.',
+    };
+  }
   return {
-    tone: 'success',
+    tone: 'error',
     message: zh
-      ? `已收到付款，謝謝！方案會在一分鐘內啟用，重新整理頁面即可看到。${nextStep}`
-      : `Payment received, thank you! Your plan turns on within a minute. Refresh this page to see it. ${nextStep}`,
+      ? '目前無法確認付款。請先查看方案狀態或聯絡我們，請勿重複付款。'
+      : 'We could not confirm payment. Check your plan or contact us before paying again.',
   };
+}
+
+// A deliberately small owner view. Never send payment IDs or session
+// references to the client.
+export type OwnerPlanPayment = {
+  state: 'created' | 'pending' | 'failed' | 'cancelled' | 'paid' | 'partial_refund' | 'refunded' | 'review';
+  amountCents: number;
+  refundedCents: number;
+  test: boolean;
+};
+
+export function isUnresolvedPlanPayment(state?: OwnerPlanPayment['state']) {
+  return state === 'created' || state === 'pending' || state === 'review';
+}
+
+export function ownerPlanPaymentLabel(payment: OwnerPlanPayment, locale: Locale) {
+  const amount = formatListingPlanUsd(payment.amountCents);
+  const refund = formatListingPlanUsd(payment.refundedCents);
+  const zh = locale === 'zh';
+  const prefix = payment.test ? (zh ? '測試 · ' : 'Test · ') : '';
+  const labels = {
+    created: zh ? `${amount} 結帳尚未確認，請勿重複付款。` : `${amount} checkout awaiting confirmation. Please do not pay again.`,
+    pending: zh ? `${amount} 付款處理中，請勿重複付款。` : `${amount} payment pending. Please do not pay again.`,
+    review: zh ? `已收到 ${amount}，請聯絡我們確認商家資格。` : `${amount} received. Contact us to review listing eligibility.`,
+    failed: zh ? '上次付款失敗，尚未新增方案。' : 'Last payment failed. No new term was added.',
+    cancelled: zh ? '上次結帳已關閉。' : 'Last checkout closed.',
+    paid: zh ? `上次付款 ${amount}` : `Last payment · ${amount}`,
+    partial_refund: zh ? `已退還 ${refund}（原付款 ${amount}）。` : `${refund} refunded from a ${amount} payment.`,
+    refunded: zh ? `已全額退款 ${refund}。` : `${refund} fully refunded.`,
+  };
+  return prefix + labels[payment.state];
 }
 
 // What the owner dashboard needs to show one plan for one listing.
@@ -150,6 +195,8 @@ export type ListingPlanOwnerState = {
   planId: ListingPlanId;
   // End of the last paid term, when one is running or queued.
   activeUntil?: string;
+  payment?: OwnerPlanPayment;
+  paymentsUnavailable?: boolean;
   // Whether a new purchase gets the founding price.
   foundingPrice: boolean;
   // Sponsored category only: all spots in this listing's category are taken.

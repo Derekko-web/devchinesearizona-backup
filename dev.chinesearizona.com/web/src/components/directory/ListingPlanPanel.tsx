@@ -6,11 +6,13 @@ import {
   SPONSORED_CATEGORY_PLAN_LIMIT,
   formatListingPlanUsd,
   getListingPlanOffers,
+  isUnresolvedPlanPayment,
   listingPlanIds,
   listingPlanNames,
   listingPlanPriceCents,
   listingPlanReturnMessage,
   listingPlanTermLabel,
+  ownerPlanPaymentLabel,
   type ListingPlanCheckoutOutcome,
   type ListingPlanId,
   type ListingPlanInterval,
@@ -28,7 +30,7 @@ type ListingPlanPanelProps = {
   states: ListingPlanOwnerState[];
 };
 
-type StatusMessage = { message: string; tone: 'error' | 'success' };
+type StatusMessage = { message: string; tone: 'error' | 'success' | 'pending' };
 
 const planDescriptions: Record<ListingPlanId, { en: string; zh: string }> = {
   'enhanced-listing': {
@@ -59,7 +61,7 @@ export function ListingPlanPanel({
   const zh = locale === 'zh';
   const [busy, setBusy] = useState<string | null>(null);
   const [status, setStatus] = useState<StatusMessage | null>(null);
-  const eligible = business.status === 'live' && business.verificationState !== 'unverified';
+  const eligible = business.status === 'live' && (business.verificationState === 'claimed' || business.verificationState === 'editor_verified');
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -152,7 +154,9 @@ export function ListingPlanPanel({
           className={`mt-4 rounded-xl border px-3 py-2 text-sm leading-6 ${
             status.tone === 'success'
               ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-              : 'border-rose-200 bg-rose-50 text-rose-700'
+              : status.tone === 'pending'
+                ? 'border-amber-200 bg-amber-50 text-amber-800'
+                : 'border-rose-200 bg-rose-50 text-rose-700'
           }`}
         >
           {status.message}
@@ -165,9 +169,11 @@ export function ListingPlanPanel({
             planId,
             foundingPrice: false,
             soldOut: false,
+            paymentsUnavailable: true,
           };
           const offers = getListingPlanOffers(planId);
-          const canBuy = available && eligible && !state.soldOut;
+          const unresolved = isUnresolvedPlanPayment(state.payment?.state);
+          const canBuy = available && eligible && !state.soldOut && !state.paymentsUnavailable && !unresolved;
 
           return (
             <section key={planId} className="flex flex-col rounded-xl border border-slate-200 bg-slate-50/60 p-4">
@@ -194,6 +200,15 @@ export function ListingPlanPanel({
               <p className="mt-2 text-sm leading-6 text-slate-600">
                 {zh ? planDescriptions[planId].zh : planDescriptions[planId].en}
               </p>
+              {state.payment ? (
+                <p className="mt-2 text-sm font-medium text-slate-800" data-testid="owner-plan-payment">
+                  {ownerPlanPaymentLabel(state.payment, locale)}
+                </p>
+              ) : available && state.paymentsUnavailable ? (
+                <p className="mt-2 text-sm font-medium text-amber-800">
+                  {zh ? '目前無法確認付款狀態，請稍後再試。' : 'Payment status is unavailable. Please check back before buying.'}
+                </p>
+              ) : null}
               {state.foundingPrice ? (
                 <p className="mt-2 text-xs font-semibold text-[#8a5a1f]">
                   {zh ? '創始商家價格（前 10 家，續約沿用）' : 'Founding price (first 10 businesses, kept on renewal)'}

@@ -113,20 +113,20 @@ describe('listing trust rules (#457)', () => {
 
   it('shows no rating, review count or aggregateRating on a business page whose stored rating came from elsewhere', async () => {
     const { BusinessDetailPageView } = await import('@/views/site-pages');
-    // Fixture with a copied Google rating (5.0, 47 reviews), the bilingual flag set and no languages on record.
-    const slug = 'chili-rush-mesa';
+    // Fixture with a copied Google rating (4.6, 272 reviews), the bilingual flag set and no languages on record.
+    const slug = 'dragon-express-mesa';
 
     const en = renderToStaticMarkup(await BusinessDetailPageView({ locale: 'en', slug }));
-    expect(en).toContain('Chili Rush');
+    expect(en).toContain('Dragon Express');
     expect(en).not.toContain('aggregateRating');
-    expect(en).not.toContain('47 reviews');
-    expect(en).not.toContain('5.0');
+    expect(en).not.toContain('272 reviews');
+    expect(en).not.toContain('4.6');
     expect(en).not.toContain('Bilingual support');
     expect(en).toContain('Listed from public sources');
     expect(en).toContain('The owner has not confirmed it yet.');
 
     const zh = renderToStaticMarkup(await BusinessDetailPageView({ locale: 'zh', slug }));
-    expect(zh).not.toContain('47 則評價');
+    expect(zh).not.toContain('272 則評價');
     expect(zh).not.toContain('認證商家');
     expect(zh).not.toContain('雙語服務');
     expect(zh).toContain('資料來自公開來源');
