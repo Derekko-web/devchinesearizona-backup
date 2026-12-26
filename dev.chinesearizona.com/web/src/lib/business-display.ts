@@ -222,6 +222,14 @@ export function getBusinessDirectionsUrl(
   stateLabel = 'Arizona'
 ): string | undefined {
   if (needsAddressConfirmation(business.slug)) return;
+  // Arizona points describe a general location for sorting. A street address
+  // preserves the published suite, and a service area is never a destination.
+  if (stateLabel === 'AZ' || stateLabel === 'Arizona') {
+    const address = business.address?.trim();
+    if (!address || address === business.city || address === business.serviceAreaText?.trim() ||
+        /^(?:p\.?\s*o\.?|post office)\s*box\b/i.test(address)) return;
+    return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(address)}`;
+  }
   const destination =
     business.coordinates
       ? `${business.coordinates.lat},${business.coordinates.lng}`

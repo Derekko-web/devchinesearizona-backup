@@ -299,6 +299,17 @@ describe('recordBusinessContactClick', () => {
     expect(calls.some((call) => call.table === 'business_contact_clicks')).toBe(false);
   });
 
+  it('rejects direction events for listings that only serve a region', async () => {
+    const { leads, calls } = await loadLeads(
+      leadResolver({ ...realEstateBusiness, address: null, service_area_text: 'East Valley' })
+    );
+    const result = await leads.recordBusinessContactClick({
+      businessSlug: realEstateBusiness.slug, action: 'directions', visitorAddress: '203.0.113.7',
+    });
+    expect(result).toEqual({ recorded: false });
+    expect(calls.some((call) => call.table === 'business_contact_clicks')).toBe(false);
+  });
+
   it('ignores clicks for listings that are not in the database', async () => {
     const { leads, calls } = await loadLeads(() => ({ data: null, error: null }));
 

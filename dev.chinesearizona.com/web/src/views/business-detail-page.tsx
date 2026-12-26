@@ -167,7 +167,10 @@ export async function BusinessDetailPageView({
   const websiteHref = business.website && business.website !== menuHref ? business.website : undefined;
   const emailHref = business.email ? `mailto:${business.email}` : undefined;
   const phoneLink = phoneHref(business.phone);
+  const isArizona = site.key === defaultSiteProfile.key;
+  const addressOnHold = needsAddressConfirmation(business.slug);
   const directionsHref = getBusinessDirectionsUrl(business, site.stateCode || site.stateRegion);
+  const areaOnly = isArizona && !directionsHref && !addressOnHold;
   const serviceHighlights = getBusinessServiceHighlights(business, locale);
   const hoursPreview = getBusinessHoursPreview(business.hours, locale);
   // Open or closed right now in Arizona time; the page is built on each visit (#649).
@@ -180,7 +183,7 @@ export async function BusinessDetailPageView({
     '@type': getBusinessSchemaType(business.categorySlug),
     name: business.name.en,
     alternateName: business.name.zh,
-    description: hasGeneratedCopy || needsAddressConfirmation(business.slug) ? undefined : t(business.description, locale),
+    description: hasGeneratedCopy || addressOnHold ? undefined : t(business.description, locale),
     url: businessDetailUrl,
   };
 
@@ -201,7 +204,7 @@ export async function BusinessDetailPageView({
   if (business.email) {
     localBusinessJsonLd.email = business.email;
   }
-  if (business.address) {
+  if (business.address && !areaOnly && !addressOnHold) {
     localBusinessJsonLd.address = {
       '@type': 'PostalAddress',
       streetAddress: business.address,
@@ -209,10 +212,11 @@ export async function BusinessDetailPageView({
       addressRegion: site.stateCode || undefined,
       addressCountry: 'US',
     };
-  } else if (business.serviceAreaText) {
+  } else if (business.serviceAreaText && !addressOnHold) {
     localBusinessJsonLd.areaServed = business.serviceAreaText;
   }
-  if (business.coordinates) {
+  // Arizona map points are for relative order, not confirmed entrances.
+  if (!isArizona && !addressOnHold && business.coordinates) {
     localBusinessJsonLd.geo = {
       '@type': 'GeoCoordinates',
       latitude: business.coordinates.lat,
@@ -244,7 +248,9 @@ export async function BusinessDetailPageView({
     otherLanguageName && otherLanguageName.trim() !== displayName.trim() ? otherLanguageName : undefined;
   const categoryLabel = category ? t(category.name, locale) : locale === 'zh' ? '本地商家' : 'Local business';
   const cityStateLabel = formatCityStateLabel(business.city, site);
-  const addressLabel = business.address ?? business.serviceAreaText ?? cityStateLabel;
+  const addressLabel = areaOnly
+    ? business.serviceAreaText?.trim() || cityStateLabel
+    : business.address ?? business.serviceAreaText ?? cityStateLabel;
   const cityRegionLabel = formatCityRegionLabel(business.city, site);
   const verificationBrandLabel =
     site.key === defaultSiteProfile.key ? 'ChineseArizona' : site.brandName;
@@ -297,7 +303,6 @@ export async function BusinessDetailPageView({
     ? formatLanguageList(shownLanguages.filter((item) => item !== 'Chinese'), locale) : undefined;
   const popularityBadge = isMostPopularDirectoryBusiness(business);
   const menuOrWebsiteHref = menuHref ?? websiteHref;
-  const isArizona = site.key === defaultSiteProfile.key;
   const readOnly = isArizona && isReadOnlyDirectory();
   const leadsEnabled = !readOnly && businessLeadsEnabled(site);
   const showInquiryForm = leadsEnabled && isInquiryCategory(business.categorySlug);
@@ -311,7 +316,21 @@ export async function BusinessDetailPageView({
     !leadWithLocation || Boolean(hoursToday) || Boolean(firstHoursLabel) || Boolean(languageNote) || Boolean(languageSummary) || Boolean(business.priceRange);
   const hasActionRow = !leadWithLocation || showInquiryForm;
   const hasTopStrip = hasActionRow || showClaimPrompt || hasFacts;
-  const renderLocationCard = () => needsAddressConfirmation(business.slug) ? null : (
+  const renderLocationCard = () => addressOnHold ? null : areaOnly ? (
+    <section data-testid="listing-area" className="rounded-lg border border-[#dfd4c8] bg-[#fbf7f0] p-5">
+      <h2 className="text-lg font-semibold text-[#2c2722]">
+        {business.serviceAreaText?.trim()
+          ? (locale === 'zh' ? '服務範圍' : 'Service area')
+          : (locale === 'zh' ? '所在城市' : 'City')}
+      </h2>
+      <p className="mt-1 text-[#2c2722]">{addressLabel}</p>
+      <p className="mt-2 text-sm leading-6 text-[#5f554c]">
+        {locale === 'zh'
+          ? '此處未列出可到訪的地址。前往前請先向商家確認地點。'
+          : 'No street address is listed for visits. Confirm the location with the business before traveling.'}
+      </p>
+    </section>
+  ) : (
     <section
       data-testid="listing-location"
       className="overflow-hidden rounded-lg border border-[#dfd4c8] bg-[#fbf7f0] shadow-[0_18px_45px_rgba(84,58,32,0.08)]"
@@ -466,7 +485,7 @@ export async function BusinessDetailPageView({
               <h1 className="font-serif text-5xl leading-[0.95] text-[#2f2923] sm:text-6xl lg:text-7xl">
                 {displayName}
               </h1>
-              {needsAddressConfirmation(business.slug) ? (
+              {addressOnHold ? (
                 <p className="mt-3 max-w-xl text-base font-medium leading-6 text-[#884416]">
                   {locale === 'zh' ? '不同來源的門牌號碼不一致，出發前請先致電確認診所入口。' : 'Sources disagree on the street number. Call to confirm the entrance before visiting.'}
                 </p>
@@ -585,7 +604,7 @@ export async function BusinessDetailPageView({
               {hasFacts ? (
                 <div className="grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-4">
                   {/* A thin listing shows its address in the location card right below. */}
-                  {leadWithLocation ? null : (
+                  {leadWithLocation || addressOnHold || areaOnly ? null : (
                     <div className="flex min-h-14 items-center gap-3 rounded-lg border border-[#e2d8cb] bg-[#f7f1e8] px-4">
                       <MapPin className="h-5 w-5 text-[#bd2730]" aria-hidden="true" />
                       <span className="line-clamp-2">{addressLabel}</span>

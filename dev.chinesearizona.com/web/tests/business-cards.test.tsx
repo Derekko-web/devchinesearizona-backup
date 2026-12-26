@@ -104,6 +104,17 @@ describe('business cards (#603)', () => {
     expect(html).not.toContain('11:00 - 21:00');
   });
 
+  it.each(['en', 'zh'] as const)('keeps calls and sites but omits area-only directions in %s', async (locale) => {
+    const item = listing({ address: undefined, serviceAreaText: 'East Valley', coordinates: { lat: 33, lng: -111 } });
+    const html = await card(item, locale, { stateLabel: 'AZ' });
+    expect(html).not.toContain('data-contact-action="directions"');
+    expect(html).not.toContain('google.com/maps');
+    expect(html).toContain('data-contact-action="call"');
+    expect(html).toContain('data-contact-action="website"');
+    const partner = await card(item, locale, { stateLabel: 'TX' });
+    expect(partner).toContain('destination=33%2C-111');
+  });
+
   it('drops the "Listed from public sources" badge but keeps the owner-verified one', async () => {
     const imported = await card(listing());
     expect(imported).not.toContain('Listed from public sources');
