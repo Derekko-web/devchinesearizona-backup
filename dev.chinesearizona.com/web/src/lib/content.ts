@@ -16,6 +16,8 @@ import {
   sfBayLocalArticles,
 } from '@/data/platform-data';
 import type { ImportedArticle } from '@/data/platform-data';
+import { lunarNewYear2027Guide, lunarNewYearGuideAt } from '@/data/guides/lunar-new-year-2027';
+import { eventStatus } from '@/lib/event-dates';
 import { t } from '@/lib/i18n';
 import { RadarUnavailableError } from '@/lib/radar-public-cache';
 import {
@@ -471,13 +473,15 @@ export function getCityCategoryLanding(city: string, category: string, locale: L
   };
 }
 
-export function getGuides(): Guide[] {
-  return guides.sort(
-    (left, right) => new Date(right.updatedAt).getTime() - new Date(left.updatedAt).getTime()
-  );
+export function getGuides(now: Date = new Date()): Guide[] {
+  return guides
+    .map((guide) => guide.slug === lunarNewYear2027Guide.slug ? lunarNewYearGuideAt(now) : guide)
+    .filter((guide) => guide.slug !== lunarNewYear2027Guide.slug || guide.relatedEventSlugs.length > 0)
+    .sort((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt));
 }
 
-export function getGuideBySlug(slug: string): Guide | undefined {
+export function getGuideBySlug(slug: string, now: Date = new Date()): Guide | undefined {
+  if (slug === lunarNewYear2027Guide.slug) return lunarNewYearGuideAt(now);
   return guides.find((guide) => guide.slug === slug);
 }
 
@@ -758,47 +762,25 @@ export function isLegacyArticle(
 }
 
 export function getEvents(): Event[] {
-  return events.sort(
-    (left, right) => new Date(left.startDate).getTime() - new Date(right.startDate).getTime()
-  );
-}
-
-const ARIZONA_UTC_OFFSET_MS = 7 * 60 * 60 * 1000; // Arizona keeps UTC-7 all year.
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-// When an event is over: its end time, or without one, the end of its start
-// day in Arizona.
-function eventEndsAt(event: Pick<Event, 'startDate' | 'endDate'>): number {
-  const end = Date.parse(event.endDate ?? '');
-  if (!Number.isNaN(end)) {
-    return end;
-  }
-  const start = Date.parse(event.startDate);
-  if (Number.isNaN(start)) {
-    return Number.NaN;
-  }
-  return Math.floor((start - ARIZONA_UTC_OFFSET_MS) / DAY_MS) * DAY_MS + DAY_MS + ARIZONA_UTC_OFFSET_MS;
+  return events
+    .filter((event) => eventStatus(event) !== 'undated')
+    .sort((left, right) => Date.parse(left.startDate) - Date.parse(right.startDate));
 }
 
 export function isPastEvent(event: Pick<Event, 'startDate' | 'endDate'>, now: Date = new Date()): boolean {
-  const endsAt = eventEndsAt(event);
-  return !Number.isNaN(endsAt) && endsAt <= now.getTime();
+  return eventStatus(event, now) === 'past';
 }
 
-// Soonest first (#554).
 export function getUpcomingEvents(now: Date = new Date()): Event[] {
-  return getEvents().filter((event) => !isPastEvent(event, now));
+  return getEvents().filter((event) => eventStatus(event, now) === 'upcoming');
 }
 
-// Most recent first.
 export function getPastEvents(now: Date = new Date()): Event[] {
-  return getEvents()
-    .filter((event) => isPastEvent(event, now))
-    .reverse();
+  return getEvents().filter((event) => isPastEvent(event, now)).reverse();
 }
 
 export function getEventBySlug(slug: string): Event | undefined {
-  return events.find((event) => event.slug === slug);
+  return events.find((event) => event.slug === slug && eventStatus(event) !== 'undated');
 }
 
 export function getCommunityPosts(type?: CommunityPostType): CommunityPost[] {
@@ -866,10 +848,9 @@ export async function getRelatedBusinesses(
     .filter((business): business is Business => Boolean(business));
 }
 
-export function getRelatedEvents(slugs: string[]): Event[] {
-  return slugs
-    .map((slug) => getEventBySlug(slug))
-    .filter((event): event is Event => Boolean(event));
+export function getRelatedEvents(slugs: string[], now: Date = new Date()): Event[] {
+  const wanted = new Set(slugs);
+  return getUpcomingEvents(now).filter((event) => wanted.has(event.slug));
 }
 
 export function getFeaturedEvents(): Event[] {

@@ -521,6 +521,8 @@ export type Event = {
   startDate: string;
   endDate?: string;
   ticketUrl?: string;
+  // Separate booking windows for individual dates or advance-only reservations.
+  ticketOptions?: Array<{ label: LocalizedText; url: string; until: string }>;
   languageNote: LocalizedText;
   relatedBusinessSlugs: string[];
   tags: string[];

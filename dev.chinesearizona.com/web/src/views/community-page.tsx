@@ -333,22 +333,6 @@ const eventSpotlights: EventSpotlight[] = [
     hrefLabel: { en: 'Tournament page', zh: '賽事頁面' },
   },
   {
-    title: { en: 'Phoenix Chinese Week Lunar New Year Festival', zh: '鳳凰城中國周農曆新年文化節' },
-    eyebrow: { en: 'Annual cultural festival', zh: '年度文化節' },
-    dateLabel: { en: '2026 edition: Feb. 14-15', zh: '2026 場次：2 月 14-15 日' },
-    endsOn: '2026-02-15',
-    city: 'Phoenix',
-    venue: { en: 'Heritage Square', zh: 'Heritage Square' },
-    imageUrl: '/community/events/phoenix-chinese-week.jpg',
-    imagePosition: '50% 46%',
-    summary: {
-      en: 'The largest recurring Chinese New Year anchor in downtown Phoenix, with performances, food, exhibits, and family activities.',
-      zh: '鳳凰城市中心最具代表性的年度春節活動，包含表演、美食、展區與親子活動。',
-    },
-    href: 'https://phoenixchineseweek.org/pages/festival-details',
-    hrefLabel: { en: 'Festival page', zh: '文化節頁面' },
-  },
-  {
     title: { en: 'Arizona Dragon Boat Festival', zh: '亞利桑那龍舟節' },
     eyebrow: { en: 'Tempe water festival', zh: 'Tempe 水上文化節' },
     dateLabel: { en: '2026 edition: Mar. 28-29', zh: '2026 場次：3 月 28-29 日' },
@@ -397,7 +381,7 @@ function formatEventDate(event: Event, locale: Locale): string {
     timeZone: 'America/Phoenix',
   });
 
-  if (!end || Number.isNaN(end.getTime())) {
+  if (!end || Number.isNaN(end.getTime()) || formatter.format(start) === formatter.format(end)) {
     return formatter.format(start);
   }
 
@@ -532,9 +516,11 @@ function EventSpotlightCard({ event, locale }: { event: EventSpotlight; locale: 
   );
 }
 
-function isPastSpotlight(spotlight: EventSpotlight, now: Date): boolean {
+function isUpcomingSpotlight(spotlight: EventSpotlight, now: Date): boolean {
   // Over at the end of its last day in Arizona (UTC-7 all year).
-  return Date.parse(`${spotlight.endsOn}T23:59:59-07:00`) < now.getTime();
+  const day = Date.parse(spotlight.endsOn);
+  return Number.isFinite(day) && new Date(day).toISOString().slice(0, 10) === spotlight.endsOn &&
+    Date.parse(`${spotlight.endsOn}T23:59:59.999-07:00`) >= now.getTime();
 }
 
 function PublishedEventLink({ event, locale }: { event: Event; locale: Locale }) {
@@ -579,7 +565,7 @@ export function CommunityPageView({ locale, site = defaultSiteProfile }: Communi
   const now = new Date();
   const upcomingEvents = getUpcomingEvents(now);
   const pastEvents = getPastEvents(now).slice(0, 4);
-  const upcomingSpotlights = eventSpotlights.filter((spotlight) => !isPastSpotlight(spotlight, now));
+  const upcomingSpotlights = eventSpotlights.filter((spotlight) => isUpcomingSpotlight(spotlight, now));
   const upcomingCard = (
     <div className="rounded-[24px] border border-[#ddcbb8] bg-[#fffaf3] p-5" data-testid="upcoming-events">
       <h3 className="text-sm font-semibold text-[#2c2019]">

@@ -8,6 +8,7 @@ import {
   type ArticleArchiveSearchParams,
   getCommunityPostBySlug,
   getEventBySlug,
+  isPastEvent,
   getPublicProfileBySlug,
   shouldNoIndexCommunityPost,
 } from '@/lib/content';
@@ -192,6 +193,7 @@ export function eventMetadata(locale: Locale, slug: string): Metadata | null {
     path: `/community/events/${event.slug}`,
     locale,
     image: event.heroImage,
+    noIndex: isPastEvent(event),
   });
 }
 
