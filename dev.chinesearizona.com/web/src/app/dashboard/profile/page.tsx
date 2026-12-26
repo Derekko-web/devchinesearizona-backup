@@ -13,6 +13,7 @@ export default async function Page() {
 
   return (
     <ProfileSettingsPageClient
+      key={user.id}
       locale="en"
       initialData={buildProfileSettingsInitialData(user, profile)}
     />

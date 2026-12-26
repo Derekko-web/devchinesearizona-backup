@@ -146,8 +146,27 @@ export_release_env() {
 
   export GIT_SHA="$sha"
   export NEXT_PUBLIC_GIT_SHA="$sha"
+  export NEXT_DEPLOYMENT_ID="$sha"
   export BUILD_TIME="$build_time"
   export NEXT_PUBLIC_BUILD_TIME="$build_time"
+}
+
+directory_release_settings() {
+  local action="$1" name="$2" values
+  local release="$RELEASES_DIR/$name" record="$RUNTIME_DATA_ROOT/directory-releases/$name.json"
+  if [ -f "$release/scripts/directory/release-settings.mjs" ]; then
+    values="$(cd "$release" && node scripts/directory/release-settings.mjs "$action" "$record")" || return 1
+  else
+    # The legacy hosted app and releases predating the gate have no record.
+    [ ! -e "$record" ] || return 1
+    if [ "$action" != restore ] && (cd "$release" && grep -qsE '^[[:space:]]*(export[[:space:]]+)?(DIRECTORY_SOURCE|SMOKE_EXPECTED_DIRECTORY_MODE|SMOKE_MIN_DIRECTORY_COUNT)[[:space:]]*=' .env.production.local .env.local .env.production .env); then
+      log "This build cannot check the configured directory settings."
+      return 1
+    fi
+    values='||'
+  fi
+  IFS='|' read -r DIRECTORY_SOURCE SMOKE_EXPECTED_DIRECTORY_MODE SMOKE_MIN_DIRECTORY_COUNT <<< "$values" || return 1
+  export DIRECTORY_SOURCE SMOKE_EXPECTED_DIRECTORY_MODE SMOKE_MIN_DIRECTORY_COUNT
 }
 
 seed_runtime_data() {
@@ -191,7 +210,9 @@ build_release() {
     export_runtime_env
     export_release_env "$sha"
     # set -e is off inside `if !`, so chain the steps explicitly.
-    npm ci && npm run build
+    directory_release_settings prepare "$sha" &&
+      npm ci && npm run build &&
+      directory_release_settings record "$sha"
   ); then
     rm -rf "$release"
     fail "Build failed for $sha. The live site was not touched."
@@ -290,8 +311,8 @@ smoke_release() {
 
 go_live() {
   local name="$1"
-  point_current_at "$name"
-  restart_app "$name"
+  point_current_at "$name" || return 1
+  restart_app "$name" || return 1
   wait_until_serving "$name" && smoke_release "$name"
 }
 
@@ -341,8 +362,13 @@ cmd_deploy() {
   acquire_build_lock
   bootstrap
   build_release "$sha"
+  # Reject a cached build with changed settings before moving the live link.
+  directory_release_settings activate "$sha" || fail "Review the release settings and use a fresh build. The live site was not touched."
 
   before="$(link_name "$CURRENT_LINK")"
+  if [ -n "$before" ] && [ "$before" != "$sha" ] && ! (directory_release_settings restore "$before"); then
+    fail "Cannot verify the rollback settings for $before. The live site was not touched."
+  fi
 
   # `previous` only moves once the new release passes its checks.
   if go_live "$sha"; then
@@ -361,7 +387,7 @@ cmd_deploy() {
   fi
 
   log "Deploy of $sha failed its checks; switching back to $before."
-  if go_live "$before"; then
+  if directory_release_settings restore "$before" && go_live "$before"; then
     log "Switched back to $before. The site is serving the release it had before this deploy."
   else
     log "The switch back to $before also failed its checks. Check $SITE_URL now."
@@ -398,6 +424,8 @@ cmd_rollback() {
   fi
 
   log "Rolling back from $current to $target."
+  # A rollback restores the old build's choices after a shared env change.
+  directory_release_settings restore "$target" || fail "Missing or invalid settings for $target. The live site was not touched."
   if ! go_live "$target"; then
     fail "Rollback to $target failed its checks. Check $SITE_URL now."
   fi
