@@ -1,6 +1,7 @@
 import type { Locale } from '@/lib/types';
 import { canServeArizonaOnlyContent } from '@/lib/arizona-only-routes';
 import { publicContactEmail } from '@/lib/contact-email';
+import { isPublicIntakeOnly } from '@/lib/directory-mode';
 import { defaultSiteProfile, type SiteProfile } from '@/lib/site-config';
 
 export const publisherPageSlugs = [
@@ -68,17 +69,127 @@ function listingLabelBullets(locale: Locale): string[] {
   ];
 }
 
+// Keep the policy and its metadata aligned with the three forms available
+// during local intake. Contact remains open for privacy requests.
+function publicIntakePrivacy(locale: Locale, brandName: string): PublisherPageCopy {
+  return {
+    slug: 'privacy',
+    title: copy(locale, 'Privacy Policy', '隱私權政策'),
+    eyebrow: copy(locale, 'Directory and message privacy', '目錄與留言隱私'),
+    description: copy(locale,
+      `How ${brandName} handles contact messages, listing corrections and questions about businesses, and how to request a correction or removal.`,
+      `${brandName} 如何處理聯絡留言、商家資料異動回報與商家詢問，以及如何申請更正或移除資料。`
+    ),
+    updatedLabel: copy(locale, 'Last updated December 27, 2026', '最後更新於 2026 年 12 月 27 日'),
+    sections: [
+      {
+        heading: copy(locale, 'What the forms save', '表單儲存的資料'),
+        body: [copy(locale,
+          'The directory saves submissions privately for staff review. Sending a form does not publish your message, send an automatic email or guarantee a reply.',
+          '本站會將表單內容私下儲存，供工作人員審核。送出表單不會公開留言或自動寄發電子郵件，也不保證收到回覆。'
+        )],
+        bullets: [
+          copy(locale,
+            'The contact form saves your name, email or phone number, and message. We may publish verified business facts from a suggestion. Your personal reply details stay private.',
+            '聯絡表單會儲存你的姓名、電子郵件或電話號碼，以及留言內容。經查證後，本站可能刊登你推薦的商家資訊。你的私人聯絡資料不會公開。'
+          ),
+          copy(locale,
+            'A correction identifies the listing and the detail you flagged. We save its current value, your note and any public source link you include. Please leave out personal contact details.',
+            '回報資料異動時，本站會儲存商家、回報欄位及其目前內容、你的說明和你提供的公開來源連結。請勿填寫私人聯絡資料。'
+          ),
+          copy(locale,
+            'A question about a business includes the listing, your name, email, optional phone number and message. If owner access resumes, the approved owner of that listing may see your question and contact details.',
+            '詢問商家資料時，本站會儲存商家、你的姓名、電子郵件、電話號碼（選填）和訊息。若日後恢復商家帳戶功能，該商家經核准的業主可能會看到你的問題與聯絡資料。'
+          ),
+        ],
+      },
+      {
+        heading: copy(locale, 'How we use this information', '資料用途'),
+        body: [
+          copy(locale,
+            'Staff can use your submission to check listing details or review your request. Contact messages and business questions also record the form page and language. We use network addresses to limit repeated submissions.',
+            '工作人員可依據你提供的內容核對商家資料或審查請求。聯絡留言與商家詢問也會記錄表單所在頁面和語言。本站會根據網路位址限制重複送出表單。'
+          ),
+          copy(locale,
+            'Our servers can log technical details such as the time of a request, network address, browser, page and search terms in the URL. We use these logs to keep the site running and investigate errors. Avoid putting private information in search boxes.',
+            '伺服器可能記錄請求時間、網路位址、瀏覽器、頁面和網址中的搜尋字詞，供網站維護與錯誤排查。請勿在搜尋欄輸入私人資料。'
+          ),
+          copy(locale,
+            'We retain existing account records, business claims and listing history to preserve account access and check ownership. Account access is currently paused.',
+            '本站保留原有帳戶、商家認領及資料異動紀錄，以便日後恢復帳戶存取並核對商家所有權。目前暫停登入。'
+          ),
+          copy(locale,
+            'Please leave out passwords, payment details, ID numbers and medical information. For urgent questions, contact the business directly.',
+            '請勿填寫密碼、付款資料、證件號碼或醫療資訊。如有急事，請直接聯絡商家。'
+          ),
+        ],
+      },
+      {
+        heading: copy(locale, 'Paused services', '暫停的服務'),
+        body: [
+          copy(locale,
+            'Account registration, sign-in, self-service listings, ownership claims, advertising purchases and payments are paused. Directory search, tap and message counters and Google ads are also paused.',
+            '目前暫停註冊、登入、自行刊登或認領商家、購買廣告及付款。商家目錄也暫停統計搜尋、點擊與留言次數，並暫停顯示 Google 廣告。'
+          ),
+          copy(locale,
+            'Newsletter sign-ups and unsubscribe links are paused. You can use the contact form for a subscription request. Sending a message does not change your subscription automatically.',
+            '目前暫停訂閱電子報及使用取消訂閱連結。你可以透過聯絡表單提出訂閱相關請求，送出留言不會自動變更訂閱狀態。'
+          ),
+        ],
+      },
+      {
+        heading: copy(locale, 'Privacy requests', '隱私請求'),
+        body: [copy(locale,
+          'To request a correction or removal of personal information, send a message through the contact page. Describe what needs attention and include the public page URL if relevant.',
+          '如要申請更正或移除個人資料，請透過聯絡頁留言並說明需要處理的內容。如有相關的公開頁面，請附上網址。'
+        )],
+      },
+    ],
+  };
+}
+
 export function getPublisherPageCopy(
   slug: PublisherPageSlug,
   locale: Locale,
-  site: SiteProfile = defaultSiteProfile
+  site: SiteProfile = defaultSiteProfile,
+  paused = false
 ): PublisherPageCopy {
   const brandName = site.brandName;
   const regionName = site.regionName;
   const regionNameZh = site.regionNameZh;
-  // Null while the mailbox cannot receive mail (#541): point to the form instead.
+  // The shared forms can be offline independently of the approved mailbox.
   const contactEmail = publicContactEmail(site);
   const updatedLabel = copy(locale, site.publisher.updatedLabel.en, site.publisher.updatedLabel.zh);
+
+  if (slug === 'contact' && paused) {
+    return {
+      slug,
+      title: copy(locale, `Contact ${brandName}`, `聯絡 ${brandName}`),
+      eyebrow: copy(locale, 'Contact options', '聯絡方式'),
+      description: copy(locale,
+        'Messages are paused. The site cannot take new listings, claims or community submissions right now.',
+        '目前暫停接收留言、商家登錄、認領申請與社群投稿。'
+      ),
+      sections: [
+        {
+          heading: copy(locale, 'Planning a visit?', '準備前往店家嗎？'),
+          body: [copy(locale,
+            'Call the business directly to check its address, hours and language support before you go.',
+            '出發前，請直接致電商家確認地址、營業時間與服務語言。'
+          )],
+        },
+        {
+          heading: copy(locale, 'Corrections and privacy requests', '資料修正與隱私請求'),
+          body: [contactEmail
+            ? copy(locale, 'You can still email us at the address below.', '你仍可寄信至下方的電子郵件地址。')
+            : copy(locale,
+                'Save the public page URL and a short note about what needs changing. Return to this page when messages resume. The checklist below stays on your device.',
+                '請先記下公開頁面的網址與需要修正之處，待恢復留言後再回到本頁。下方的清單只會儲存在你的裝置上。'
+              )],
+        },
+      ],
+    };
+  }
 
   if (slug === 'about') {
     return {
@@ -127,7 +238,10 @@ export function getPublisherPageCopy(
         {
           heading: copy(locale, 'Corrections and Claims', '修正與認領'),
           body: [
-            copy(
+            paused ? copy(locale,
+              'Listing changes and free ownership claims are paused. See Contact options for the current ways to request a correction.',
+              '商家資料更新與免費認領暫停受理。請查看「聯絡方式」了解目前如何提出修正請求。'
+            ) : copy(
               locale,
               'Owners can claim their listing for free to correct details and add photos. Anyone can report a mistake from the listing page or send us a message from the contact page.',
               '商家主理人可免費認領自己的頁面，更新資料並加入照片。任何人都可以在商家頁面回報錯誤，或透過聯絡頁留言給我們。'
@@ -199,6 +313,7 @@ export function getPublisherPageCopy(
   }
 
   if (slug === 'privacy') {
+    if (!paused && site.key === 'arizona' && isPublicIntakeOnly()) return publicIntakePrivacy(locale, brandName);
     return {
       slug,
       title: copy(locale, 'Privacy Policy', '隱私權政策'),
@@ -208,7 +323,7 @@ export function getPublisherPageCopy(
         `This policy explains what information ${brandName} collects, how it is used, and how advertising and analytics partners may process data.`,
         `本政策說明 ${brandName} 收集哪些資訊、如何使用，以及廣告與分析合作夥伴可能如何處理資料。`
       ),
-      updatedLabel,
+      updatedLabel: site.key === 'arizona' ? copy(locale, 'Last updated December 25, 2026', '最後更新於 2026 年 12 月 25 日') : updatedLabel,
       sections: [
         {
           heading: copy(locale, 'Information We Collect', '我們收集的資訊'),
@@ -223,6 +338,14 @@ export function getPublisherPageCopy(
               'We may also collect basic technical information such as browser type, device information, IP-derived request data, pages visited, and interaction events needed for security, analytics, moderation, and site improvement.',
               '我們也可能收集基本技術資訊，例如瀏覽器類型、裝置資訊、由 IP 衍生的請求資料、瀏覽頁面與互動事件，用於安全、分析、審核與網站改善。'
             ),
+            ...(site.key === 'arizona' ? [paused ? copy(locale,
+              'Directory search, tap and message counters are paused while the directory is read-only.',
+              '商家目錄目前僅供瀏覽，暫停統計查詢、點擊與留言次數。'
+            ) : copy(
+              locale,
+              'Our directory counts searches with and without results, listing and contact button taps, and messages saved in the inbox. These counters omit your search words and message text. We use a daily code derived from the network address, listing and button to count repeat taps once. When you use a tagged link, this tab may remember its source and campaign labels for 30 minutes.',
+              '商家目錄統計查詢是否有結果、商家與聯絡按鈕的點擊，以及存入收件匣的訊息數量。這些統計不含搜尋字詞和訊息內容。我們根據網路位址、商家和按鈕產生每日代碼，讓重複點擊只計一次。若你使用帶有標記的連結，這個分頁可能會記住來源和活動標籤 30 分鐘。'
+            )] : []),
           ],
         },
         {
@@ -233,7 +356,10 @@ export function getPublisherPageCopy(
               'We use information to operate the site, maintain accounts, review business claims, publish and correct listings, moderate community submissions, prevent abuse, process marketplace or advertising transactions, and improve reader experience.',
               '我們使用資料來營運網站、維護帳號、審核商家認領、發布與修正商家資料、審核社群投稿、防止濫用、處理市集或廣告交易，以及改善讀者體驗。'
             ),
-            copy(
+            paused ? copy(locale,
+              'For existing newsletter subscriptions we keep the email address, language, sign-up page and consent time only to send the newsletter. We do not sell or share the list. Subscription changes are paused. Keep the original email and reopen its unsubscribe link when service resumes.',
+              '我們保存現有訂戶的電子郵件地址、語言、訂閱頁面與同意時間，僅用於寄送電子報。我們不會出售或分享訂閱名單。目前暫停變更訂閱，請保留原信，待服務恢復後再點選信中的取消訂閱連結。'
+            ) : copy(
               locale,
               'If you sign up for our newsletter, we keep your email address, language, the page you signed up from, and when you agreed, and use them only to send the newsletter. We do not sell or share the list. You can unsubscribe at any time.',
               '若你訂閱電子報，我們會保存你的電子郵件、語言、訂閱時所在的頁面與同意時間，僅用於寄送電子報。我們不會出售或分享訂閱名單，你可以隨時取消訂閱。'
@@ -274,7 +400,10 @@ export function getPublisherPageCopy(
                   `You may request correction or removal of personal information, business listing details, or community submissions by contacting ${contactEmail}. Some records may be retained when needed for security, legal compliance, dispute handling, or abuse prevention.`,
                   `你可以寄信至 ${contactEmail} 要求修正或移除個人資訊、商家資料或社群投稿。基於安全、法規遵循、爭議處理或防止濫用，部分紀錄可能會保留。`
                 )
-              : copy(
+              : paused ? copy(locale,
+                  'The online form for correcting or removing personal information, business details and community submissions is paused. Save the affected public URL privately and check Contact options for updates. Some records may be retained when needed for security, legal compliance, dispute handling, or abuse prevention.',
+                  '申請修正或移除個人資訊、商家資料或社群投稿的線上服務暫停受理。請自行保存相關公開頁面的網址，並查看「聯絡方式」了解最新情況。基於安全、法規遵循、爭議處理或防止濫用，部分紀錄可能會保留。'
+                ) : copy(
                   locale,
                   'You may request correction or removal of personal information, business listing details, or community submissions by sending us a message through the form on our contact page. Some records may be retained when needed for security, legal compliance, dispute handling, or abuse prevention.',
                   '你可以透過聯絡頁的留言表單，要求修正或移除個人資訊、商家資料或社群投稿。基於安全、法規遵循、爭議處理或防止濫用，部分紀錄可能會保留。'
@@ -376,7 +505,10 @@ export function getPublisherPageCopy(
       {
         heading: copy(locale, 'Corrections', '內容修正'),
         body: [
-          copy(
+          paused ? copy(locale,
+            'We correct material errors when we can verify them. Save the page URL, the item to review and a reliable public source. See Contact options for availability.',
+            '確認重大錯誤後，我們會進行修正。請保存頁面網址、需核對的內容與可靠的公開來源，並查看「聯絡方式」了解目前的受理情況。'
+          ) : copy(
             locale,
             'We correct material errors when we can verify the issue. Send correction requests with the page URL, the specific item to review, and a reliable source or owner context.',
             '確認重大錯誤後，我們會進行修正。請在修正請求中附上頁面網址、需要審查的具體內容，以及可靠來源或商家主理人脈絡。'

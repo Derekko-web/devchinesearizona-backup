@@ -1,4 +1,5 @@
 import { ResetPasswordPageClient } from '@/components/auth/ResetPasswordPageClient';
+import { authLoginOptions } from '@/lib/auth-login-options';
 import type { Locale } from '@/lib/types';
 
 type ResetPasswordSearchParams = {
@@ -17,6 +18,7 @@ export function ResetPasswordPageView({
 }) {
   return (
     <ResetPasswordPageClient
+      {...authLoginOptions()}
       locale={locale}
       initialEmailError={searchParams?.email_error}
       initialMessage={searchParams?.message}

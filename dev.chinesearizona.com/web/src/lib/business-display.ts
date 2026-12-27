@@ -1,3 +1,4 @@
+import { needsAddressConfirmation } from '@/lib/business-directory-overrides';
 import type { BusinessHoursToday } from '@/lib/directory';
 import { businessHoursLabel, businessHoursValue, t } from '@/lib/i18n';
 import type { Business, Locale, LocalizedText } from '@/lib/types';
@@ -217,9 +218,18 @@ export function getBusinessHoursTodayLabel(
 }
 
 export function getBusinessDirectionsUrl(
-  business: Pick<Business, 'address' | 'city' | 'coordinates' | 'name' | 'serviceAreaText'>,
+  business: Pick<Business, 'address' | 'city' | 'coordinates' | 'name' | 'serviceAreaText'> & Partial<Pick<Business, 'slug'>>,
   stateLabel = 'Arizona'
 ): string | undefined {
+  if (needsAddressConfirmation(business.slug)) return;
+  // Arizona points describe a general location for sorting. A street address
+  // preserves the published suite, and a service area is never a destination.
+  if (stateLabel === 'AZ' || stateLabel === 'Arizona') {
+    const address = business.address?.trim();
+    if (!address || address === business.city || address === business.serviceAreaText?.trim() ||
+        /^(?:p\.?\s*o\.?|post office)\s*box\b/i.test(address)) return;
+    return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(address)}`;
+  }
   const destination =
     business.coordinates
       ? `${business.coordinates.lat},${business.coordinates.lng}`

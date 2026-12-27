@@ -1,11 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { recordDirectoryAdEvent } from '@/lib/directory-ads';
+import { acceptsDirectoryMetrics, readMetricBody } from '@/lib/directory-metrics.server';
 import { resolveLocale } from '@/lib/i18n';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { getClientAddress } from '@/lib/request-url';
 
 export async function POST(request: NextRequest) {
+  // Check the same opt-outs as ordinary directory metrics before
+  // allocating rate-limit capacity, reading a body or touching credit.
+  if (!acceptsDirectoryMetrics(request) || process.env.DIRECTORY_CLICK_ADS !== 'enabled') {
+    return NextResponse.json({ recorded: false, billed: false });
+  }
   const locale = resolveLocale(request.headers.get('x-locale') ?? undefined);
   const visitorAddress = getClientAddress(request);
   if (!checkRateLimit(`directory-ad-events:${visitorAddress}`, 180, 60_000)) {
@@ -21,15 +27,13 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const body = (await request.json()) as {
-      businessId?: string;
-      campaignId?: string;
-      eventType?: 'impression' | 'click';
-      pagePath?: string;
-      sessionId?: string;
-    };
+    const body = await readMetricBody(request);
 
-    if (!body.businessId || !body.campaignId || !body.eventType || !body.pagePath || !body.sessionId) {
+    if (typeof body?.businessId !== 'string' || !body.businessId || body.businessId.length > 80 ||
+        typeof body.campaignId !== 'string' || !body.campaignId || body.campaignId.length > 80 ||
+        (body.eventType !== 'impression' && body.eventType !== 'click') ||
+        typeof body.pagePath !== 'string' || !/^\/[a-z0-9/-]{1,240}$/i.test(body.pagePath) ||
+        typeof body.sessionId !== 'string' || !/^[a-z0-9_-]{1,80}$/i.test(body.sessionId)) {
       return NextResponse.json(
         {
           message:
@@ -50,18 +54,12 @@ export async function POST(request: NextRequest) {
       visitorAddress,
     });
 
-    return NextResponse.json(result);
-  } catch (error) {
+    // This is a public tracking endpoint. Only acknowledge the event.
+    return NextResponse.json({ recorded: result.recorded, billed: result.billed });
+  } catch {
     return NextResponse.json(
-      {
-        message:
-          error instanceof Error
-            ? error.message
-            : locale === 'zh'
-              ? '目前無法記錄贊助事件。'
-              : 'Unable to record the sponsored placement event right now.',
-      },
-      { status: 400 }
+      { message: locale === 'zh' ? '目前無法記錄贊助事件。' : 'Unable to record the sponsored placement event right now.' },
+      { status: 503 }
     );
   }
 }

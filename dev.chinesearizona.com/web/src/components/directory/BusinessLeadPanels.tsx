@@ -1,6 +1,7 @@
 import { Globe2, MessageCircle, Phone, Route } from 'lucide-react';
 import Link from 'next/link';
 
+import { notificationStatus } from '@/lib/inquiry-notifications';
 import type { BusinessInquirySummary, BusinessLeadCounts } from '@/lib/business-leads';
 import { withLocale } from '@/lib/routing';
 import type { Locale, LocalizedText } from '@/lib/types';
@@ -10,15 +11,14 @@ function pick(text: LocalizedText, locale: Locale) {
 }
 
 export function callHeadline(callClicks: number, locale: Locale): string {
-  if (locale === 'zh') {
-    return callClicks > 0 ? `本月有 ${callClicks} 人點擊撥打你的電話` : '本月還沒有人點擊撥打電話';
-  }
+  if (locale === 'zh') return `本月記錄了 ${callClicks} 次撥號點擊`;
+  return `${callClicks} ${callClicks === 1 ? 'tap' : 'taps'} on Call this month`;
+}
 
-  if (callClicks === 0) {
-    return 'No one has tapped Call yet this month';
-  }
-
-  return callClicks === 1 ? '1 person tapped to call you this month' : `${callClicks} people tapped to call you this month`;
+function countingNote(locale: Locale) {
+  return locale === 'zh'
+    ? '每個商家、按鈕和網路位址每天計一次，依亞利桑那時間計算。點擊僅代表意願，無法確認通話或到店。詢價以收件匣存檔為準。'
+    : 'Each button counts once per listing and network address per Arizona day. Taps show intent only. Completed calls and visits are unknown. Inquiries count messages saved in the inbox.';
 }
 
 function formatDate(value: string, locale: Locale) {
@@ -66,7 +66,7 @@ export function ListingLeadCounts({ counts, locale }: { counts?: BusinessLeadCou
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-4" data-testid="listing-lead-counts">
       <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
-        {locale === 'zh' ? '本月客源（免費）' : 'Leads this month (free)'}
+        {locale === 'zh' ? '本月點擊與詢價' : 'Taps and inquiries this month'}
       </p>
       <p className="mt-1 text-sm font-semibold text-brand-800">{callHeadline(counts.callClicks, locale)}</p>
       <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -76,7 +76,7 @@ export function ListingLeadCounts({ counts, locale }: { counts?: BusinessLeadCou
         <CountChip icon={<MessageCircle className="h-4 w-4" />} label={labels.inquiries} value={counts.inquiries} />
       </div>
       <p className="mt-2 text-xs leading-5 text-slate-500">
-        {locale === 'zh' ? '每位訪客每天每個按鈕只算一次。' : 'Each visitor counts once per button per day.'}
+        {countingNote(locale)}
       </p>
     </div>
   );
@@ -141,15 +141,15 @@ function DeliveryNote({ inquiry, locale }: { inquiry: BusinessInquirySummary; lo
       inquiry.notifiedTo === 'owner' ? (locale === 'zh' ? '商家' : 'owner') : locale === 'zh' ? '管理員' : 'admin';
     return (
       <p className="mt-2 text-xs font-semibold text-emerald-700">
-        {locale === 'zh' ? `已寄給${target}` : `Emailed to ${target}`}
+        {locale === 'zh' ? `已提交寄給${target}的通知` : `Email provider accepted the ${target} notification`}
       </p>
     );
   }
 
   return (
     <p className="mt-2 text-xs font-semibold text-amber-700">
-      {locale === 'zh' ? '尚未寄出，請手動轉給商家' : 'Not emailed. Forward it by hand'}
-      {inquiry.notifyError ? <span className="ml-1 font-mono font-normal">({inquiry.notifyError})</span> : null}
+      {locale === 'zh' ? '請確認是否要轉交商家。' : 'Check whether the business needs a copy.'}
+      <span className="ml-1">{notificationStatus(inquiry.notifyError, locale)}</span>
     </p>
   );
 }
@@ -159,12 +159,12 @@ export function AdminLeadOverview({
   inquiries,
   locale,
 }: {
-  counts: BusinessLeadCounts[];
-  inquiries: BusinessInquirySummary[];
+  counts: BusinessLeadCounts[] | null;
+  inquiries: BusinessInquirySummary[] | null;
   locale: Locale;
 }) {
   const labels = countLabels(locale);
-  const totals = counts.reduce(
+  const totals = (counts ?? []).reduce(
     (sum, row) => ({
       callClicks: sum.callClicks + row.callClicks,
       websiteClicks: sum.websiteClicks + row.websiteClicks,
@@ -177,23 +177,24 @@ export function AdminLeadOverview({
   return (
     <section id="admin-leads" className="space-y-4">
       <div className="space-y-2">
-        <h2 className="text-2xl font-bold text-slate-900">{locale === 'zh' ? '商家客源（本月）' : 'Listing leads this month'}</h2>
+        <h2 className="text-2xl font-bold text-slate-900">{locale === 'zh' ? '本月商家點擊與詢價' : 'Listing taps and inquiries this month'}</h2>
         <p className="max-w-3xl text-sm leading-6 text-slate-600">
-          {locale === 'zh'
-            ? '每個商家頁面的撥打、網站、路線點擊與詢價。每位訪客每天每個按鈕只算一次。用這些數字向商家證明價值。'
-            : 'Call, Website, and Directions clicks plus inquiries for each listing. Each visitor counts once per button per day. Use these numbers to show businesses what the listing does for them.'}
+          {countingNote(locale)}{' '}
+          {locale === 'zh' ? '合計僅包括下列商家（最多 100 家）。' : 'Totals cover the listings shown below, up to 100.'}
         </p>
       </div>
 
       <div className="grid gap-8 xl:grid-cols-[1.1fr,0.9fr]">
         <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {counts ? <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <CountChip icon={<Phone className="h-4 w-4" />} label={labels.call} value={totals.callClicks} />
             <CountChip icon={<Globe2 className="h-4 w-4" />} label={labels.website} value={totals.websiteClicks} />
             <CountChip icon={<Route className="h-4 w-4" />} label={labels.directions} value={totals.directionsClicks} />
             <CountChip icon={<MessageCircle className="h-4 w-4" />} label={labels.inquiries} value={totals.inquiries} />
-          </div>
-          {counts.length === 0 ? (
+          </div> : null}
+          {!counts ? (
+            <p role="status">{locale === 'zh' ? '目前無法載入點擊和詢價統計。' : 'Tap and inquiry counts are unavailable.'}</p>
+          ) : counts.length === 0 ? (
             <p className="mt-5 text-sm text-slate-500">
               {locale === 'zh' ? '本月還沒有點擊或詢價。' : 'No clicks or inquiries yet this month.'}
             </p>
@@ -241,10 +242,12 @@ export function AdminLeadOverview({
           <div className="flex items-center justify-between gap-3">
             <h3 className="text-xl font-bold text-slate-900">{locale === 'zh' ? '最近的詢價' : 'Recent inquiries'}</h3>
             <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
-              {inquiries.length}
+              {inquiries?.length ?? '—'}
             </span>
           </div>
-          {inquiries.length === 0 ? (
+          {!inquiries ? (
+            <p role="status">{locale === 'zh' ? '目前無法載入詢價。' : 'Inquiries are unavailable.'}</p>
+          ) : inquiries.length === 0 ? (
             <p className="mt-5 text-sm text-slate-500">
               {locale === 'zh' ? '還沒有詢價。' : 'No inquiries yet.'}
             </p>

@@ -80,7 +80,7 @@ describe('JSON-LD output is safe for text we do not control (#580)', () => {
       import('@/views/site-pages'),
       import('@/lib/directory'),
     ]);
-    const slug = 'chili-rush-mesa';
+    const slug = 'dragon-express-mesa';
     const business = await getDirectoryBusinessBySlug(slug);
     expect(business).toBeDefined();
 
@@ -90,6 +90,6 @@ describe('JSON-LD output is safe for text we do not control (#580)', () => {
 
     expect(localBusiness).toBeDefined();
     expect(localBusiness?.telephone).toBe(business!.phone);
-    expect(localBusiness?.url).toMatch(/\/business\/chili-rush-mesa$/);
+    expect(localBusiness?.url).toMatch(/\/business\/dragon-express-mesa$/);
   });
 });

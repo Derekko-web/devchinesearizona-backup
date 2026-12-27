@@ -151,6 +151,32 @@ afterEach(() => {
 });
 
 describe('HomePageView', () => {
+  it('offers a responsive landscape with the original aspect ratio and localized alt text in Arizona', async () => {
+    const { HomePageView } = await import('@/views/home-page');
+
+    for (const locale of ['en', 'zh'] as const) {
+      const html = renderToStaticMarkup(await HomePageView({ locale }));
+      const alt = locale === 'en' ? 'Tempe landscape' : '坦佩城市風景';
+      const tag = html.match(/<img\b[^>]+>/g)?.find((image) => image.includes(`alt="${alt}"`));
+      expect(tag).toContain('width="1216"');
+      expect(tag).toContain('height="483"');
+      expect(tag).toMatch(/sizes="[^"]*52vw"/i);
+      expect(tag).toMatch(/srcset="[^"]*%2Fhero%2Ftempe-landscape-transparent-cropped\.png[^"]* 640w,/i);
+      expect(html).not.toContain('href="/hero/tempe-landscape-transparent-cropped.png"');
+    }
+  });
+
+  it('keeps the original artwork URLs for city profiles without responsive dimensions', async () => {
+    const { HomePageView } = await import('@/views/home-page');
+    const { siteProfiles } = await import('@/lib/site-config');
+
+    for (const site of [siteProfiles.austin, siteProfiles['los-angeles'], siteProfiles['sf-bay']]) {
+      const html = renderToStaticMarkup(await HomePageView({ site, locale: 'en' }));
+      expect(html).toContain(`src="${site.home.heroForegroundImageUrl}"`);
+      expect(html).not.toContain('tempe-landscape-transparent-cropped');
+    }
+  });
+
   it('drops a featured card whose listing the directory does not show (#549)', async () => {
     const [{ HomePageView }, { getDirectoryBusinessBySlug }, { siteProfiles }] = await Promise.all([
       import('@/views/home-page'),

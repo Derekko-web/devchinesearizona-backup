@@ -1,29 +1,12 @@
-'use client';
-
 import Link from 'next/link';
-import type { ComponentProps, MouseEvent } from 'react';
+import type { ComponentProps } from 'react';
+
+import type { linkActions } from '@/lib/directory-metrics';
 
 type TrackedLinkProps = ComponentProps<typeof Link> & {
-  eventType: string;
-  entitySlug?: string;
+  eventType: (typeof linkActions)[number];
 };
 
-export function TrackedLink({ eventType, entitySlug, onClick, ...props }: TrackedLinkProps) {
-  async function handleClick(event: MouseEvent<HTMLAnchorElement>) {
-    void fetch('/api/analytics', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        type: eventType,
-        entitySlug,
-        path: window.location.pathname,
-      }),
-    });
-
-    onClick?.(event);
-  }
-
-  return <Link {...props} onClick={handleClick} />;
+export function TrackedLink({ eventType, ...props }: TrackedLinkProps) {
+  return <Link {...props} data-directory-event={eventType} />;
 }

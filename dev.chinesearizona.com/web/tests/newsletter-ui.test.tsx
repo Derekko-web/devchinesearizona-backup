@@ -60,6 +60,17 @@ describe('newsletter unsubscribe page', () => {
     expect(html).toContain(`value="${token}"`);
   });
 
+  it.each(['/newsletter/unsubscribe', '/zh/newsletter/unsubscribe'])('keeps %s independent of account links and language navigation', async (path) => {
+    pathname.value = path;
+    const { AppShell } = await import('@/components/AppShell');
+    const { siteProfiles } = await import('@/lib/site-config');
+    const html = renderToStaticMarkup(<AppShell site={siteProfiles.arizona}><p>Subscription prompt</p></AppShell>);
+    expect(html).toContain('Subscription prompt');
+    expect(html).toContain(path.startsWith('/zh') ? '回到首頁' : 'Back to home');
+    expect(html).toContain('no-referrer');
+    expect(html).not.toMatch(/<nav|<form|<footer|auth\/login/);
+  });
+
   it('shows the done, invalid, error and missing-token states in both languages', async () => {
     const { NewsletterUnsubscribeView } = await import('@/views/newsletter-unsubscribe-page');
 

@@ -67,6 +67,34 @@ describe('BusinessDetailPageView', () => {
     expect(html).not.toContain('https://chinesearizona.com/business/lunasia-dim-sum-house-alhambra');
   });
 
+  it.each(['en', 'zh'] as const)('describes an Arizona service area without routing to an unconfirmed point in %s', async (locale) => {
+    const directory = await import('@/lib/directory');
+    const { BusinessDetailPageView } = await import('@/views/site-pages');
+    const slug = 'grace-tung-gilbert';
+    const business = await directory.getDirectoryBusinessBySlug(slug);
+    expect(business).toBeDefined();
+    const spy = vi.spyOn(directory, 'getDirectoryBusinessBySlug').mockResolvedValue({
+      ...business!, address: undefined, serviceAreaText: 'East Valley', coordinates: { lat: 33, lng: -111 },
+    });
+    try {
+      const html = renderToStaticMarkup(await BusinessDetailPageView({ locale, slug }));
+      expect(html).toContain('data-testid="listing-area"');
+      expect(html).toContain(locale === 'zh' ? '服務範圍' : 'Service area');
+      expect(html).toContain('"areaServed":"East Valley"');
+      expect(html).not.toContain('data-testid="listing-location"');
+      // Related listings have their own contact links below the primary profile.
+      const primary = html.split('data-contact-business="')[1];
+      expect(primary).toMatch(/^grace-tung-gilbert"/);
+      expect(primary).toContain('data-testid="listing-area"');
+      expect(primary).not.toContain('data-contact-action="directions"');
+      expect(html).not.toContain('"geo":');
+      expect(html).not.toContain('"streetAddress":');
+      expect(primary).toContain('data-contact-action="call"');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('shows the full description once, in the About section, not again in the top section', async () => {
     const [{ BusinessDetailPageView }, { siteProfiles }, { getDirectoryBusinessBySlug }] = await Promise.all([
       import('@/views/site-pages'),
@@ -83,6 +111,33 @@ describe('BusinessDetailPageView', () => {
     const description = renderToStaticMarkup(<>{business!.description.en}</>);
 
     expect(visibleHtml.split(description).length - 1).toBe(1);
+  });
+
+  it('presents an Arizona address once and keeps distinct menu, web and email destinations', async () => {
+    const directory = await import('@/lib/directory');
+    const { BusinessDetailPageView } = await import('@/views/site-pages');
+    const slug = 'yes-cafe-chandler';
+    const business = await directory.getDirectoryBusinessBySlug(slug);
+    const address = '123 Listing Test Road, Chandler, AZ 85225';
+    const spy = vi.spyOn(directory, 'getDirectoryBusinessBySlug').mockResolvedValue({
+      ...business!, address,
+      website: 'https://cafe.example',
+      menuUrl: 'https://cafe.example/menu',
+      email: 'hello@cafe.example',
+    });
+    try {
+      const html = renderToStaticMarkup(await BusinessDetailPageView({ locale: 'en', slug }));
+      const primary = html.split('data-contact-business="')[1].replace(/<script[\s\S]*?<\/script>/g, '');
+      const aside = primary.split('<aside')[1].split('</aside>')[0];
+      expect(primary.split(address)).toHaveLength(2);
+      expect(primary).toContain('href="https://cafe.example/menu"');
+      expect(aside).toContain('href="https://cafe.example"');
+      expect(aside).toContain('mailto:hello@cafe.example');
+      expect(aside).not.toContain('href="tel:');
+      expect(aside).not.toContain('data-contact-action="directions"');
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('shows bilingual details and puts languages and payments in the structured data (#411)', async () => {
@@ -115,6 +170,28 @@ describe('BusinessDetailPageView', () => {
       expect(en).toContain('Accepts WeChat Pay');
       expect(en).toContain('"knowsLanguage":["Cantonese","Mandarin","English"]');
       expect(en).toContain('"paymentAccepted":"WeChat Pay, Alipay"');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('discloses paid placement in either language without adding an editor pick', async () => {
+    const directory = await import('@/lib/directory');
+    const { siteProfiles } = await import('@/lib/site-config');
+    const { BusinessDetailPageView } = await import('@/views/site-pages');
+    const site = siteProfiles['los-angeles'];
+    const slug = 'lunasia-dim-sum-house-alhambra';
+    const sample = await directory.getDirectoryBusinessBySlug(slug, { site });
+    const spy = vi.spyOn(directory, 'getDirectoryBusinessBySlug').mockResolvedValue({
+      ...sample!, featured: false, sponsored: true, paidPlans: ['sponsored-category'],
+    });
+    try {
+      const en = renderToStaticMarkup(await BusinessDetailPageView({ locale: 'en', slug, site }));
+      const zh = renderToStaticMarkup(await BusinessDetailPageView({ locale: 'zh', slug, site }));
+      expect(en).toContain('Sponsored listing');
+      expect(zh).toContain('贊助刊登');
+      expect(en).not.toContain('>Featured</span>');
+      expect(zh).not.toContain('>精選</span>');
     } finally {
       spy.mockRestore();
     }

@@ -1,12 +1,14 @@
 'use client';
 
 import type { User } from '@supabase/supabase-js';
-import { Heart, Menu, Plus, UserRound, X } from 'lucide-react';
+import { ArrowRight, ChevronRight, Heart, Menu, Plus, UserRound, X } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useState, useSyncExternalStore, type MouseEvent } from 'react';
+import { Suspense, useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
 
+import { ArizonaBrand } from '@/components/ArizonaBrand';
+import styles from './ArizonaChrome.module.css';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { canServeArizonaOnlyContent } from '@/lib/arizona-only-routes';
 import { buildAuthPath, buildJoinPath } from '@/lib/auth';
@@ -85,9 +87,13 @@ function ChineseArizonaLogoMark() {
 // News is linked only while its newest story is at most 30 days old (issue #546).
 export default function Navbar({
   site = defaultSiteProfile,
+  readOnly = false,
+  allowSuggestions = false,
   newsIsFresh = false,
 }: {
   site?: SiteProfile;
+  readOnly?: boolean;
+  allowSuggestions?: boolean;
   newsIsFresh?: boolean;
 }) {
   const pathname = usePathname();
@@ -127,6 +133,30 @@ export default function Navbar({
   const [mobileMenuPath, setMobileMenuPath] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const mobileOpen = mobileMenuPath === currentPath;
+  const az = site.key === 'arizona';
+  const navRef = useRef<HTMLElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const closeOutside = (event: Event) => {
+      if (event.target instanceof Node && !navRef.current?.contains(event.target)) setMobileMenuPath(null);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setMobileMenuPath(null);
+        toggleRef.current?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', closeOutside);
+    document.addEventListener('focusin', closeOutside);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside);
+      document.removeEventListener('focusin', closeOutside);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [mobileOpen]);
   const signedInHandle = user ? accountHandle(user) : null;
   const signedInInitial = signedInHandle ? accountInitial(signedInHandle) : null;
   const navItems: NavItem[] = [
@@ -158,7 +188,7 @@ export default function Navbar({
       ? [
           {
             path: '/relocation-guide',
-            label: locale === 'zh' ? '搬遷' : 'Relocation',
+            label: az ? (locale === 'zh' ? '搬家指南' : 'Relocation Guide') : (locale === 'zh' ? '搬遷' : 'Relocation'),
             subLabel: oppositeCopy(locale, 'Relocation Guide', '搬家指南'),
           },
         ]
@@ -178,10 +208,31 @@ export default function Navbar({
     router.refresh();
   }
 
+  function currentPage(path: string) {
+    const href = withLocale(locale, path);
+    if (pathname === href) return 'page';
+    if (path !== '/' && pathname.startsWith(href + '/')) return 'location';
+  }
+
+  const readerAction = readOnly && az && (
+    <Link
+      href={withLocale(locale, allowSuggestions ? '/contact?topic=listing' : '/business')}
+      className={styles.action}
+      onClick={() => setMobileMenuPath(null)}
+    >
+      {allowSuggestions ? (
+        <><Plus size={18} aria-hidden="true" />{locale === 'zh' ? '推薦商家' : 'Suggest a business'}</>
+      ) : (
+        <>{locale === 'zh' ? '瀏覽商家' : 'Browse directory'}<ArrowRight size={16} aria-hidden="true" /></>
+      )}
+    </Link>
+  );
+
   return (
-    <nav className="sticky top-0 z-50 border-b border-[#ddd0c2] bg-[#fbf7f0]/94 backdrop-blur-xl">
-      <div className="px-2 sm:px-3 xl:px-4">
-        <div className="flex min-h-[76px] items-center justify-between gap-4 py-2.5">
+    <nav ref={navRef} aria-label={locale === 'zh' ? '主要選單' : 'Main'} className={az ? styles.header : 'sticky top-0 z-50 border-b border-[#ddd0c2] bg-[#fbf7f0]/94 backdrop-blur-xl'}>
+      <div className={az ? 'az-wrap' : 'px-2 sm:px-3 xl:px-4'}>
+        <div className={az ? styles.bar : 'flex min-h-[76px] items-center justify-between gap-4 py-2.5'}>
+          {az ? <ArizonaBrand locale={locale} /> :
           <Link href={withLocale(locale, '/')} className="flex flex-shrink-0 items-center gap-3">
             <ChineseArizonaLogoMark />
             <div>
@@ -205,9 +256,9 @@ export default function Navbar({
                 {locale === 'zh' ? site.guideTagline.zh : site.guideTagline.en}
               </span>
             </div>
-          </Link>
+          </Link>}
 
-          <div className="hidden items-center gap-8 xl:flex">
+          <div className={az ? styles.pages : 'hidden items-center gap-8 xl:flex'}>
             {navItems.map((item) => {
               const href = item.hash
                 ? `${withLocale(locale, item.path)}#${item.hash}`
@@ -217,13 +268,14 @@ export default function Navbar({
                 <Link
                   key={`${item.path}-${item.hash ?? 'root'}`}
                   href={href}
-                  className="group flex flex-col items-center gap-1 text-center"
+                  aria-current={currentPage(item.path)}
+                  className={az ? undefined : 'group flex flex-col items-center gap-1 text-center'}
                 >
-                  <span className="text-[0.95rem] font-semibold leading-none text-[#32251d] transition-colors group-hover:text-brand-600">
+                  <span className={az ? undefined : 'text-[0.95rem] font-semibold leading-none text-[#32251d] transition-colors group-hover:text-brand-600'}>
                     {item.label}
                   </span>
                   {item.subLabel ? (
-                    <span className="text-[0.72rem] leading-none text-[#7a695d] transition-colors group-hover:text-brand-500">
+                    <span lang={locale === 'zh' ? 'en' : 'zh-Hant'} className={az ? 'sr-only' : 'text-[0.72rem] leading-none text-[#7a695d] transition-colors group-hover:text-brand-500'}>
                       {item.subLabel}
                     </span>
                   ) : null}
@@ -232,19 +284,22 @@ export default function Navbar({
             })}
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className={az ? styles.actions : 'flex items-center gap-2 sm:gap-3'}>
+            {az && <LocaleSwitcher compact currentLocale={locale} />}
+            {readerAction}
             <div className="hidden items-center gap-3 lg:flex">
-              <Suspense fallback={null}>
+              {!az && <Suspense fallback={null}>
                 <LocaleSwitcher currentLocale={locale} />
-              </Suspense>
+              </Suspense>}
 
+              {!readOnly && <>
               <Link
                 href={withLocale(locale, '/add-business')}
-                className="inline-flex h-11 items-center gap-2 rounded-[16px] bg-brand-600 px-4 text-sm font-semibold text-white shadow-[0_20px_40px_-24px_rgba(187,61,41,0.9)] transition-colors hover:bg-brand-700"
+                className={az ? styles.action : 'inline-flex h-11 items-center gap-2 rounded-[16px] bg-brand-600 px-4 text-sm font-semibold text-white shadow-[0_20px_40px_-24px_rgba(187,61,41,0.9)] transition-colors hover:bg-brand-700'}
               >
-                <span className="flex flex-col items-start leading-none">
+                <span className={az ? 'contents' : 'flex flex-col items-start leading-none'}>
                   <span>{locale === 'zh' ? '新增商家' : 'Add Business'}</span>
-                  <span className="mt-1 text-[10px] font-medium tracking-[0.08em] text-white/85">
+                  <span className={az ? 'sr-only' : 'mt-1 text-[10px] font-medium tracking-[0.08em] text-white'}>
                     {oppositeCopy(locale, 'Add Business', '新增商家')}
                   </span>
                 </span>
@@ -259,9 +314,10 @@ export default function Navbar({
               >
                 <Heart className="h-4.5 w-4.5 transition-colors group-hover:fill-current" aria-hidden="true" />
               </Link>
+              </>}
             </div>
 
-            <div className="hidden items-center gap-3 md:flex">
+            {!readOnly && <div className="hidden items-center gap-3 md:flex">
               {isLoading ? (
                 <div
                   aria-hidden="true"
@@ -339,14 +395,16 @@ export default function Navbar({
                   </div>
                 </div>
               )}
-            </div>
+            </div>}
 
             <button
               type="button"
               onClick={() =>
                 setMobileMenuPath((value) => (value === currentPath ? null : currentPath))
               }
+              ref={toggleRef}
               aria-expanded={mobileOpen}
+              aria-controls={mobileOpen ? 'mobile-navigation' : undefined}
               aria-label={
                 mobileOpen
                   ? locale === 'zh'
@@ -356,7 +414,7 @@ export default function Navbar({
                     ? '開啟選單'
                     : 'Open menu'
               }
-              className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-[#d6c2af] bg-[#fbf4ea] text-[#3d2b22] transition-colors hover:border-brand-300 hover:text-brand-600 xl:hidden"
+              className={az ? styles.toggle : 'inline-flex h-11 w-11 items-center justify-center rounded-full border border-[#d6c2af] bg-[#fbf4ea] text-[#3d2b22] transition-colors hover:border-brand-300 hover:text-brand-600 xl:hidden'}
             >
               {mobileOpen ? <X className="h-5 w-5" aria-hidden="true" /> : <Menu className="h-5 w-5" aria-hidden="true" />}
             </button>
@@ -366,9 +424,9 @@ export default function Navbar({
         {status ? <p className="pb-3 text-right text-xs font-medium text-[#7c6a5d]">{status}</p> : null}
 
         {mobileOpen ? (
-          <div className="border-t border-[#e4d5c6] py-4 xl:hidden">
+          <div id="mobile-navigation" className={az ? styles.menu : 'border-t border-[#e4d5c6] py-4 xl:hidden'}>
             <div className="space-y-4">
-              <div className="grid gap-2">
+              <div className={az ? styles.menuList : 'grid gap-2'}>
                 {navItems.map((item) => {
                   const href = item.hash
                     ? `${withLocale(locale, item.path)}#${item.hash}`
@@ -378,18 +436,21 @@ export default function Navbar({
                     <Link
                       key={`mobile-${item.path}-${item.hash ?? 'root'}`}
                       href={href}
-                      className="rounded-[24px] border border-[#e1d2c1] bg-[#fffaf3] px-4 py-3 transition-colors hover:border-brand-200 hover:bg-white"
+                      onClick={() => setMobileMenuPath(null)}
+                      aria-current={currentPage(item.path)}
+                      className={az ? undefined : 'rounded-[24px] border border-[#e1d2c1] bg-[#fffaf3] px-4 py-3 transition-colors hover:border-brand-200 hover:bg-white'}
                     >
                       <span className="block text-sm font-semibold text-[#2e211a]">{item.label}</span>
                       {item.subLabel ? (
                         <span className="mt-1 block text-xs text-[#7a695d]">{item.subLabel}</span>
                       ) : null}
+                      {az && <ChevronRight size={17} aria-hidden="true" />}
                     </Link>
                   );
                 })}
               </div>
-
-              <div className="rounded-[24px] border border-[#e1d2c1] bg-[#fffaf3] p-4">
+              {allowSuggestions && <div className="md:hidden">{readerAction}</div>}
+              {!az && <div className="rounded-[24px] border border-[#e1d2c1] bg-[#fffaf3] p-4">
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-xs font-semibold uppercase tracking-[0.18em] text-[#8c796e]">
                     {locale === 'zh' ? '語言' : 'Language'}
@@ -398,9 +459,9 @@ export default function Navbar({
                     <LocaleSwitcher currentLocale={locale} />
                   </Suspense>
                 </div>
-              </div>
+              </div>}
 
-              <div className="grid gap-2">
+              {!readOnly && <div className="grid gap-2">
                 <Link
                   href={withLocale(locale, '/add-business')}
                   className="inline-flex h-11 items-center justify-center gap-2 rounded-[24px] bg-brand-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-brand-700"
@@ -477,7 +538,7 @@ export default function Navbar({
                     </Link>
                   </div>
                 )}
-              </div>
+              </div>}
             </div>
           </div>
         ) : null}

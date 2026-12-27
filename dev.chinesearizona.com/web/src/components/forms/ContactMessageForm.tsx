@@ -4,7 +4,10 @@ import { Send } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 
 import { INQUIRY_HONEYPOT_FIELD } from '@/lib/business-inquiry-fields';
+import { buildListingSuggestion, listingSuggestionLabels, listingSuggestionLimits } from '@/lib/listing-suggestion';
 import type { Locale } from '@/lib/types';
+
+import { useFormReady } from './useFormReady';
 
 const fieldClassName =
   'mt-1.5 w-full rounded-[8px] border border-[#dccbbc] bg-white px-3 py-2.5 text-sm text-[#352720] outline-none placeholder:text-[#9a897e] focus:border-brand-300';
@@ -16,25 +19,47 @@ type SubmitState =
   | { kind: 'sent'; message: string }
   | { kind: 'error'; message: string };
 
-// General messages from /contact (#541). The site's mailbox cannot receive
-// mail yet, so messages are saved on our side through the same route, rate
-// limit and hidden bot field as advertising inquiries, and shown on /admin.
-export function ContactMessageForm({ locale }: { locale: Locale }) {
+type ContactMessageFormProps = {
+  locale: Locale;
+  intakeOnly?: boolean;
+  suggestListing?: boolean;
+};
+
+export function ContactMessageForm({ locale, intakeOnly = false, suggestListing = false }: ContactMessageFormProps) {
+  const listing = intakeOnly && suggestListing;
+  // Changing topics must not carry a message or receipt into the other form.
+  return <ContactForm key={listing ? 'listing' : 'contact'} locale={locale} intakeOnly={intakeOnly} listing={listing} />;
+}
+
+function ContactForm({ locale, intakeOnly, listing }: { locale: Locale; intakeOnly: boolean; listing: boolean }) {
   const [state, setState] = useState<SubmitState>({ kind: 'idle' });
   const zh = locale === 'zh';
+  const ready = useFormReady();
+  const labels = listingSuggestionLabels[locale];
+  const sendingSuggestion = listing && state.kind === 'sending';
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!ready || state.kind === 'sending') return;
     const form = event.currentTarget;
     const data = new FormData(form);
     const name = String(data.get('name') ?? '');
     const contact = String(data.get('contact') ?? '');
-    const message = String(data.get('message') ?? '');
+    const suggestion = listing ? buildListingSuggestion(locale, data) : null;
+    if (suggestion && 'error' in suggestion) {
+      setState({ kind: 'error', message: suggestion.error });
+      const field = form.elements.namedItem(suggestion.field);
+      if (field instanceof HTMLElement) field.focus();
+      return;
+    }
+    const message = suggestion?.message ?? String(data.get('message') ?? '');
 
     if (!name.trim() || !contact.trim() || !message.trim()) {
       setState({
         kind: 'error',
-        message: zh ? '請填寫姓名、聯絡方式與訊息內容。' : 'Please fill in your name, how to reach you and your message.',
+        message: listing
+          ? (zh ? '請填寫你的姓名及 Email 或電話。' : 'Enter your name and an email address or phone number.')
+          : (zh ? '請填寫姓名、聯絡方式與訊息內容。' : 'Please fill in your name, how to reach you and your message.'),
       });
       return;
     }
@@ -43,6 +68,7 @@ export function ContactMessageForm({ locale }: { locale: Locale }) {
     try {
       const response = await fetch('/api/advertise/inquiries', {
         method: 'POST',
+        referrerPolicy: intakeOnly ? 'origin' : undefined,
         headers: { 'Content-Type': 'application/json', 'x-locale': locale },
         body: JSON.stringify({
           kind: 'contact',
@@ -55,11 +81,17 @@ export function ContactMessageForm({ locale }: { locale: Locale }) {
       });
       const result = (await response.json().catch(() => ({}))) as { message?: string };
 
-      if (!response.ok) {
+      if (!response.ok || typeof result.message !== 'string' || !result.message.trim()) {
+        if (intakeOnly && response.status === 400) {
+          // Clear only the hidden field so a visitor can retry after browser autofill.
+          const hidden = form.elements.namedItem(INQUIRY_HONEYPOT_FIELD);
+          if (hidden instanceof HTMLInputElement) hidden.value = '';
+        }
         setState({
           kind: 'error',
-          message:
-            result.message ?? (zh ? '目前無法送出訊息，請稍後再試。' : 'Unable to send your message right now. Please try again.'),
+          message: typeof result.message === 'string' && result.message.trim()
+            ? result.message
+            : (zh ? '目前無法送出訊息，請稍後再試。' : 'Unable to send your message right now. Please try again.'),
         });
         return;
       }
@@ -67,7 +99,7 @@ export function ContactMessageForm({ locale }: { locale: Locale }) {
       form.reset();
       setState({
         kind: 'sent',
-        message: result.message ?? (zh ? '謝謝！我們已收到你的訊息。' : 'Thank you! We have your message.'),
+        message: result.message,
       });
     } catch {
       setState({
@@ -77,33 +109,73 @@ export function ContactMessageForm({ locale }: { locale: Locale }) {
     }
   }
 
+  const contactFields = (
+    <div className="grid gap-4 sm:grid-cols-2">
+      <div>
+        <label htmlFor="contact-name" className={labelClassName}>
+          {zh ? '你的姓名' : 'Your name'}
+        </label>
+        <input id="contact-name" name="name" required maxLength={120} autoComplete="name" readOnly={sendingSuggestion} className={fieldClassName} />
+      </div>
+      <div>
+        <label htmlFor="contact-reach" className={labelClassName}>
+          {zh ? 'Email 或電話' : 'Email or phone'}
+        </label>
+        <input id="contact-reach" name="contact" required maxLength={200} readOnly={sendingSuggestion} className={fieldClassName} />
+      </div>
+    </div>
+  );
+
   return (
     <form
       id="contact-message-form"
+      method="post"
       onSubmit={handleSubmit}
+      onInput={listing && (state.kind === 'error' || state.kind === 'sent') ? () => setState({ kind: 'idle' }) : undefined}
       className="relative grid gap-4 rounded-[8px] border border-[#e4d6c7] bg-white p-5 shadow-sm sm:p-6"
     >
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div>
-          <label htmlFor="contact-name" className={labelClassName}>
-            {zh ? '你的姓名' : 'Your name'}
+      <noscript>{zh ? '請啟用 JavaScript 以送出表單。' : 'Enable JavaScript to submit this form.'}</noscript>
+      {listing ? (['businessName', 'businessCity', 'businessSource'] as const).map((field) => (
+        <div className="min-w-0" key={field}>
+          <label htmlFor={`contact-${field}`} className={labelClassName}>
+            {labels[field]}
           </label>
-          <input id="contact-name" name="name" required maxLength={120} autoComplete="name" className={fieldClassName} />
+          <input
+            id={`contact-${field}`}
+            name={field}
+            type="text"
+            required
+            maxLength={listingSuggestionLimits[field]}
+            autoComplete="off"
+            readOnly={sendingSuggestion}
+            className={fieldClassName}
+          />
         </div>
-        <div>
-          <label htmlFor="contact-reach" className={labelClassName}>
-            {zh ? 'Email 或電話' : 'Email or phone'}
-          </label>
-          <input id="contact-reach" name="contact" required maxLength={200} className={fieldClassName} />
-        </div>
-      </div>
+      )) : contactFields}
 
       <div>
-        <label htmlFor="contact-message" className={labelClassName}>
-          {zh ? '訊息' : 'Message'}
+        <label htmlFor="contact-message-body" className={labelClassName}>
+          {listing ? (zh ? '補充說明（選填）' : 'Details (optional)') : (zh ? '訊息' : 'Message')}
         </label>
-        <textarea id="contact-message" name="message" required maxLength={2000} rows={5} className={fieldClassName} />
+        <textarea
+          id="contact-message-body"
+          name="message"
+          required={!listing}
+          maxLength={listing ? listingSuggestionLimits.message : 2000}
+          rows={listing ? 3 : 5}
+          readOnly={sendingSuggestion}
+          className={fieldClassName}
+        />
       </div>
+
+      {listing ? (
+        <fieldset className="min-w-0 border-t border-[#e4d6c7] pt-3">
+          <legend className="pr-3 text-sm font-semibold text-[#3d2f27]">
+            {zh ? '你的聯絡資料（不公開）' : 'Your contact details (private)'}
+          </legend>
+          {contactFields}
+        </fieldset>
+      ) : null}
 
       {/* Honeypot: hidden from people and screen readers, filled only by bots. */}
       <div aria-hidden="true" className="absolute -left-[10000px] h-px w-px overflow-hidden">
@@ -121,11 +193,12 @@ export function ContactMessageForm({ locale }: { locale: Locale }) {
       <div className="flex justify-end">
         <button
           type="submit"
-          disabled={state.kind === 'sending'}
+          disabled={!ready || state.kind === 'sending'}
           className="inline-flex h-11 items-center justify-center gap-2 rounded-[8px] bg-brand-600 px-5 text-sm font-semibold text-white transition-colors hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-70"
         >
           <Send className="h-4 w-4" aria-hidden="true" />
-          {state.kind === 'sending' ? (zh ? '送出中…' : 'Sending…') : zh ? '送出訊息' : 'Send message'}
+          {state.kind === 'sending' ? (zh ? '送出中…' : 'Sending…')
+            : listing ? (zh ? '送出建議' : 'Send suggestion') : (zh ? '送出訊息' : 'Send message')}
         </button>
       </div>
 

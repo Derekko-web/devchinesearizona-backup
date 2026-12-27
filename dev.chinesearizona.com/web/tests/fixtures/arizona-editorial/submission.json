@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "site": "arizona",
+  "slug": "synthetic-arizona-staging",
+  "lane": "community",
+  "title": { "en": "Arizona editorial test", "zh": "亞利桑那州編輯測試" },
+  "excerpt": { "en": "Synthetic test only", "zh": "僅供模擬測試" },
+  "body": [{ "en": "This Arizona example describes no real event.", "zh": "此亞利桑那州範例不涉及真實活動。" }],
+  "publishedAt": "2025-02-14T19:00:00.000Z",
+  "sources": [{
+    "name": "Test bulletin",
+    "type": "official_data",
+    "label": { "en": "Example notice", "zh": "示例公告" },
+    "url": "https://notice.example.org/original",
+    "publishedAt": "2025-02-14T19:00:00.000Z"
+  }],
+  "media": {
+    "url": "https://images.example.org/fixture.webp",
+    "credit": "Synthetic image",
+    "rights": "owned",
+    "evidenceRef": "private-rights-test"
+  },
+  "review": {
+    "reviewerRef": "private-editor-test",
+    "reviewedAt": "2025-02-14T20:00:00.000Z",
+    "humanWritten": true,
+    "bilingualCopyChecked": true,
+    "arizonaRelevanceChecked": true,
+    "sourcesAndDatesChecked": true,
+    "imageAndRightsChecked": true
+  }
+}

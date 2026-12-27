@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Chinese Arizona</title></head>
+<body style="font-family:system-ui,sans-serif;line-height:1.6;color:#33241b;background:#f9f5ee;padding:24px">
+  <main style="max-width:480px;margin:auto;padding:24px;background:white;border-radius:16px">
+    <strong style="color:#873e1e">Chinese Arizona</strong>
+    <h1 style="font-size:24px">Confirm your email</h1>
+    <p>Open the link and confirm to finish setting up your account.</p>
+    <p lang="zh-Hant">請開啟連結並確認電子信箱，完成帳號設定。</p>
+    <p><a style="display:inline-block;color:white;background:#87421f;text-decoration:none;padding:14px 20px;border-radius:8px" href="{{ .SiteURL }}/auth/confirm#type=signup&amp;token_hash={{ .TokenHash }}&amp;to={{ .RedirectTo | urlquery }}">Confirm email · 確認信箱</a></p>
+    <p>This link works once. If you didn’t request it, ignore this email. Never share the link.</p>
+    <p lang="zh-Hant">此連結僅限使用一次，請勿轉傳。若不是你提出的申請，請忽略這封郵件。</p>
+  </main>
+</body>
+</html>

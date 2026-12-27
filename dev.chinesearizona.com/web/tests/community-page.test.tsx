@@ -91,6 +91,22 @@ describe('community events (#554)', () => {
     expect(html).not.toContain('2026 鳳凰城武術全國賽');
   });
 
+  it('links directly to the next event in each language and drops the link after the last event', async () => {
+    for (const locale of ['en', 'zh'] as const) {
+      const first = await renderAt('2026-12-27T10:00:00-07:00', locale);
+      const intro = first.slice(0, first.indexOf('</section>'));
+      const prefix = locale === 'zh' ? '/zh' : '';
+      expect(intro).toContain(`href="${prefix}/community/events/ccaarizona-art-contest-award-ceremony-2027"`);
+      for (const id of ['schools', 'churches', 'ping-pong', 'events']) {
+        expect(first).toContain(`href="#${id}"`);
+        expect(first).toContain(`id="${id}"`);
+      }
+
+      const after = await renderAt('2027-02-21T10:00:00-07:00', locale);
+      expect(after.slice(0, after.indexOf('</section>'))).not.toContain('/community/events/');
+    }
+  });
+
   it('shows an event card until its last day is over', async () => {
     const before = await renderAt('2026-05-24T20:00:00-07:00', 'en');
     expect(before).toContain('Phoenix Wushu Nationals 2026');

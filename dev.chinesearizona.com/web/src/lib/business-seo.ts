@@ -1,6 +1,6 @@
 import { businessCategories } from '@/data/platform-data';
 import { t } from '@/lib/i18n';
-import { hasChineseSpokenLanguage } from '@/lib/listing-trust';
+import { namedChineseLanguages } from '@/lib/listing-trust';
 import { getLocalizedCityName } from '@/lib/metro-categories';
 import type { SiteProfile } from '@/lib/site-config';
 import type { Business, Locale } from '@/lib/types';
@@ -64,7 +64,7 @@ export function getBusinessSchemaType(categorySlug: string): string {
 // "Chinese-speaking" / 中文服務 only when `languages` records a Chinese spoken
 // language (issue #457). The `bilingual` column is a scraper default, not evidence.
 export function speaksChinese(business: Pick<Business, 'languages'>): boolean {
-  return hasChineseSpokenLanguage(business.languages);
+  return namedChineseLanguages(business.languages).length > 0;
 }
 
 function cityLabel(business: Pick<Business, 'city'>, site: SiteProfile, locale: Locale): string {

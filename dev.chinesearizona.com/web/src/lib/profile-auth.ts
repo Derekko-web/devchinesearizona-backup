@@ -1,14 +1,12 @@
 import type { User } from '@supabase/supabase-js';
 
 import type { ProfileRole } from '@/lib/types';
-import { getSupabaseServiceClient } from '@/lib/supabase';
+import { getDataServiceClient } from '@/lib/directory-database';
 
 type AuthProfileRow = {
   email: string;
   full_name?: string | null;
 };
-
-const elevatedProfileRoles = new Set<ProfileRole>(['editor', 'moderator', 'admin']);
 
 export type AppProfileRow = {
   id: string;
@@ -55,32 +53,13 @@ function defaultDisplayName(user: User, authProfile?: AuthProfileRow | null): st
   return 'Member';
 }
 
-function appMetadataRole(user: User): ProfileRole | null {
-  const appRole =
-    typeof user.app_metadata?.role === 'string' ? user.app_metadata.role : undefined;
-  if (
-    appRole === 'member' ||
-    appRole === 'business_owner' ||
-    appRole === 'editor' ||
-    appRole === 'moderator' ||
-    appRole === 'admin'
-  ) {
-    return appRole;
-  }
-
-  return null;
-}
-
-function syncedProfileRole(existingRole: ProfileRole, authoritativeRole: ProfileRole | null) {
-  if (authoritativeRole) {
-    return authoritativeRole;
-  }
-
-  return elevatedProfileRoles.has(existingRole) ? 'member' : existingRole;
+function signedStaffRole(user: User): ProfileRole | null {
+  const role = user.app_metadata?.role;
+  return role === 'editor' || role === 'moderator' || role === 'admin' ? role : null;
 }
 
 async function buildUniqueProfileSlug(baseName: string) {
-  const serviceClient = getSupabaseServiceClient();
+  const serviceClient = getDataServiceClient();
   if (!serviceClient) {
     return slugify(baseName) || 'member';
   }
@@ -104,7 +83,7 @@ async function buildUniqueProfileSlug(baseName: string) {
 }
 
 async function getAuthProfile(userId: string): Promise<AuthProfileRow | null> {
-  const serviceClient = getSupabaseServiceClient();
+  const serviceClient = getDataServiceClient();
   if (!serviceClient) {
     return null;
   }
@@ -123,7 +102,7 @@ async function getAuthProfile(userId: string): Promise<AuthProfileRow | null> {
 }
 
 export async function getProfileByAuthUserId(userId: string): Promise<AppProfileRow | null> {
-  const serviceClient = getSupabaseServiceClient();
+  const serviceClient = getDataServiceClient();
   if (!serviceClient) {
     return null;
   }
@@ -142,59 +121,67 @@ export async function getProfileByAuthUserId(userId: string): Promise<AppProfile
 }
 
 export async function ensureProfileForAuthUser(user: User): Promise<AppProfileRow | null> {
-  const serviceClient = getSupabaseServiceClient();
+  const serviceClient = getDataServiceClient();
   if (!serviceClient) {
     return null;
   }
 
-  const existing = await getProfileByAuthUserId(user.id);
-  const authProfile = await getAuthProfile(user.id);
-  const displayName = defaultDisplayName(user, authProfile);
-  const authoritativeRole = appMetadataRole(user);
+  const staffRole = signedStaffRole(user);
+  let existing = await getProfileByAuthUserId(user.id);
+  if (!existing) {
+    const displayName = defaultDisplayName(user, await getAuthProfile(user.id));
+    const slug = await buildUniqueProfileSlug(displayName);
+    const { data, error } = await serviceClient
+      .from('profiles')
+      .insert({
+        auth_user_id: user.id,
+        slug,
+        name: displayName,
+        name_zh_tw: displayName,
+        role: staffRole ?? 'member',
+        city: 'Phoenix',
+        languages: ['English'],
+        bio_en: 'New member account.',
+        bio_zh_tw: '新會員帳號。',
+      })
+      .select('id, slug, name, name_zh_tw, role, city, languages, bio_en, bio_zh_tw, auth_user_id')
+      .maybeSingle();
 
-  if (existing) {
-    const role = syncedProfileRole(existing.role, authoritativeRole);
-    if (existing.role !== role) {
-      const { data, error } = await serviceClient
-        .from('profiles')
-        .update({
-          role,
-          auth_user_id: user.id,
-        })
-        .eq('id', existing.id)
-        .select('id, slug, name, name_zh_tw, role, city, languages, bio_en, bio_zh_tw, auth_user_id')
-        .maybeSingle();
-
-      if (!error && data) {
-        return data;
-      }
-
-      return { ...existing, auth_user_id: user.id, role };
+    if (!error && data) {
+      return data;
     }
 
-    return existing;
+    // Another request may have just created the profile. Check its role too.
+    existing = await getProfileByAuthUserId(user.id);
+    if (!existing) return null;
   }
 
-  const slug = await buildUniqueProfileSlug(displayName);
+  // Mirror sync_auth_profile_from_auth_user. Claim approval links the listing
+  // without changing the signed member role. Only a current link counts after
+  // transfer, including for a hidden listing the owner can still manage.
+  let role: ProfileRole = staffRole ?? 'member';
+  if (!staffRole) {
+    const { data, error } = await serviceClient
+      .from('businesses')
+      .select('id')
+      .eq('owner_profile_id', existing.id)
+      .limit(1);
+
+    // Fail closed on an outage without erasing a previously approved owner.
+    if (error || !data) return { ...existing, role: 'member' };
+    if (data.length) role = 'business_owner';
+  }
+  if (role === existing.role) return existing;
+
   const { data, error } = await serviceClient
     .from('profiles')
-    .insert({
-      auth_user_id: user.id,
-      slug,
-      name: displayName,
-      name_zh_tw: displayName,
-      role: authoritativeRole ?? 'member',
-      city: 'Phoenix',
-      languages: ['English'],
-      bio_en: 'New member account.',
-      bio_zh_tw: '新會員帳號。',
-    })
+    .update({ role })
+    .eq('id', existing.id)
+    .eq('auth_user_id', user.id)
+    .eq('role', existing.role)
     .select('id, slug, name, name_zh_tw, role, city, languages, bio_en, bio_zh_tw, auth_user_id')
     .maybeSingle();
 
-  if (!error && data) {
-    return data;
-  }
-
-  return getProfileByAuthUserId(user.id);
+  // A concurrent transfer, role change or relink must not be overwritten.
+  return error || !data ? null : data;
 }

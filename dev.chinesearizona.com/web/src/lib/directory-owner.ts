@@ -1,7 +1,7 @@
 import { parseBilingualDetails, type BilingualDetailsInput } from '@/lib/business-bilingual';
 import { parseBusinessBasics, type BusinessBasics } from '@/lib/business-basics';
 import type { Business, Locale, ProfileRole } from '@/lib/types';
-import { getSupabaseServiceClient } from '@/lib/supabase';
+import { getDataServiceClient } from '@/lib/directory-database';
 import { invalidateDirectoryCache } from '@/lib/directory-cache';
 
 type OwnedBusinessRow = {
@@ -17,7 +17,7 @@ async function updateBusinessPhotosForProfileWrite(input: {
   heroImage?: string;
   gallery: string[];
 }) {
-  const client = getSupabaseServiceClient();
+  const client = getDataServiceClient();
   if (!client) {
     throw new Error('Business editing requires Supabase configuration.');
   }
@@ -65,7 +65,7 @@ async function hideBusinessForProfileWrite(input: {
   profileId: string;
   role: ProfileRole;
 }) {
-  const client = getSupabaseServiceClient();
+  const client = getDataServiceClient();
   if (!client) {
     throw new Error('Business editing requires Supabase configuration.');
   }
@@ -108,7 +108,7 @@ async function updateBusinessBilingualDetailsForProfileWrite(input: {
   details: BilingualDetailsInput;
   locale: Locale;
 }) {
-  const client = getSupabaseServiceClient();
+  const client = getDataServiceClient();
   if (!client) {
     throw new Error('Business editing requires Supabase configuration.');
   }
@@ -170,7 +170,7 @@ type BusinessBasicsRow = {
 // Chinese (#576). Keyed by business id; missing on any read error.
 export async function getStoredBusinessBasics(businessIds: string[]): Promise<Map<string, BusinessBasics>> {
   const result = new Map<string, BusinessBasics>();
-  const client = getSupabaseServiceClient();
+  const client = getDataServiceClient();
   if (!client || businessIds.length === 0) {
     return result;
   }
@@ -238,7 +238,7 @@ async function updateBusinessBasicsForProfileWrite(input: {
   basics: Record<string, unknown>;
   locale: Locale;
 }) {
-  const client = getSupabaseServiceClient();
+  const client = getDataServiceClient();
   if (!client) {
     throw new Error('Business editing requires Supabase configuration.');
   }

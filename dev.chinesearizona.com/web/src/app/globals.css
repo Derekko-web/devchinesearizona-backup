@@ -30,6 +30,13 @@
   color-scheme: light;
 }
 
+/* Prefer built-in Traditional Chinese faces, with the self-hosted font
+   covering devices and individual glyphs that need it. */
+:root[data-site="arizona"] {
+  --font-noto-sans-tc: "PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC",
+    "Noto Sans TC", "Heiti TC", "Noto Sans TC Variable";
+}
+
 body {
   background:
     radial-gradient(circle at top left, rgba(255, 243, 228, 0.88), transparent 26%),
@@ -128,5 +135,46 @@ body::before {
     transform: translateY(-4px);
     box-shadow: 0 28px 60px -34px rgba(78, 47, 20, 0.22);
     border-color: rgba(187, 61, 41, 0.28);
+  }
+}
+
+/* Public Arizona edition. The other city editions keep their own typography and colors. */
+:root[data-site="arizona"] {
+  --az-serif: "Newsreader Variable", "Songti TC", "Noto Serif CJK TC", Georgia, var(--font-noto-sans-tc), serif;
+  --font-display: var(--az-serif);
+  --color-brand-600: #b83b29;
+  --color-brand-700: #962d1e;
+  --az-ink: #292520;
+  --az-quiet: #675e55;
+  --az-paper: #fffdfa;
+  --az-jade: #1e5c52;
+  --az-jade-soft: #edf5ef;
+  --az-line: #e7e1d8;
+  --az-gutter: clamp(1rem, 3vw, 2rem);
+  scroll-padding-top: 5.75rem;
+}
+
+[data-site="arizona"] body {
+  background: var(--az-paper);
+  color: var(--az-ink);
+  min-height: 100dvh;
+}
+[data-site="arizona"] body::before { content: none; }
+[data-site="arizona"] :is(a, button, select, summary):not(:disabled) { cursor: pointer; }
+[data-site="arizona"] :is(a, button, input, textarea, select, summary):focus-visible {
+  outline: 3px solid #16736e;
+  outline-offset: 3px;
+}
+[data-site="arizona"] :lang(zh) { line-break: strict; }
+[data-site="arizona"] :is(h1,h2,h3) { text-wrap: pretty; }
+[data-site="arizona"] :is(h1,h2,h3):lang(zh) { letter-spacing: 0; }
+[data-site="arizona"] .az-wrap {
+  width: min(100%, 80rem);
+  margin-inline: auto;
+  padding-inline: var(--az-gutter);
+}
+@media (max-width: 48rem) {
+  [data-site="arizona"] :is(input, textarea, select):not([type="checkbox"],[type="radio"]) {
+    font-size: max(1rem, 16px);
   }
 }

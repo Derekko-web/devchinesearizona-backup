@@ -1,0 +1,75 @@
+.view {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  background: #f4efe7;
+  padding: 2px;
+  flex-shrink: 0;
+  border-radius: .75rem;
+}
+.view label {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: .58rem;
+  position: relative;
+  cursor: pointer;
+  color: #665c50;
+  transition: background-color .18s, color .18s, box-shadow .18s;
+}
+.view label:hover { color: var(--color-brand-600); }
+.view label:has(:checked) { color: var(--color-brand-600); background: white; box-shadow: 0 2px 5px #52371714; }
+.view label:has(:focus-visible) { outline: 3px solid var(--az-jade); }
+.view input:focus-visible { outline: none; }
+
+.results:has(.view [value="compact"]:checked) .listings > [data-listing-group] {
+  grid-template-columns: minmax(0,1fr);
+  gap: 0;
+}
+.results:has(.view [value="compact"]:checked) .listings > [data-listing-group] > h3 {
+  margin-block: 1rem;
+}
+
+/* The compact view uses the same links and notices. Only the optional
+   description and photograph size change. Keep correction warnings visible. */
+.results:has(.view [value="compact"]:checked) .listings {
+  border-bottom: 1px solid var(--az-line);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+.results:has(.view [value="compact"]:checked) .listings article {
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--az-line);
+  border-radius: 0;
+  box-shadow: none;
+  gap: .5rem;
+  padding: 1rem 0 .35rem;
+}
+.results:has(.view [value="compact"]:checked) .listings article [data-summary] { display: none; }
+.results:has(.view [value="compact"]:checked) .listings article [data-card-photo] { height: 3.125rem; width: 3.125rem; }
+.results:has(.view [value="compact"]:checked) .listings article [data-listing-actions] {
+  padding-top: 0;
+  border: 0;
+  margin-top: 0;
+}
+.results:has(.view [value="compact"]:checked) .listings article [data-listing-actions] a { background: transparent; }
+@media (min-width: 52rem) {
+  .results:has(.view [value="compact"]:checked) .listings article {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: .4rem 1.5rem;
+    padding-block: 1rem;
+  }
+  .results:has(.view [value="compact"]:checked) .listings article > * { grid-column: 1; }
+  .results:has(.view [value="compact"]:checked) .listings article > div:first-child > svg { display: none; }
+  .results:has(.view [value="compact"]:checked) .listings article > :not(:first-child, [data-listing-actions]) { margin-inline-start: 4.125rem; }
+  .results:has(.view [value="compact"]:checked) .listings article [data-listing-actions] {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    column-gap: 1rem;
+    justify-content: flex-end;
+  }
+}

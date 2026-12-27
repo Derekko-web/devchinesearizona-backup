@@ -43,7 +43,7 @@ export async function POST(request: NextRequest) {
   }
 
   if (
-    typeof body.businessSlug !== 'string' ||
+    typeof body?.businessSlug !== 'string' ||
     typeof body.planId !== 'string' ||
     typeof body.interval !== 'string'
   ) {
@@ -70,7 +70,7 @@ export async function POST(request: NextRequest) {
       return json({ message: error.message }, { status: error.status });
     }
 
-    console.error('[listing-plans] Checkout failed:', error);
+    console.error('[listing-plans] Checkout failed.');
     return json(
       {
         message: zh

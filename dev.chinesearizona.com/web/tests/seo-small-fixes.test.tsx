@@ -26,9 +26,9 @@ function request(url: string) {
 }
 
 describe('page language for crawlers', () => {
-  it('tells the root layout the page language and ignores a client-sent value', () => {
-    const zh = proxy(request('https://chinesearizona.com/zh/business') as never);
-    const en = proxy(request('https://chinesearizona.com/business') as never);
+  it('tells the root layout the page language and ignores a client-sent value', async () => {
+    const zh = await proxy(request('https://chinesearizona.com/zh/business') as never);
+    const en = await proxy(request('https://chinesearizona.com/business') as never);
 
     expect(zh.headers.get(`x-middleware-request-${PAGE_LOCALE_HEADER}`)).toBe('zh');
     expect(en.headers.get(`x-middleware-request-${PAGE_LOCALE_HEADER}`)).toBe('en');

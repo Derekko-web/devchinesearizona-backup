@@ -1,5 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
+import { localAuthPublicOrigin } from '@/lib/auth';
+
 let browserClient: SupabaseClient | null | undefined;
 
 type SupabaseAuthLocale = 'en' | 'zh';
@@ -127,7 +129,18 @@ export function getSupabaseAuthErrorMessage(
   return localizeSupabaseAuthMessage(message, locale);
 }
 
+// The self-hosted account API is same-origin. It does not expose the
+// privileged database service or require a public hosted-project key.
+export function authApiOrigin(): string | undefined {
+  if (process.env.DIRECTORY_SOURCE === 'snapshot') return undefined;
+  if (process.env.NEXT_PUBLIC_AUTH_ORIGIN || process.env.DIRECTORY_SOURCE === 'local') {
+    return localAuthPublicOrigin() ?? undefined;
+  }
+  return process.env.NEXT_PUBLIC_SUPABASE_URL;
+}
+
 export function getSupabasePublicKey(): string | null {
+  if (process.env.NEXT_PUBLIC_AUTH_ORIGIN) return 'local-public';
   const key =
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ??
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -137,7 +150,7 @@ export function getSupabasePublicKey(): string | null {
 
 function createSupabaseInstance(persistSession: boolean): SupabaseClient {
   return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL as string,
+    authApiOrigin() as string,
     getSupabasePublicKey() as string,
     {
       auth: {
@@ -151,7 +164,7 @@ function createSupabaseInstance(persistSession: boolean): SupabaseClient {
 }
 
 export function isSupabaseConfigured(): boolean {
-  return Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL && getSupabasePublicKey());
+  return Boolean(authApiOrigin() && getSupabasePublicKey());
 }
 
 export function isSupabaseServiceConfigured(): boolean {
@@ -168,7 +181,7 @@ export type SupabaseProbeResult = {
 // Runs one real query against a publicly readable table, so a paused,
 // deleted, misconfigured or hanging Supabase project shows up as unhealthy
 // instead of only checking that the env vars are present.
-export async function probeSupabase(): Promise<SupabaseProbeResult> {
+export async function probeSupabase(table: 'business_categories' | 'businesses' = 'business_categories'): Promise<SupabaseProbeResult> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = getSupabasePublicKey();
 
@@ -177,19 +190,26 @@ export async function probeSupabase(): Promise<SupabaseProbeResult> {
   }
 
   try {
+    const target = table === 'businesses'
+      ? 'businesses?select=slug&status=eq.live&limit=1'
+      : 'business_categories?select=id&limit=1';
     const response = await fetch(
-      `${url.replace(/\/+$/, '')}/rest/v1/business_categories?select=id&limit=1`,
+      `${url.replace(/\/+$/, '')}/rest/v1/${target}`,
       {
         headers: { apikey: key },
+        cache: 'no-store',
         signal: AbortSignal.timeout(SUPABASE_PROBE_TIMEOUT_MS),
       }
     );
-    await response.body?.cancel();
-
     if (!response.ok) {
+      await response.body?.cancel();
       return { ok: false, message: `Supabase rejected a test query (HTTP ${response.status}).` };
     }
 
+    const data: unknown = await response.json();
+    if (!Array.isArray(data) || !data.length) {
+      return { ok: false, message: 'The public test query returned no records.' };
+    }
     return { ok: true, message: 'Supabase answered a test query.' };
   } catch (error) {
     if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) {

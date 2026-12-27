@@ -61,10 +61,11 @@ export function BusinessClaimApprovalCard({
   const [city, setCity] = useState(claim.city ?? '');
   const [heroImage, setHeroImage] = useState(claim.heroImage ?? '');
   const [galleryText, setGalleryText] = useState(formatBusinessGalleryInput(claim.gallery));
+  const [reviewNote, setReviewNote] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
 
-  async function handleApprove() {
+  async function handleReview(decision: 'approve' | 'reject') {
     setIsSubmitting(true);
     setStatus(null);
 
@@ -77,6 +78,8 @@ export function BusinessClaimApprovalCard({
         },
         body: JSON.stringify({
           claimId: claim.id,
+          decision,
+          reviewNote,
           categorySlug: categorySlug || undefined,
           city: city.trim() || undefined,
           heroImage: heroImage.trim() || undefined,
@@ -203,16 +206,34 @@ export function BusinessClaimApprovalCard({
         </label>
       </div>
 
+      <label className="block space-y-2 text-sm">
+        <span className="font-semibold text-slate-800">
+          {locale === 'zh' ? '審核依據或駁回原因（不公開）' : 'Verification evidence or reason for rejection (private)'}
+        </span>
+        <span className="block text-slate-600">
+          {locale === 'zh'
+            ? '請透過商家官方管道確認業主身分。申請人填寫的信箱或共用訂餐平台帳號不足以證明所有權。'
+            : 'Verify the owner through the business’s own channels. A typed email or shared ordering account is insufficient.'}
+        </span>
+        <textarea
+          className="w-full rounded-lg border border-slate-200 px-3 py-2.5"
+          value={reviewNote}
+          onChange={(event) => setReviewNote(event.target.value)}
+          minLength={3}
+          maxLength={240}
+          rows={2}
+        />
+      </label>
       <button
         type="button"
-        onClick={handleApprove}
-        disabled={isSubmitting}
+        onClick={() => handleReview('approve')}
+        disabled={isSubmitting || reviewNote.trim().length < 3}
         className="inline-flex items-center justify-center rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-emerald-700 transition-colors hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-70"
       >
         {isSubmitting
           ? locale === 'zh'
-            ? '核准中...'
-            : 'Approving...'
+            ? '審核中…'
+            : 'Saving…'
           : isNewListing
             ? locale === 'zh'
               ? '核准並上架'
@@ -222,6 +243,14 @@ export function BusinessClaimApprovalCard({
               : 'Approve and publish'}
       </button>
 
+      <button
+        type="button"
+        onClick={() => handleReview('reject')}
+        disabled={isSubmitting || reviewNote.trim().length < 3}
+        className="ml-3 rounded-lg border border-red-300 px-4 py-2.5 text-sm font-semibold text-red-800 disabled:opacity-60"
+      >
+        {locale === 'zh' ? '駁回申請' : 'Reject request'}
+      </button>
       {status ? (
         <p className="text-sm font-medium text-brand-700" aria-live="polite">
           {status}

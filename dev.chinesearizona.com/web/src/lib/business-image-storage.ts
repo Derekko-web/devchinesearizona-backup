@@ -1,3 +1,4 @@
+import { saveLocalBusinessImage } from '@/lib/local-business-images';
 import { getSupabaseServiceClient } from '@/lib/supabase';
 import type { Locale } from '@/lib/types';
 
@@ -171,10 +172,9 @@ export async function uploadBusinessImageForProfile(input: {
   profileId: string;
   target: BusinessImageTarget;
 }): Promise<{ path: string; url: string }> {
-  const client = getSupabaseServiceClient();
-  if (!client) {
-    throw new Error(storageConfigMessage(input.locale));
-  }
+  const local = process.env.DIRECTORY_SOURCE === 'local';
+  const client = local || process.env.DIRECTORY_SOURCE === 'snapshot' ? null : getSupabaseServiceClient();
+  if (!local && !client) throw new Error(storageConfigMessage(input.locale));
 
   const mimeType = validateBusinessImageFile(
     {
@@ -183,6 +183,15 @@ export async function uploadBusinessImageForProfile(input: {
     },
     input.locale
   );
+
+  if (local) {
+    try {
+      return await saveLocalBusinessImage(input.file);
+    } catch {
+      throw new Error(uploadFailureMessage(input.locale));
+    }
+  }
+  if (!client) throw new Error(storageConfigMessage(input.locale));
 
   try {
     await ensureBusinessImageBucket();

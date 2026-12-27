@@ -27,10 +27,10 @@ export default async function NotFound() {
   const other = (en: string, zhText: string) => (zh ? en : zhText);
 
   return (
-    <main className="flex flex-1 items-center bg-[#f7f1e8] px-4 py-16 text-[#2c2722] sm:px-6">
+    <section className="flex flex-1 items-center bg-[#f7f1e8] px-4 py-16 text-[#2c2722] sm:px-6">
       <div className="mx-auto w-full max-w-xl text-center">
         <p className="text-sm font-semibold tracking-[0.2em] text-[#bd2730]">404</p>
-        <h1 className="mt-3 text-3xl font-semibold sm:text-4xl">
+        <h1 className="mt-3 font-display text-3xl font-semibold sm:text-4xl">
           {pick("We couldn't find that page", '找不到這個頁面')}
         </h1>
         <p className="mt-2 text-lg text-[#5f554c]">{other("We couldn't find that page", '找不到這個頁面')}</p>
@@ -77,6 +77,6 @@ export default async function NotFound() {
           ))}
         </nav>
       </div>
-    </main>
+    </section>
   );
 }

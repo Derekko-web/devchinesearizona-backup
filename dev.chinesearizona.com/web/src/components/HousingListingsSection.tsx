@@ -1,6 +1,6 @@
 'use client';
 
-import { Building2, ChevronRight, Clock3, ExternalLink, Map as MapIcon, MapPin } from 'lucide-react';
+import { ChevronDown, ChevronRight, Clock3, ExternalLink, Map as MapIcon } from 'lucide-react';
 import { useState } from 'react';
 
 import { EmptyState } from '@/components/EmptyState';
@@ -53,22 +53,22 @@ const metroGroupAreas: Record<
 };
 
 const mapLabelOffsets: Record<string, { dx: number; dy: number; anchor?: 'start' | 'middle' | 'end' }> = {
-  buckeye: { dx: 10, dy: 19 },
-  goodyear: { dx: 10, dy: -13 },
-  avondale: { dx: 10, dy: 20 },
-  surprise: { dx: 10, dy: -13 },
-  peoria: { dx: 10, dy: -13 },
-  glendale: { dx: 10, dy: 20 },
-  phoenix: { dx: -12, dy: -15, anchor: 'end' },
-  'paradise-valley': { dx: 12, dy: -12 },
-  scottsdale: { dx: 12, dy: -12 },
-  tempe: { dx: -10, dy: 21, anchor: 'end' },
-  chandler: { dx: -10, dy: 22, anchor: 'end' },
-  mesa: { dx: 12, dy: -12 },
-  gilbert: { dx: 12, dy: 20 },
-  'fountain-hills': { dx: 12, dy: -12 },
-  'apache-junction': { dx: 12, dy: 20 },
-  'queen-creek': { dx: 12, dy: 20 },
+  buckeye: { dx: 0, dy: 29, anchor: 'middle' },
+  goodyear: { dx: -7, dy: -22, anchor: 'end' },
+  avondale: { dx: 6, dy: 30 },
+  surprise: { dx: -9, dy: -19, anchor: 'end' },
+  peoria: { dx: 7, dy: -18 },
+  glendale: { dx: -16, dy: 5, anchor: 'end' },
+  phoenix: { dx: -18, dy: 6, anchor: 'end' },
+  'paradise-valley': { dx: 0, dy: 30, anchor: 'middle' },
+  scottsdale: { dx: 13, dy: -18 },
+  tempe: { dx: -16, dy: 12, anchor: 'end' },
+  chandler: { dx: -16, dy: 26, anchor: 'end' },
+  mesa: { dx: 8, dy: 28 },
+  gilbert: { dx: -6, dy: 30, anchor: 'middle' },
+  'fountain-hills': { dx: 12, dy: -20 },
+  'apache-junction': { dx: 10, dy: 29, anchor: 'middle' },
+  'queen-creek': { dx: 14, dy: 24 },
 };
 
 function formatCurrency(value: number | undefined, locale: Locale): string {
@@ -191,31 +191,40 @@ function StaticHousingFallback({
 }) {
   const site = browseSiteName(selectedRegion.browseUrl);
   return (
-    <div className="border-y border-[#decbb8] py-5">
-      <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-700">
-        {locale === 'zh' ? '找房' : 'Find a home'}
-      </p>
-      <h3 className="mt-2 text-2xl font-semibold text-[#2b1f18] [font-family:var(--font-display)]">
+    <details className="group border-t border-[var(--az-line)] py-2">
+      <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-4 py-2 text-base font-semibold text-[var(--az-jade)]">
         {locale === 'zh' ? '先比較生活圈，再看房源' : 'Compare the area first, then look at homes'}
-      </h3>
+        <ChevronDown aria-hidden="true" className="size-5 shrink-0 transition-transform group-open:rotate-180" />
+      </summary>
+      <div className="grid gap-x-8 gap-y-4 py-4 text-[0.9375rem] leading-6 text-[#514b45] md:grid-cols-3">
+        <p>{locale === 'zh'
+          ? '在實際上下班和接送時間走一趟，確認學區與課後照顧安排。'
+          : 'Try the commute at school pickup and work hours. Check school boundaries and after-school care.'}</p>
+        <p>{locale === 'zh'
+          ? '看看從家裡到超市、中文學校、診所和週末活動地點要多久。'
+          : 'Check travel times to groceries, Chinese classes, healthcare and weekend activities.'}</p>
+        <p>{locale === 'zh'
+          ? '比較夏季電費、冷氣保養、社區管理費與保險。'
+          : 'Compare summer electricity bills, air conditioning maintenance, HOA fees and insurance.'}</p>
+      </div>
       {site ? (
-        <p className="mt-3 text-sm leading-7 text-[#6a5547]">
+        <p className="text-sm text-[var(--az-quiet)]">
           {locale === 'zh'
-            ? `這裡不列出待售或出租的房子。目前的房源與價格，請到 ${site} 的城市頁面查看。`
-            : `Homes for sale or rent are not listed here. See current homes and prices on the city's ${site} page.`}
+            ? `目前的房源與價格，請到 ${site} 的城市頁面查看。`
+            : `See current homes and prices on the city's ${site} page.`}
         </p>
       ) : null}
       <a
         href={selectedRegion.browseUrl}
         target="_blank"
         rel="noreferrer"
-        className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-brand-700 hover:text-brand-800"
+        className="mt-2 inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-[var(--az-jade)] underline-offset-4 hover:underline"
       >
         {citySearchLabel(selectedRegion, locale)}
-        <ExternalLink className="h-4 w-4" aria-hidden="true" />
+        <ExternalLink className="size-4" aria-hidden="true" />
         <NewTabNote locale={locale} />
       </a>
-    </div>
+    </details>
   );
 }
 
@@ -238,24 +247,8 @@ function GreaterPhoenixMap({
     }
     return 0;
   });
-  const selectedPoint = mapPoint(selectedRegion);
-
   return (
-    <div className="overflow-hidden border border-[#decbb8] bg-[#f8efe4]">
-      <div className="border-b border-[#decbb8] px-4 py-3">
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-700">
-              {locale === 'zh' ? '大鳳凰城地圖' : 'Greater Phoenix map'}
-            </p>
-            <h3 className="mt-1 text-xl font-semibold text-[#2b1f18] [font-family:var(--font-display)]">
-              {t(selectedRegion.title, locale)}
-            </h3>
-          </div>
-          <MapIcon className="h-5 w-5 flex-shrink-0 text-brand-700" aria-hidden="true" />
-        </div>
-      </div>
-
+    <figure className="min-w-0">
       <svg
         role="img"
         aria-label={
@@ -264,14 +257,14 @@ function GreaterPhoenixMap({
             : `Schematic Greater Phoenix map with ${t(selectedRegion.title, locale)} selected`
         }
         viewBox={`0 0 ${mapWidth} ${mapHeight}`}
-        className="h-auto w-full"
+        className="h-auto w-full rounded-2xl border border-[var(--az-line)]"
       >
         <title>
           {locale === 'zh'
             ? `大鳳凰城示意地圖：${t(selectedRegion.title, locale)}`
             : `Greater Phoenix schematic map: ${t(selectedRegion.title, locale)}`}
         </title>
-        <rect width={mapWidth} height={mapHeight} fill="#f6efe6" />
+        <rect width={mapWidth} height={mapHeight} fill="#fbf8f1" />
         {Array.from({ length: 12 }).map((_, index) => (
           <path
             key={`grid-x-${index}`}
@@ -307,27 +300,32 @@ function GreaterPhoenixMap({
           );
         })}
 
-        <path d="M36 206C134 197 210 205 301 193C396 181 480 169 682 171" stroke="#a8bfd6" strokeWidth="13" strokeLinecap="round" opacity="0.72" />
-        <path d="M36 206C134 197 210 205 301 193C396 181 480 169 682 171" stroke="#f8fbff" strokeWidth="4" strokeLinecap="round" opacity="0.9" />
-        <path d="M265 42C265 122 261 184 260 323" stroke="#a8bfd6" strokeWidth="11" strokeLinecap="round" opacity="0.66" />
-        <path d="M265 42C265 122 261 184 260 323" stroke="#f8fbff" strokeWidth="3.5" strokeLinecap="round" opacity="0.9" />
-        <path d="M252 146C334 102 410 88 497 105C570 119 626 151 691 199" stroke="#a8bfd6" strokeWidth="11" strokeLinecap="round" opacity="0.62" />
-        <path d="M252 146C334 102 410 88 497 105C570 119 626 151 691 199" stroke="#f8fbff" strokeWidth="3.5" strokeLinecap="round" opacity="0.9" />
-        <path d="M336 247C403 240 457 235 518 248C581 262 632 292 689 322" stroke="#a8bfd6" strokeWidth="10" strokeLinecap="round" opacity="0.58" />
-        <path d="M336 247C403 240 457 235 518 248C581 262 632 292 689 322" stroke="#f8fbff" strokeWidth="3" strokeLinecap="round" opacity="0.9" />
-        <path d="M372 63C401 109 423 153 437 222C446 264 447 298 448 333" stroke="#a8bfd6" strokeWidth="10" strokeLinecap="round" opacity="0.56" />
-        <path d="M372 63C401 109 423 153 437 222C446 264 447 298 448 333" stroke="#f8fbff" strokeWidth="3" strokeLinecap="round" opacity="0.9" />
+        {/* Open curves must remain unfilled, or they obscure the cities below. */}
+        <g fill="none" strokeLinecap="round">
+          {[
+            'M36 206C134 197 210 205 301 193C396 181 480 169 682 171',
+            'M265 42C265 122 261 184 260 323',
+            'M252 146C334 102 410 88 497 105C570 119 626 151 691 199',
+            'M336 247C403 240 457 235 518 248C581 262 632 292 689 322',
+            'M372 63C401 109 423 153 437 222C446 264 447 298 448 333',
+          ].map((path) => (
+            <g key={path}>
+              <path d={path} stroke="#b4c9c7" strokeWidth="11" opacity="0.8" />
+              <path d={path} stroke="#fffdfa" strokeWidth="4" />
+            </g>
+          ))}
+        </g>
 
         {[
-          { label: 'I-10', x: 172, y: 187 },
-          { label: 'I-17', x: 280, y: 104 },
-          { label: '101', x: 438, y: 105 },
+          { label: 'I-10', x: 132, y: 201 },
+          { label: 'I-17', x: 264, y: 88 },
+          { label: '101', x: 327, y: 112 },
           { label: '202', x: 430, y: 239 },
-          { label: 'US 60', x: 606, y: 178 },
+          { label: 'US 60', x: 560, y: 173 },
         ].map((route) => (
           <g key={route.label}>
-            <rect x={route.x - 18} y={route.y - 10} width="36" height="20" rx="6" fill="#fffaf3" stroke="#b9c7d6" />
-            <text x={route.x} y={route.y + 4} textAnchor="middle" fontSize="10" fontWeight="700" fill="#52687c">
+            <rect x={route.x - 23} y={route.y - 11} width="46" height="22" rx="6" fill="#fffaf3" stroke="#b9c7d6" />
+            <text x={route.x} y={route.y + 4} textAnchor="middle" fontSize="12" fontWeight="700" fill="#52687c">
               {route.label}
             </text>
           </g>
@@ -347,7 +345,7 @@ function GreaterPhoenixMap({
                 cx={point.x}
                 cy={point.y}
                 r={selected ? 11 : inSelectedGroup ? 7 : 5}
-                fill={selected ? '#bb3d29' : inSelectedGroup ? '#d59a52' : '#9d8a7b'}
+                fill={selected ? '#b83b29' : inSelectedGroup ? '#1e5c52' : '#837d74'}
                 stroke="#fffaf3"
                 strokeWidth={selected ? 5 : 3}
               />
@@ -358,37 +356,32 @@ function GreaterPhoenixMap({
                 x={labelX}
                 y={labelY}
                 textAnchor={labelOffset.anchor ?? 'start'}
-                fontSize={selected ? 13 : 10}
+                fontSize={selected ? 17 : 14}
+                paintOrder="stroke"
+                stroke="#fbf8f1"
+                strokeWidth="4"
+                strokeLinejoin="round"
+                className={selected ? 'max-sm:text-[22px]' : inSelectedGroup ? 'max-sm:text-[18px]' : 'hidden sm:block'}
                 fontWeight={selected || inSelectedGroup ? 700 : 600}
-                fill={selected ? '#2b1f18' : inSelectedGroup ? '#4f382a' : '#806c5f'}
+                fill={selected ? '#9b311f' : inSelectedGroup ? '#1e5c52' : '#625951'}
               >
                 {t(region.title, locale)}
               </text>
             </g>
           );
         })}
-
-        <path
-          d={`M${selectedPoint.x - 18} ${selectedPoint.y + 24}H${Math.min(selectedPoint.x + 118, mapWidth - 30)}`}
-          stroke="#bb3d29"
-          strokeWidth="2"
-          strokeLinecap="round"
-          opacity="0.5"
-        />
       </svg>
-
-      <div className="grid gap-3 border-t border-[#decbb8] px-4 py-4 text-xs leading-5 text-[#6f5a4c]">
-        <p>
-          {locale === 'zh'
-            ? '此為搬遷規劃用示意圖，不代表精準邊界或即時路況。簽約前請用地圖服務確認實際通勤時間。'
-            : 'Schematic planning map, not a precise boundary or traffic view. Verify real commute times in a map app before signing.'}
-        </p>
-        <p className="font-semibold text-[#2b1f18]">
-          {locale === 'zh' ? '選取區域：' : 'Selected metro: '}
+      <figcaption className="mt-3 text-sm leading-6 text-[var(--az-quiet)]">
+        <span className="font-semibold text-[var(--az-jade)]">
+          {locale === 'zh' ? '選取區域：' : 'Selected area · '}
           {groupLabel(selectedGroup, locale)}
-        </p>
-      </div>
-    </div>
+        </span>
+        <span className="mx-2" aria-hidden="true">·</span>
+        {locale === 'zh'
+          ? '此為示意圖，請用地圖服務確認實際通勤時間。'
+          : 'Schematic map. Check actual drive times in a map app.'}
+      </figcaption>
+    </figure>
   );
 }
 
@@ -570,7 +563,6 @@ export function HousingListingsSection({ locale, regions }: HousingListingsSecti
 
   const selectedRegion = regions.find((region) => region.id === selectedRegionId) ?? initialRegion;
   const selectedGroup = selectedRegion.metroGroup;
-  const regionsInSelectedGroup = regions.filter((region) => region.metroGroup === selectedGroup);
   const availableGroups = metroGroupOrder.filter((group) =>
     regions.some((region) => region.metroGroup === group)
   );
@@ -581,311 +573,128 @@ export function HousingListingsSection({ locale, regions }: HousingListingsSecti
   const priceRange = formatPriceRange(selectedRegion.samplePriceRange, locale);
   const averageDays = daysOnMarketLabel(selectedRegion.averageDaysOnMarket, locale);
 
+  const zh = locale === 'zh';
+  const selectClass = 'mt-2 min-h-11 w-full min-w-0 rounded-xl border border-[#c8c0b6] bg-white px-3 text-base font-medium text-[var(--az-ink)]';
   return (
-    <section className="space-y-7">
-      <div className="grid gap-8 lg:grid-cols-[280px_minmax(0,1fr)] xl:grid-cols-[280px_minmax(0,1fr)_360px]">
-        <aside className="space-y-7">
-          <div className="space-y-4">
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.2em] text-brand-700">
-              <Building2 className="h-4 w-4" aria-hidden="true" />
-              {liveListingsEnabled
-                ? locale === 'zh'
-                  ? '即時房源快照'
-                  : 'Live homes snapshot'
-                : locale === 'zh'
-                  ? '城市導覽地圖'
-                  : 'Neighborhood orientation'}
-            </div>
-            <div>
-              <h2 className="text-4xl font-semibold leading-tight text-[#2b1f18] [font-family:var(--font-display)]">
-                {locale === 'zh' ? '比較大鳳凰城落腳區' : 'Compare Greater Phoenix neighborhoods'}
-              </h2>
-              <p className="mt-3 text-sm leading-7 text-[#6a5547]">
-                {liveListingsEnabled
-                  ? locale === 'zh'
-                    ? '用區域、城市、價格帶與代表性房源快速建立方向，再進入完整城市搜尋。'
-                    : 'Use metro slices, city rhythm, price bands, and representative listings to orient the housing search before opening the full city view.'
-                  : locale === 'zh'
-                    ? '用區域、城市節奏與生活圈位置快速建立方向，再進入完整城市搜尋。'
-                    : 'Use metro slices, city rhythm, and community anchors to orient the housing search before opening the full city view.'}
-              </p>
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#806c5f]">
-              {locale === 'zh' ? '先選區域' : 'Choose a metro'}
-            </p>
-            <div className="space-y-1">
-              {availableGroups.map((group) => {
-                const active = group === selectedGroup;
-
-                return (
-                  <button
-                    key={group}
-                    type="button"
-                    onClick={() => {
-                      const nextRegion = regions.find((region) => region.metroGroup === group);
-                      if (nextRegion) {
-                        setSelectedRegionId(nextRegion.id);
-                      }
-                    }}
-                    className={
-                      active
-                        ? 'flex w-full items-center justify-between border-l-4 border-brand-600 bg-[#fff4e8] px-4 py-4 text-left text-sm font-semibold text-[#2b1f18]'
-                        : 'flex w-full items-center justify-between border-l border-[#d8c5b2] px-4 py-4 text-left text-sm font-semibold text-[#5f4b3f] transition-colors hover:border-brand-300 hover:bg-[#fff7ec] hover:text-brand-700'
-                    }
-                  >
-                    <span>{groupLabel(group, locale)}</span>
-                    <ChevronRight className="h-4 w-4" aria-hidden="true" />
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <p className="border-t border-[#decbb8] pt-4 text-xs leading-5 text-[#806c5f]">
-            {liveListingsEnabled
-              ? locale === 'zh'
-                ? `涵蓋 ${regions.length} 個城市，每城精簡顯示 3 筆。資料源自 Redfin / ARMLS。`
-                : `${regions.length} cities covered. Three listings shown per city. Source: Redfin / ARMLS.`
-              : locale === 'zh'
-                ? `涵蓋 ${regions.length} 個城市。地圖是示意圖，用來比較生活圈；目前的房源請點各城市的連結查看。`
-                : `${regions.length} cities covered. The map is a sketch for comparing areas; open each city's link for current homes.`}
-          </p>
-        </aside>
-
-        <div className="space-y-6 border-l border-[#decbb8] pl-6">
-          <div className="space-y-3">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#806c5f]">
-              {locale === 'zh' ? '再選城市' : 'Then choose a city'}
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {regionsInSelectedGroup.map((region) => {
-                const active = region.id === selectedRegion.id;
-
-                return (
-                  <button
-                    key={region.id}
-                    type="button"
-                    onClick={() => setSelectedRegionId(region.id)}
-                    className={
-                      active
-                        ? 'bg-brand-600 px-4 py-2 text-sm font-semibold text-white'
-                        : 'border border-[#d8c5b2] bg-white/60 px-4 py-2 text-sm font-semibold text-[#5f4b3f] transition-colors hover:border-brand-300 hover:text-brand-700'
-                    }
-                  >
-                    {t(region.title, locale)}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="relative overflow-hidden border-y border-[#decbb8] py-6">
-            <div
-              className="absolute inset-x-0 top-0 h-40 opacity-70"
-              style={{
-                background:
-                  'linear-gradient(90deg, rgba(252,248,241,0.94), rgba(252,248,241,0.48)), radial-gradient(circle at 75% 20%, rgba(187,61,41,0.15), transparent 24%), linear-gradient(135deg, #f4dec4, #f9efe3)',
-              }}
-            />
-            <div className="relative">
-              <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-                <div>
-                  <h3 className="text-5xl font-semibold leading-none text-[#2b1f18] [font-family:var(--font-display)]">
-                    {t(selectedRegion.title, locale)}
-                  </h3>
-                  <p className="mt-3 max-w-2xl text-sm leading-7 text-[#6a5547]">
-                    {t(selectedRegion.description, locale)}
-                  </p>
-                </div>
-                <a
-                  href={selectedRegion.browseUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-2 self-start border border-brand-200 bg-white/78 px-4 py-2 text-sm font-semibold text-brand-700 transition-colors hover:bg-brand-50"
-                >
-                  <MapPin className="h-4 w-4" aria-hidden="true" />
-                  {citySearchLabel(selectedRegion, locale)}
-                  <ExternalLink className="h-4 w-4" aria-hidden="true" />
-                  <NewTabNote locale={locale} />
-                </a>
-              </div>
-
-              {/* Live numbers only; the static guide has no stats row (#624). */}
-              {liveListingsEnabled ? (
-                <div className="mt-7 grid gap-4 border-y border-[#decbb8] py-5 sm:grid-cols-3">
-                  <div>
-                    <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#806c5f]">
-                      {locale === 'zh' ? '顯示房源' : 'Listings shown'}
-                    </p>
-                    <p className="mt-2 text-2xl font-semibold text-[#2b1f18] [font-family:var(--font-display)]">
-                      {selectedRegion.listings.length}
-                    </p>
-                  </div>
-                  {priceRange ? (
-                    <div>
-                      <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#806c5f]">
-                        {locale === 'zh' ? '樣本價格帶' : 'Sample range'}
-                      </p>
-                      <p className="mt-2 text-2xl font-semibold text-[#2b1f18] [font-family:var(--font-display)]">
-                        {priceRange}
-                      </p>
-                    </div>
-                  ) : null}
-                  {averageDays ? (
-                    <div>
-                      <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#806c5f]">
-                        {locale === 'zh' ? '市場節奏' : 'Market pace'}
-                      </p>
-                      <p className="mt-2 text-2xl font-semibold text-[#2b1f18] [font-family:var(--font-display)]">
-                        {averageDays}
-                      </p>
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}
-
-              <div className="mt-5 grid gap-4 sm:grid-cols-3">
-                {[
-                  {
-                    title: locale === 'zh' ? '通勤' : 'Commute',
-                    body:
-                      locale === 'zh'
-                        ? '先用實際上班時段測試路線，不只看地圖半徑。'
-                        : 'Test the actual drive window, not just the map radius.',
-                  },
-                  {
-                    title: locale === 'zh' ? '學校' : 'Schools',
-                    body:
-                      locale === 'zh'
-                        ? '同步看學區邊界、接送動線與課後安排。'
-                        : 'Check boundaries, pickup flow, and after-school coverage together.',
-                  },
-                  {
-                    title: locale === 'zh' ? '社群' : 'Community fit',
-                    body:
-                      locale === 'zh'
-                        ? '週末中文課、超市、醫療與家庭活動會影響長期舒適度。'
-                        : 'Weekend Chinese classes, groceries, care, and family activities shape the weekly rhythm.',
-                  },
-                ].map((note) => (
-                  <div key={note.title} className="border-l border-[#decbb8] pl-4">
-                    <p className="text-sm font-semibold text-[#2b1f18]">{note.title}</p>
-                    <p className="mt-2 text-xs leading-6 text-[#6a5547]">{note.body}</p>
-                  </div>
+    <section className="space-y-6">
+      <div>
+        <p className="mb-3 flex items-center gap-2 text-sm font-semibold text-[var(--az-jade)]">
+          <MapIcon className="size-5" aria-hidden="true" />
+          {zh ? '大鳳凰城地圖' : 'Greater Phoenix map'}
+        </p>
+        <h2>{zh ? '比較大鳳凰城落腳區' : 'Compare Greater Phoenix neighborhoods'}</h2>
+      </div>
+      <div className="grid items-start gap-7 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:gap-12">
+        <div className="min-w-0">
+          <div className="grid gap-3 min-[460px]:grid-cols-2">
+            <label className="min-w-0 text-sm font-semibold">
+              {zh ? '區域' : 'Area'}
+              <select
+                value={selectedGroup}
+                className={selectClass}
+                onChange={(event) => {
+                  const next = regions.find((region) => region.metroGroup === event.target.value);
+                  if (next) setSelectedRegionId(next.id);
+                }}
+              >
+                {availableGroups.map((group) => (
+                  <option key={group} value={group}>{groupLabel(group, locale)}</option>
                 ))}
-              </div>
-            </div>
+              </select>
+            </label>
+            <label className="min-w-0 text-sm font-semibold">
+              {zh ? '城市' : 'City'}
+              <select
+                value={selectedRegion.id}
+                className={selectClass}
+                onChange={(event) => setSelectedRegionId(event.target.value)}
+              >
+                {availableGroups.map((group) => (
+                  <optgroup key={group} label={groupLabel(group, locale)}>
+                    {regions.filter((region) => region.metroGroup === group).map((region) => (
+                      <option key={region.id} value={region.id}>{t(region.title, locale)}</option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </label>
           </div>
-
-          {liveListingsEnabled && selectedRegion.error ? (
-            <EmptyState
-              title={locale === 'zh' ? '這個城市目前無法取得即時房源' : 'Live listings are unavailable for this city right now'}
-              description={
-                locale === 'zh'
-                  ? '可先點上方連結直接進入城市房源頁面，或稍後再回來查看。'
-                  : 'Use the city search link above for now, or check back in a bit.'
-              }
-            />
-          ) : liveListingsEnabled && featuredListing ? (
-            <FeaturedListing listing={featuredListing} locale={locale} />
-          ) : !liveListingsEnabled ? (
-            <StaticHousingFallback locale={locale} selectedRegion={selectedRegion} />
-          ) : (
-            <EmptyState
-              title={locale === 'zh' ? '這個城市目前沒有可顯示的房源' : 'There are no listings to show for this city yet'}
-              description={
-                locale === 'zh'
-                  ? '可先使用上方的城市搜尋連結查看最新結果。'
-                  : 'Use the city search link above to see the latest results directly.'
-              }
-            />
-          )}
+          <div className="mt-6" aria-live="polite" aria-atomic="true">
+            <h3>{t(selectedRegion.title, locale)}</h3>
+            <p className="mt-2 leading-7 text-[var(--az-quiet)]">{t(selectedRegion.description, locale)}</p>
+          </div>
+          <a
+            href={selectedRegion.browseUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl bg-[var(--az-jade)] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#14493f]"
+          >
+            {citySearchLabel(selectedRegion, locale)}
+            <ExternalLink className="size-4 shrink-0" aria-hidden="true" />
+            <NewTabNote locale={locale} />
+          </a>
         </div>
+        <GreaterPhoenixMap locale={locale} regions={regions} selectedRegion={selectedRegion} />
+      </div>
 
-        <aside className="space-y-5 border-l border-[#decbb8] pl-6">
-          <GreaterPhoenixMap locale={locale} regions={regions} selectedRegion={selectedRegion} />
-
-          {liveListingsEnabled ? (
-            <>
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-700">
-                    {locale === 'zh' ? '精選房源' : 'Sample homes'}
-                  </p>
-                  <h3 className="mt-2 text-2xl font-semibold text-[#2b1f18] [font-family:var(--font-display)]">
-                    {locale === 'zh' ? '快速比較清單' : 'Quick comparison list'}
-                  </h3>
-                </div>
-                <ExternalLink className="mt-1 h-4 w-4 text-brand-700" aria-hidden="true" />
+      {liveListingsEnabled ? (
+        <>
+          <p className="border-t border-[var(--az-line)] pt-5 text-sm text-[var(--az-quiet)]">
+            {zh ? '房源資料來自 Redfin / ARMLS' : 'Listings from Redfin / ARMLS'}
+          </p>
+          <dl className="flex flex-wrap gap-x-10 gap-y-4">
+            <div>
+              <dt>{zh ? '顯示房源' : 'Listings shown'}</dt>
+              <dd className="mt-1 text-xl font-semibold">{selectedRegion.listings.length}</dd>
+            </div>
+            {priceRange ? (
+              <div>
+                <dt>{zh ? '樣本價格帶' : 'Sample range'}</dt>
+                <dd className="mt-1 text-xl font-semibold">{priceRange}</dd>
               </div>
-
+            ) : null}
+            {averageDays ? (
+              <div>
+                <dt>{zh ? '市場節奏' : 'Market pace'}</dt>
+                <dd className="mt-1 text-xl font-semibold">{averageDays}</dd>
+              </div>
+            ) : null}
+          </dl>
+          {hasListings && selectedRegion.error ? (
+            <EmptyState
+              title={zh ? '這個城市目前無法取得即時房源' : 'Live listings are unavailable for this city right now'}
+              description={zh ? '請前往城市房源頁面查看最新結果。' : 'Open the city link above for current listings.'}
+            />
+          ) : featuredListing ? (
+            <div className="grid gap-6 lg:grid-cols-2">
+              <FeaturedListing listing={featuredListing} locale={locale} />
               {secondaryListings.length > 0 ? (
                 <div>
+                  <h3>{zh ? '快速比較清單' : 'Quick comparison list'}</h3>
                   {secondaryListings.map((listing) => (
                     <ListingRow key={listing.id} listing={listing} locale={locale} />
                   ))}
                 </div>
-              ) : (
-                <EmptyState
-                  title={locale === 'zh' ? '這個城市目前只有一筆可顯示房源' : 'Only one listing is available for this city right now'}
-                  description={
-                    locale === 'zh'
-                      ? '可使用城市搜尋連結查看完整結果。'
-                      : 'Use the city search link to see broader results.'
-                  }
-                />
-              )}
-            </>
-          ) : (
-            <div className="border-y border-[#decbb8] py-5">
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-700">
-                {locale === 'zh' ? '比較時先看' : 'Compare first'}
-              </p>
-              <div className="mt-4 space-y-4">
-                {[
-                  {
-                    title: locale === 'zh' ? '工作與學校' : 'Work and school',
-                    body:
-                      locale === 'zh'
-                        ? '用實際上班與接送時段測通勤，不只看城市距離。'
-                        : 'Test work and pickup routes at real travel times, not just city distance.',
-                  },
-                  {
-                    title: locale === 'zh' ? '華人生活圈' : 'Chinese community access',
-                    body:
-                      locale === 'zh'
-                        ? '把超市、週末中文課、醫療與家庭活動一起放進週計畫。'
-                        : 'Map groceries, weekend Chinese classes, care, and family activities into the weekly plan.',
-                  },
-                  {
-                    title: locale === 'zh' ? '夏季住宅成本' : 'Summer home costs',
-                    body:
-                      locale === 'zh'
-                        ? '比較電費、冷氣、HOA、庭院、泳池與保險，不只比較租金或房貸。'
-                        : 'Compare electric bills, AC, HOA, yard, pool, and insurance, not only rent or mortgage.',
-                  },
-                ].map((item) => (
-                  <div key={item.title} className="border-l border-[#decbb8] pl-4">
-                    <p className="text-sm font-semibold text-[#2b1f18]">{item.title}</p>
-                    <p className="mt-2 text-xs leading-6 text-[#6a5547]">{item.body}</p>
-                  </div>
-                ))}
-              </div>
+              ) : null}
             </div>
-          )}
-        </aside>
-      </div>
+          ) : hasListings ? (
+            <EmptyState
+              title={zh ? '這個城市目前沒有可顯示的房源' : 'There are no listings to show for this city yet'}
+              description={zh ? '請前往城市房源頁面查看最新結果。' : 'Open the city link above for current listings.'}
+            />
+          ) : null}
+        </>
+      ) : (
+        <StaticHousingFallback locale={locale} selectedRegion={selectedRegion} />
+      )}
 
       {liveListingsEnabled && !hasListings ? (
         <EmptyState
           title={locale === 'zh' ? '目前暫時抓不到公開房源' : 'Live housing listings are temporarily unavailable'}
           description={
             locale === 'zh'
-              ? '房源入口有時會限制自動請求。你仍然可以先閱讀指南內容，再點城市連結進入完整搜尋。'
-              : 'Real-estate portals sometimes rate-limit automated requests. You can still use the guide and jump into the full city searches below.'
+              ? '請前往上方連結查看最新房源，或稍後再試。'
+              : 'Open the city link above for current listings or try again later.'
           }
         />
       ) : null}

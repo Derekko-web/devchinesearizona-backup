@@ -56,6 +56,17 @@ describe('closed-loop runtime log tracking', () => {
     expect(readRuntimeLogAppend(logPath, statePath)).toBe('');
   });
 
+  it('limits a large append to the newest bytes and keeps the next checkpoint accurate', () => {
+    const logPath = tempPath('error.log');
+    const statePath = join(dirname(logPath), 'state.json');
+    writeFileSync(logPath, 'ready');
+    expect(readRuntimeLogAppend(logPath, statePath)).toBe('');
+    appendFileSync(logPath, 'x'.repeat(4 * 1024 * 1024) + 'fatal');
+    expect(readRuntimeLogAppend(logPath, statePath, { maxBytes: 5 })).toBe('fatal');
+    appendFileSync(logPath, 'ok');
+    expect(readRuntimeLogAppend(logPath, statePath)).toBe('ok');
+  });
+
   it('scans a replaced log file when PM2 rotates or truncates it', () => {
     const logPath = tempPath('error.log');
     const statePath = join(dirname(logPath), 'state.json');

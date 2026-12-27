@@ -22,7 +22,7 @@ vi.mock('@/components/forms/ContactMessageForm', () => ({
   ContactMessageForm: () => <form data-testid="contact-message-form" />,
 }));
 
-function pageText(slug: 'about' | 'editorial-policy' | 'contact', locale: 'en' | 'zh', site = siteProfiles.arizona) {
+function pageText(slug: 'about' | 'editorial-policy' | 'contact' | 'privacy', locale: 'en' | 'zh', site = siteProfiles.arizona) {
   const page = getPublisherPageCopy(slug, locale, site);
   return [page.description, ...page.sections.flatMap((section) => [section.heading, ...section.body, ...(section.bullets ?? [])])].join('\n');
 }
@@ -63,6 +63,12 @@ describe('About, Editorial policy and Contact match the site (#552)', () => {
       expect(pageText('about', 'en', site)).not.toMatch(/news summaries/i);
       expect(pageText('about', 'zh', site)).not.toContain('新聞摘要');
     }
+  });
+
+  it('explains first-party directory counts and attribution in both Arizona languages', () => {
+    expect(pageText('privacy', 'en')).toContain('omit your search words and message text');
+    expect(pageText('privacy', 'zh')).toContain('來源和活動標籤 30 分鐘');
+    expect(pageText('privacy', 'en', siteProfiles.austin)).not.toContain('daily code');
   });
 
   it('dates the editorial policy to this change', () => {

@@ -60,6 +60,7 @@ export type SiteHomeProfile = {
   heroImageUrl: string;
   heroImageAlt: LocalizedText;
   heroForegroundImageUrl: string;
+  heroForegroundSize?: { width: number; height: number };
   heroForegroundAlt: LocalizedText;
   heroForegroundTransparent?: boolean;
   heroBadge: LocalizedText;

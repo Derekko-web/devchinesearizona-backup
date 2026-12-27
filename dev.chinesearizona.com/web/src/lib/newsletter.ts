@@ -2,7 +2,7 @@ import 'server-only';
 
 import { newsletterConsentCopy, type NewsletterResultCode } from '@/lib/newsletter-fields';
 import type { SiteProfile } from '@/lib/site-config';
-import { getSupabaseServiceClient } from '@/lib/supabase';
+import { getDataServiceClient } from '@/lib/directory-database';
 import type { Locale } from '@/lib/types';
 
 // Footer newsletter sign-ups (issue #441). Nothing is sent yet; this only
@@ -67,7 +67,7 @@ export function buildConsentText(site: SiteProfile): string {
 }
 
 function requireNewsletterClient() {
-  const client = getSupabaseServiceClient();
+  const client = getDataServiceClient();
   if (!client) {
     throw new NewsletterError('unavailable', 503);
   }

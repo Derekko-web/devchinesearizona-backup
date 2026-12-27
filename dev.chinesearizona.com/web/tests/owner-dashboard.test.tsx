@@ -166,7 +166,7 @@ describe('owner dashboard (#631)', () => {
 
   it('says once that there are no leads yet, and shows counts and inquiries when there are', async () => {
     const quiet = await dashboard();
-    expect(count(quiet, '本月還沒有客人透過商家頁聯絡你')).toBe(1);
+    expect(count(quiet, '本月尚未記錄聯絡按鈕點擊或詢價')).toBe(1);
     expect(quiet).not.toContain('data-testid="listing-lead-counts"');
 
     state.leadCounts = [
@@ -184,8 +184,8 @@ describe('owner dashboard (#631)', () => {
       },
     ];
     const busy = await dashboard();
-    expect(busy).not.toContain('本月還沒有客人透過商家頁聯絡你');
-    expect(busy).toContain('本月有 2 人點擊撥打你的電話');
+    expect(busy).not.toContain('本月尚未記錄聯絡按鈕點擊或詢價');
+    expect(busy).toContain('本月記錄了 2 次撥號點擊');
     expect(busy).toContain('最近的詢價（1）');
     expect(busy).toContain('請問週末有營業嗎？');
     expect(busy.indexOf('id="inquiries-lotus-kitchen"')).toBeLessThan(busy.indexOf('id="basics-lotus-kitchen"'));

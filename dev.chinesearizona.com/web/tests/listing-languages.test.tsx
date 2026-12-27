@@ -15,7 +15,7 @@ vi.mock('@/components/forms/ReportIssueForm', () => ({
 }));
 
 // Fixture listings: English is the only recorded language, and English with Mandarin and Taiwanese.
-const ENGLISH_ONLY_SLUG = '81-hong-kong-cafe-tucson';
+const ENGLISH_ONLY_SLUG = 'red-dragon-chinese-food-chandler';
 const CHINESE_SLUG = 'tasty-pot-mesa';
 
 function knowsLanguage(html: string): unknown {

@@ -82,11 +82,11 @@ describe('closed-loop issue sync', () => {
     const [write] = github.writes();
     expect(write.method).toBe('POST');
     expect(write.path).toBe(`/repos/${repository}/issues`);
-    expect(write.body.title).toBe('Production smoke check is failing (chinesearizona.com)');
+    expect(write.body.title).toBe('Production public smoke check failed');
     expect(write.body.labels).toContain('loop/prod');
     expect(write.body.body).toContain('<!-- closed-loop:dev:prod-smoke -->');
-    expect(write.body.body).toContain('Source: https://chinesearizona.com');
-    expect(write.body.body).toContain('Collected at: 2026-11-25T08:00:00.000Z');
+    expect(write.body.body).toContain('Source: Production');
+    expect(JSON.stringify(write.body)).not.toMatch(/https?:|chinesearizona\.com|2026-11/);
   });
 
   it('stays quiet when production is healthy and no production issue is open', async () => {
@@ -137,7 +137,8 @@ describe('closed-loop issue sync', () => {
     const [write] = github.writes();
     expect(write.method).toBe('POST');
     expect(write.body.body).toContain('<!-- closed-loop:dev:smoke -->');
-    expect(write.body.body).toContain('Source: https://dev.chinesearizona.com');
+    expect(write.body.body).toContain('Source: Development');
+    expect(JSON.stringify(write.body)).not.toContain('chinesearizona.com');
   });
 
   it('updates the matching open issue instead of opening a duplicate', async () => {

@@ -1,3 +1,4 @@
+import styles from './reader-extras.module.css';
 import { ChevronRight, Newspaper } from 'lucide-react';
 import Link from 'next/link';
 
@@ -5,8 +6,10 @@ import { AdSidebarRail } from '@/components/AdSidebarRail';
 import { DiscoverArticleImage } from '@/components/DiscoverArticleImage';
 import { EmptyState } from '@/components/EmptyState';
 import { resolveLocalizedTextList } from '@/lib/article-localization';
+import { isNewsFresh } from '@/lib/news-freshness';
 import { getCurrentArticlesAsync } from '@/lib/content';
 import { getRadarHeroImageFallback } from '@/lib/radar';
+import { isPublicIntakeOnly } from '@/lib/directory-mode';
 import { shouldRenderAdSensePlacement } from '@/lib/adsense';
 import { formatDate, radarLaneLabel } from '@/lib/i18n';
 import { getLocalizedNewsArticlePath, getLocalizedNewsPath } from '@/lib/arizona-news';
@@ -118,6 +121,7 @@ export async function CommunityRadarPageView({
   const allFeedArticles = allCurrentArticles.filter((article) =>
     activeLane ? article.radarLane === activeLane : true
   );
+  const mostRecent = allFeedArticles[0]?.publishedAt;
   const totalFeedArticles = allFeedArticles.length;
   const totalFeedPages = Math.max(1, Math.ceil(totalFeedArticles / RADAR_FEED_PAGE_SIZE));
   const currentFeedPage = Math.min(requestedPage, totalFeedPages);
@@ -126,7 +130,7 @@ export async function CommunityRadarPageView({
   const feedArticles = allFeedArticles.slice(startFeedIndex, endFeedIndex);
   const localizedFeedArticles = await localizeArticleSummaries(feedArticles, locale);
   const displayFeedArticles = localizedFeedArticles.map(cleanLocalizedArticleSummary);
-  const showSidebarAd = shouldRenderAdSensePlacement('community_radar_sidebar');
+  const showSidebarAd = !isPublicIntakeOnly() && shouldRenderAdSensePlacement('community_radar_sidebar');
   const previousFeedHref =
     currentFeedPage > 1 ? buildRadarHref(locale, site, activeLane, currentFeedPage - 1) : null;
   const nextFeedHref =
@@ -175,7 +179,7 @@ export async function CommunityRadarPageView({
   ];
 
   return sectionContainer(
-    <div className="py-10 md:py-14">
+    <div className={`${styles.news} py-10 md:py-14`}>
       {/* Page-level heading for search engines and screen readers; the visible layout starts with the topic bar. */}
       <h1 className="sr-only">{siteNewsLabel(site, locale)}</h1>
       <div className={showSidebarAd ? 'grid gap-8 xl:grid-cols-[minmax(0,1fr),320px] xl:items-start' : ''}>
@@ -220,6 +224,14 @@ export async function CommunityRadarPageView({
               </div>
             </div>
 
+            {mostRecent && !isNewsFresh([mostRecent]) ? (
+              <p className="border-l-2 border-brand-500 pl-4 text-base leading-7 text-[#6f5a4a]">
+                {locale === 'zh'
+                  ? `新聞存檔。此區最近一篇報導於 ${formatDate(mostRecent, locale)} 發布。請向原始來源確認最新資訊。`
+                  : `News archive. The most recent story here was published on ${formatDate(mostRecent, locale)}. Check the original sources for updates.`}
+              </p>
+            ) : null}
+
             {feedArticles.length === 0 ? (
               <EmptyState
                 title={
@@ -251,7 +263,7 @@ export async function CommunityRadarPageView({
                         />
                       </div>
                       <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-[#8b6e5d]">
+                        <div className={`${styles.newsMeta} flex flex-wrap items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-[#8b6e5d]`}>
                           <span>{article.radarLane ? radarLaneLabel(article.radarLane, locale) : locale === 'zh' ? '新聞' : 'News'}</span>
                           {article.sourceName ? (
                             <>

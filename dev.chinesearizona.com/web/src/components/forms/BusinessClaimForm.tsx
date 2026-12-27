@@ -12,6 +12,8 @@ import type { Business, Locale } from '@/lib/types';
 
 type BusinessClaimFormProps = {
   locale: Locale;
+  googleLogin?: boolean;
+  emailDelivery?: boolean;
   businesses: Business[];
   initialBusinessName?: string;
   initialBusinessSlug?: string;
@@ -27,6 +29,8 @@ const humanAnswer = '7';
 export function BusinessClaimForm({
   locale,
   businesses,
+  googleLogin = true,
+  emailDelivery = true,
   initialBusinessName = '',
   initialBusinessSlug,
   claimingListing,
@@ -134,26 +138,32 @@ export function BusinessClaimForm({
 
     const payload = Object.fromEntries(formData.entries());
 
-    const response = await fetch('/api/business-claims', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-locale': locale,
-      },
-      body: JSON.stringify(payload),
-    });
+    try {
+      const response = await fetch('/api/business-claims', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-locale': locale,
+        },
+        body: JSON.stringify(payload),
+      });
 
-    const data = (await response.json()) as { message: string; autoApproved?: boolean; dashboardHref?: string };
-    setStatusTone(response.ok ? 'success' : 'error');
-    setStatus(data.message);
+      const data = (await response.json()) as { message: string; autoApproved?: boolean; dashboardHref?: string };
+      setStatusTone(response.ok ? 'success' : 'error');
+      setStatus(data.message);
 
-    // Approved instantly (#537): go straight to the dashboard's next steps.
-    if (response.ok && data.autoApproved && data.dashboardHref?.startsWith('/') && !data.dashboardHref.startsWith('//')) {
-      window.location.assign(data.dashboardHref);
-      return;
+      // Approved instantly (#537): go straight to the dashboard's next steps.
+      if (response.ok && data.autoApproved && data.dashboardHref?.startsWith('/') && !data.dashboardHref.startsWith('//')) {
+        window.location.assign(data.dashboardHref);
+        return;
+      }
+      setIsSent(response.ok);
+    } catch {
+      setStatusTone('error');
+      setStatus(locale === 'zh' ? '無法確認收到申請，請稍後再試。' : 'We could not confirm your request. Please try again later.');
+    } finally {
+      setIsSubmitting(false);
     }
-    setIsSent(response.ok);
-    setIsSubmitting(false);
   }
 
   // Arriving from "Claim this listing free" on a listing page (#543): name the
@@ -176,7 +186,11 @@ export function BusinessClaimForm({
               : 'Log in to claim or add a business'
         }
         description={
-          claimingName
+          !googleLogin
+            ? locale === 'zh'
+              ? '認領免費。請使用主理人的帳號登入，完成後會回到申請表。'
+              : 'Claiming is free. Sign in with your owner account to return to this form.'
+            : claimingName
             ? locale === 'zh'
               ? '認領免費。可以用 Google 或 Email 登入，登入後會直接帶你回到這個認領表單。'
               : 'Claiming is free. Sign in with Google or your email, and we bring you straight back to this claim form.'
@@ -184,7 +198,9 @@ export function BusinessClaimForm({
               ? '商家目錄本身對所有訪客開放，但認領、新增、後續編輯與商家後台需要綁定到一個商家主理人帳號。登入後會帶你回到這個流程。'
               : 'Directory browsing stays open to everyone, but claims, new listings, future edits, and dashboard access are tied to an owner account. After login, we will bring you right back to this flow.'
         }
-        ctaLabel={locale === 'zh' ? '登入或註冊' : 'Log in or sign up'}
+        ctaLabel={googleLogin || emailDelivery
+          ? (locale === 'zh' ? '登入或註冊' : 'Log in or sign up')
+          : (locale === 'zh' ? '登入' : 'Sign in')}
         titleAs={Heading}
       />
     );
@@ -247,7 +263,13 @@ export function BusinessClaimForm({
         </div>
       </div>
 
-      <form action={handleSubmit} className="space-y-6 px-4 py-6 sm:px-6">
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!isSubmitting && !isSent) void handleSubmit(new FormData(event.currentTarget));
+        }}
+        className="space-y-6 px-4 py-6 sm:px-6"
+      >
         {claimingListing && initialBusinessSlug ? (
           <div>
             <p className={labelClass}>{locale === 'zh' ? '要認領的商家' : 'Listing you are claiming'}</p>
@@ -369,7 +391,7 @@ export function BusinessClaimForm({
 
         <div>
           <label htmlFor="details" className={labelClass}>
-            {locale === 'zh' ? '補充說明' : 'Notes'}
+            {locale === 'zh' ? '審核備註（不公開）' : 'Private notes for the reviewer'}
           </label>
           <textarea
             id="details"
@@ -475,9 +497,13 @@ export function BusinessClaimForm({
             <span>
               {/* What really happens (#584): instant approval when the Google email
                   equals the listing's email (#537), otherwise a manual review. */}
-              {locale === 'zh'
-                ? `如果你用 Google 登入，且 Google Email 與這家商家登記的 Email 相同，認領會立即核准。${claimingName ? '其他認領' : '其他認領與新增申請'}由我們人工審核，通常在一個工作天內完成。`
-                : `If you signed in with Google and your Google email matches the email on the listing, your claim is approved right away. ${claimingName ? 'Other claims are' : 'Other claims and new listings are'} reviewed by hand, usually within one business day.`}
+              {!googleLogin
+                ? (locale === 'zh'
+                    ? '我們會人工審核申請，通常在一個工作天內完成。'
+                    : 'We review requests by hand, usually within one business day.')
+                : locale === 'zh'
+                ? `若商家符合資格，且你登入的 Google Email 與這家商家登記的專用 Email 相同，認領會立即核准。${claimingName ? '其他認領' : '其他認領與新增申請'}由我們人工審核，通常在一個工作天內完成。`
+                : `For eligible listings with a unique business email, if you signed in with Google and your Google email matches the email on the listing, your claim is approved right away. ${claimingName ? 'Other claims are' : 'Other claims and new listings are'} reviewed by hand, usually within one business day.`}
             </span>
           </p>
 

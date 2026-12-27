@@ -3,11 +3,19 @@ import { isValidUnsubscribeToken } from '@/lib/newsletter';
 type Copy = { en: string; zh: string };
 
 type NewsletterUnsubscribeViewProps = {
+  paused?: boolean;
   token?: string;
   status?: string;
 };
 
-const states: Record<'done' | 'invalid' | 'error' | 'confirm' | 'missing', { title: Copy; body: Copy }> = {
+const states: Record<'paused' | 'done' | 'invalid' | 'error' | 'confirm' | 'missing', { title: Copy; body: Copy }> = {
+  paused: {
+    title: { en: 'Subscription changes are paused', zh: '暫停變更訂閱' },
+    body: {
+      en: 'This page cannot change your subscription right now. Keep the original email and reopen its unsubscribe link when service resumes.',
+      zh: '目前無法在這裡變更訂閱。請保留原信，並在服務恢復後再次點選信中的取消訂閱連結。',
+    },
+  },
   done: {
     title: { en: "You're unsubscribed", zh: '已取消訂閱' },
     body: {
@@ -59,18 +67,18 @@ function resolveState(token?: string, status?: string): keyof typeof states {
 
 // One page in both languages, since a reader may arrive from either version of
 // an email. It is noindex and only reachable from email links.
-export function NewsletterUnsubscribeView({ token, status }: NewsletterUnsubscribeViewProps) {
-  const state = resolveState(token, status);
+export function NewsletterUnsubscribeView({ token, status, paused }: NewsletterUnsubscribeViewProps) {
+  const state = paused ? 'paused' : resolveState(token, status);
   const copy = states[state];
 
   return (
     <div className="bg-[#f7f1e8] px-4 py-16 text-[#2c2722] sm:py-24">
       <div className="mx-auto max-w-xl rounded-lg border border-[#dfd4c8] bg-[#fbf7f0] p-8 shadow-[0_24px_70px_rgba(85,58,28,0.08)]">
-        <h1 className="font-serif text-3xl leading-tight text-[#2f2923]">{copy.title.en}</h1>
+        <h1 lang="en" className="font-serif text-3xl leading-tight text-[#2f2923]">{copy.title.en}</h1>
         <p className="mt-1 text-xl text-[#6d6258]" lang="zh-Hant">
           {copy.title.zh}
         </p>
-        <p className="mt-5 text-sm leading-6 text-[#4a3f37]">{copy.body.en}</p>
+        <p lang="en" className="mt-5 text-sm leading-6 text-[#4a3f37]">{copy.body.en}</p>
         <p className="mt-2 text-sm leading-6 text-[#4a3f37]" lang="zh-Hant">
           {copy.body.zh}
         </p>

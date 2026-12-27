@@ -9,6 +9,13 @@ permissions:
 jobs:
   e2e:
     runs-on: ubuntu-24.04
+    # A non-secret loopback origin lets Playwright exercise the configured
+    # account forms and client-side validation. No real auth or mail service.
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:3000
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: local-browser-test
+      AUTH_EMAIL_DELIVERY: enabled
+      AUTH_GOOGLE_LOGIN: enabled
     defaults:
       run:
         working-directory: dev.chinesearizona.com/web

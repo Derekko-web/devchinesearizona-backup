@@ -1,5 +1,6 @@
 import { AuthPageClient } from '@/components/auth/AuthPageClient';
 import type { AuthPageKind } from '@/lib/auth';
+import { authLoginOptions } from '@/lib/auth-login-options';
 import type { Locale } from '@/lib/types';
 
 type AuthPageSearchParams = {
@@ -104,6 +105,7 @@ export function AuthPageView({
       <script dangerouslySetInnerHTML={{ __html: passwordToggleFallback }} />
       <div className="mx-auto flex min-h-[calc(100dvh-220px)] w-full max-w-lg items-center">
         <AuthPageClient
+          {...authLoginOptions()}
           locale={locale}
           page={page}
           initialNext={searchParams?.next}

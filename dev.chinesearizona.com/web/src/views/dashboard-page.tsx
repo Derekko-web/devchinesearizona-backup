@@ -12,7 +12,8 @@ import { OwnedBusinessDeleteButton } from '@/components/directory/OwnedBusinessD
 import { OwnerNextSteps } from '@/components/directory/OwnerNextSteps';
 import { getBusinessCategories } from '@/lib/content';
 import { isIllustrationImageUrl } from '@/lib/directory-ai-replacements';
-import { isSupabaseConfigured, isSupabaseServiceConfigured } from '@/lib/supabase';
+import { isSupabaseConfigured } from '@/lib/supabase';
+import { isDataServiceConfigured } from '@/lib/directory-database';
 import { getDirectoryBusinesses } from '@/lib/directory';
 import {
   getBusinessLeadCounts,
@@ -292,10 +293,11 @@ async function confirmReturnedPlanCheckout(
   try {
     return await confirmListingPlanCheckoutForProfile({
       checkoutSessionId: searchParams.session_id,
+      businessSlug: searchParams.business,
       profileId,
     });
-  } catch (error) {
-    console.error('[dashboard] Unable to confirm the returned plan checkout:', error);
+  } catch {
+    console.error('[dashboard] Unable to confirm the returned plan checkout.');
     return undefined;
   }
 }
@@ -345,10 +347,10 @@ export async function DashboardPageView({
     listingPlanStatesByBusinessId,
     pendingClaims,
   ] = await Promise.all([
-    getBusinessLeadCounts({ businessIds: managedBusinessIds }),
+    getBusinessLeadCounts({ businessIds: managedBusinessIds, failOnError: true }).catch(() => null),
     getRecentBusinessInquiries({ businessIds: managedBusinessIds, limit: 10 }),
     getListingPlanAvailability(),
-    getListingPlanStatesForOwnerBusinesses(managedBusinesses),
+    getListingPlanStatesForOwnerBusinesses(managedBusinesses, profile?.id),
     profile ? getPendingBusinessClaimsForProfile(profile.id) : Promise.resolve([]),
   ]);
   const storedBasicsByBusinessId = await getStoredBusinessBasics(managedBusinessIds);
@@ -373,8 +375,8 @@ export async function DashboardPageView({
           }
         : undefined;
   // Lead counts and inquiries need the service key; without it the dashboard says nothing about leads.
-  const showLeads = managedBusinesses.length > 0 && isSupabaseServiceConfigured();
-  const leadCountsById = new Map(leadCounts.map((row) => [row.businessId, row]));
+  const showLeads = managedBusinesses.length > 0 && isDataServiceConfigured();
+  const leadCountsById = new Map((leadCounts ?? []).map((row) => [row.businessId, row]));
   const anyLeads = showLeads && managedBusinesses.some((business) => hasLeads(leadCountsById.get(business.id)));
   const claimBusinessHref = withLocale(locale, '/add-business');
   const editProfileHref = withLocale(locale, '/dashboard/profile');
@@ -430,11 +432,13 @@ export async function DashboardPageView({
           <h2 id="your-businesses-title" className="text-xl font-semibold tracking-tight text-slate-950">
             {locale === 'zh' ? '你的商家' : managedBusinesses.length === 1 ? 'Your listing' : 'Your listings'}
           </h2>
-          {showLeads && !anyLeads ? (
+          {showLeads && !leadCounts ? (
+            <p role="status">{locale === 'zh' ? '目前無法載入點擊和詢價統計。' : 'Tap and inquiry counts are unavailable.'}</p>
+          ) : showLeads && !anyLeads ? (
             <p className="text-sm leading-6 text-slate-500">
               {locale === 'zh'
-                ? '本月還沒有客人透過商家頁聯絡你，有了會顯示在這裡。'
-                : 'No customer has reached you through your listing page yet this month. Leads will show here.'}
+                ? '本月尚未記錄聯絡按鈕點擊或詢價。'
+                : 'No contact button taps or saved inquiries recorded this month.'}
             </p>
           ) : null}
           {managedBusinesses.map((business) => (

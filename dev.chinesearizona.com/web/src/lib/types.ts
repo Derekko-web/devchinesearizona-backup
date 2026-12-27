@@ -142,7 +142,8 @@ export type Business = {
     label: string;
     value: string;
   }>;
-  activeDirectoryAdCampaign?: DirectoryAdCampaign;
+  // Public listings carry only the placement and ranking fields.
+  activeDirectoryAdCampaign?: DirectoryAdCampaign | Pick<DirectoryAdCampaign, 'id' | 'startsAt' | 'remainingBudgetCents'>;
   // Paid listing plans running right now (issue #408).
   paidPlans?: ListingPlanId[];
   coordinates?: {
@@ -521,6 +522,8 @@ export type Event = {
   startDate: string;
   endDate?: string;
   ticketUrl?: string;
+  // Separate booking windows for individual dates or advance-only reservations.
+  ticketOptions?: Array<{ label: LocalizedText; url: string; until: string }>;
   languageNote: LocalizedText;
   relatedBusinessSlugs: string[];
   tags: string[];

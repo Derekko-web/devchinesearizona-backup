@@ -1,0 +1,181 @@
+[data-site="arizona"] .card {
+  gap: .6875rem;
+  padding: 1rem 1rem .375rem;
+  border-radius: 1.05rem;
+  border-color: var(--az-line);
+  background: #fff;
+  box-shadow: none;
+  container-type: inline-size;
+  transition: border-color .24s, box-shadow .24s;
+  --accent: #90522d;
+  --tint: #fcf0de;
+}
+
+[data-site="arizona"] .card:hover {
+  border-color: #d9bcad;
+  box-shadow: 0 .25rem 1rem rgb(86 62 39 / 6%);
+}
+
+[data-site="arizona"] .card h3 {
+  color: var(--az-ink);
+  font: 615 1.275rem/1.16 var(--az-serif);
+  letter-spacing: -.02em;
+}
+
+[data-site="arizona"] .card h3 a::after {
+  border-radius: 1.05rem;
+}
+
+[data-site="arizona"] .card h3 a:focus-visible {
+  outline: none;
+}
+
+[data-site="arizona"] .card h3 a:focus-visible::after {
+  outline: 2px solid var(--color-brand-600);
+  outline-offset: 2px;
+}
+
+[data-site="arizona"] .icon {
+  color: var(--accent);
+  background: var(--tint);
+  position: relative;
+  border-radius: 50%;
+  width: 3rem;
+  height: 3rem;
+}
+
+[data-site="arizona"] .card[data-category="dining"] { --accent: #ae422c; --tint: #fdf0e6; }
+[data-site="arizona"] .card[data-category="education"] { --accent: #375d82; --tint: #eaf3fa; }
+[data-site="arizona"] .card:is([data-category="real-estate"],[data-category="shopping"]) { --accent: #216253; --tint: #edf6ee; }
+[data-site="arizona"] .card[data-category="medical"] { --accent: #22666b; --tint: #e6f4f3; }
+[data-site="arizona"] .card[data-category="beauty-wellness"] { --accent: #9a435d; --tint: #fcecf1; }
+[data-site="arizona"] .icon::before {
+  position: absolute;
+  inset: 3px;
+  content: "";
+  border: 1px solid color-mix(in srgb, var(--accent) 17%, transparent);
+  border-radius: 50%;
+}
+[data-site="arizona"] .icon svg {
+  width: 1.375rem;
+  height: 1.375rem;
+  stroke-width: 1.55;
+  transition: transform .28s cubic-bezier(.2,.8,.25,1);
+}
+
+[data-site="arizona"] .translation {
+  color: #6c665e;
+  white-space: normal;
+}
+
+[data-site="arizona"] .place {
+  color: var(--accent);
+  font-weight: 500;
+  font-size: .875rem;
+}
+
+[data-site="arizona"] .arrow {
+  display: block;
+  margin-top: .25rem;
+  color: #80766b;
+  transition: transform .18s, color .18s;
+  pointer-events: none;
+}
+
+[data-site="arizona"] .card:hover .arrow {
+  color: var(--color-brand-600);
+  transform: translate(2px,-2px);
+}
+
+[data-site="arizona"] .card:hover .icon svg { transform: scale(1.13); }
+[data-site="arizona"] .card > div:first-child { align-items: center; }
+[data-site="arizona"] .card h3:lang(zh) { font-size: 1.18rem; line-height: 1.4; }
+[data-site="arizona"] .card > p {
+  color: #554f48;
+  line-height: 1.55;
+}
+
+/* Preserve the meaning of the listing badges while keeping the longer
+   language note readable at narrow widths. */
+[data-site="arizona"] .card > div > span:not(.icon) {
+  border-radius: .375rem;
+  line-height: 1.45;
+}
+
+[data-site="arizona"] .card > div > :global(.bg-blue-50) {
+  color: #356255;
+  background: #eff6f1;
+}
+
+[data-site="arizona"] .card [data-listing-actions] {
+  margin-top: auto;
+  padding-top: .25rem;
+  border-top: 1px solid var(--az-line);
+  gap: .125rem .875rem;
+}
+
+[data-site="arizona"] .card [data-listing-actions] a {
+  border: none;
+  border-radius: .5rem;
+  padding-inline: .125rem;
+  font-size: .875rem;
+  font-weight: 550;
+  color: #484039;
+}
+
+[data-site="arizona"] .card [data-listing-actions] svg {
+  color: var(--az-jade);
+  width: 1rem;
+  height: 1rem;
+  stroke-width: 1.8;
+}
+
+[data-site="arizona"] .card [data-listing-actions] a:hover {
+  color: var(--color-brand-700);
+  text-decoration: underline;
+  text-underline-offset: .25em;
+}
+
+@container (min-width: 26rem) {
+  [data-site="arizona"] .card h3 {
+    font-size: 1.55rem;
+    display: inline;
+    margin-inline-end: .625rem;
+  }
+
+  [data-site="arizona"] .card h3:lang(zh) { font-size: 1.375rem; }
+  [data-site="arizona"] .icon { width: 3.375rem; height: 3.375rem; }
+  [data-site="arizona"] .icon svg { width: 1.54rem; height: 1.54rem; }
+  [data-site="arizona"] .translation {
+    display: inline;
+  }
+
+  [data-site="arizona"] .card [data-listing-actions] {
+    column-gap: 1.625rem;
+  }
+}
+
+@container (max-width: 18rem) {
+  [data-site="arizona"] .card [data-listing-actions] {
+    column-gap: .6875rem;
+  }
+
+  [data-site="arizona"] .card [data-listing-actions] a {
+    font-size: .8125rem;
+    padding-inline: 0;
+  }
+}
+
+@media (min-width: 40rem) {
+  [data-site="arizona"] .card {
+    padding: 1.25rem 1.25rem .5rem;
+    gap: .875rem;
+  }
+
+  [data-site="arizona"] .card:hover .icon svg { transform: scale(1.13); }
+[data-site="arizona"] .card > div:first-child { align-items: center; }
+[data-site="arizona"] .card h3:lang(zh) { font-size: 1.18rem; line-height: 1.4; }
+[data-site="arizona"] .card > p {
+    font-size: .9375rem;
+  }
+}

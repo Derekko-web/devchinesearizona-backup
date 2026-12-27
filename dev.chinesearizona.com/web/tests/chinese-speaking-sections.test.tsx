@@ -70,6 +70,20 @@ describe('Chinese-speaking helpers', () => {
     expect(splitChineseSpeakingListings(written).others).toHaveLength(3);
   });
 
+  it('keeps generic Chinese information searchable without including it in spoken-language counts', async () => {
+    const { matchesLanguageFilter } = await import('@/lib/listing-trust');
+    const { orderChineseSpeakingFirst, getChineseSpeakingTitleOptions, hasChineseSpeakingSection } =
+      await import('@/lib/metro-categories');
+    const listings = await clinics([['English', 'Chinese'], ['Chinese', 'Mandarin'], ['Cantonese'], ['Chinese']]);
+    expect(listings.every(({ languages }) => matchesLanguageFilter(languages, 'Chinese'))).toBe(true);
+    expect(orderChineseSpeakingFirst(listings).map((row) => row.id)).toEqual(['clinic-1', 'clinic-2', 'clinic-0', 'clinic-3']);
+    expect(getChineseSpeakingTitleOptions(listings)).toEqual({});
+    expect(hasChineseSpeakingSection(listings)).toBe(false);
+    const { metroCategoryMetadata, cityCategoryMetadata } = await loadWithListings(listings);
+    expect((await metroCategoryMetadata('en', 'medical', siteProfiles.arizona))?.title).not.toContain('Chinese-Speaking');
+    expect((await cityCategoryMetadata('zh', 'mesa', 'medical', siteProfiles.arizona))?.title).not.toContain('中文服務');
+  });
+
   it('picks the title wording from the listings: all, a counted majority, or plain (#627)', async () => {
     const { getChineseSpeakingTitleOptions } = await import('@/lib/metro-categories');
 

@@ -47,7 +47,7 @@ function resolveTtlMs(): number {
 }
 
 type CachedReadOptions<T> = {
-  // Results that should not be kept (a failed query, a miss that falls back to fixtures).
+  // Results that should not be kept (a failed query or a missing row).
   shouldCache?: (value: T) => boolean;
   now?: () => number;
 };

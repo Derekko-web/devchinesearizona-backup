@@ -281,7 +281,7 @@ export async function DiscoverArizonaDetailPageView({
     return null;
   }
 
-  const relatedBusinesses = getRelatedBusinesses(article.relatedBusinessSlugs);
+  const relatedBusinesses = await getRelatedBusinesses(article.relatedBusinessSlugs);
   const localizedRelatedBusinesses = await resolveLocalizedBusinessCardTextList(relatedBusinesses, locale);
   const relatedHiddenArizona = getHiddenArizonaEntries().filter((entry) =>
     article.relatedHiddenArizonaSlugs.includes(entry.slug)

@@ -132,9 +132,69 @@ test.describe('directory on a phone', () => {
     await expect(page).toHaveURL(/city=Phoenix/);
     await expect(page.getByRole('button', { name: /篩選\s*1/ })).toBeVisible();
   });
+
+  test('counts pending filters and clears them without a submitted search', async ({ page }) => {
+    await page.goto('/business');
+    const form = page.getByRole('search', { name: 'Search businesses' });
+    const toggle = form.getByRole('button', { name: /Filters/ });
+    await form.getByLabel('Search', { exact: true }).fill('noodles');
+    await toggle.click();
+    const city = form.getByLabel('City');
+    const category = form.getByLabel('Category');
+    const sort = form.getByLabel('Sort');
+    await city.selectOption('Phoenix');
+    await category.selectOption('dining');
+    await sort.selectOption('distance');
+    await sort.press('Escape');
+    await expect(toggle).toBeFocused();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(toggle).toHaveAccessibleName(/Filters\s*3/);
+    await toggle.click();
+    await form.getByRole('link', { name: 'Clear filters' }).click();
+    await expect(form.getByLabel('Search', { exact: true })).toHaveValue('');
+    await expect(city).toHaveValue('');
+    await expect(category).toHaveValue('');
+    await expect(sort).toHaveValue('featured');
+    await expect(toggle).toHaveAccessibleName('Filters');
+  });
 });
 
 test.describe('directory discovery', () => {
+  for (const [path, width] of [['/business', 1280], ['/zh/business', 390]] as const) {
+    test(`selects city and distance in a single search on ${path}`, async ({ page, baseURL }) => {
+      const origin = new URL(baseURL!).origin;
+      await page.route('**/*', (route) =>
+        new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto(path);
+      const form = page.getByRole('search');
+      if (width < 1024) await form.getByRole('button', { name: '篩選', exact: true }).click();
+      const city = form.locator('select[name="city"]');
+      const sort = form.locator('select[name="sort"]');
+      const distance = sort.locator('option[value="distance"]');
+      await expect(distance).toBeDisabled();
+      await city.selectOption('Phoenix');
+      await expect(distance).toBeEnabled();
+      await sort.selectOption('distance');
+      await expect(distance).toHaveText(path.startsWith('/zh') ? '有座標優先' : 'Mapped first');
+      await expect(sort).toHaveAccessibleDescription(path.startsWith('/zh') ? /不使用您的位置/ : /Your location stays private/);
+      await city.selectOption('');
+      await expect(distance).toBeDisabled();
+      await expect(sort).toHaveValue('featured');
+      await sort.selectOption('newest');
+      await city.selectOption('Phoenix');
+      await city.selectOption('');
+      await expect(sort).toHaveValue('newest');
+      await city.selectOption('Phoenix');
+      await sort.selectOption('distance');
+      await form.getByRole('button', { name: width < 1024 ? '套用篩選' : 'Search', exact: true }).click();
+      await expect(page).toHaveURL(/sort=distance/);
+      expect(new URL(page.url()).searchParams.get('city')).toBe('Phoenix');
+      await expect(sort).toHaveValue('distance');
+      await expect(page.getByTestId('map-order-summary')).toBeVisible();
+    });
+  }
+
   test('searches, filters, and opens a business detail page', async ({ page }) => {
     await page.goto('/business');
 

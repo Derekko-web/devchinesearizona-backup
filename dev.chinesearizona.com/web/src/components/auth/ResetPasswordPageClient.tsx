@@ -5,9 +5,10 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import { buildAuthPath, buildResetPasswordPath, getBrowserAuthBaseUrl, resolvePostAuthPath } from '@/lib/auth';
+import { authMailUnavailable, buildAuthPath, buildGoogleAuthPath, buildResetPasswordPath, getBrowserAuthBaseUrl, pendingResetMessage, resolvePostAuthPath } from '@/lib/auth';
 import { persistServerSession } from '@/lib/client-auth';
 import { getSupabaseBrowserClient, isSupabaseConfigured } from '@/lib/supabase';
+import { withLocale } from '@/lib/routing';
 import type { Locale } from '@/lib/types';
 import { useAuth } from './AuthProvider';
 
@@ -21,6 +22,8 @@ type FieldErrors = Partial<Record<FieldName, string>>;
 
 type ResetPasswordPageClientProps = {
   locale: Locale;
+  emailDelivery?: boolean;
+  googleLogin?: boolean;
   initialEmailError?: string;
   initialMessage?: string;
   initialNext?: string;
@@ -109,15 +112,20 @@ function validateConfirmPassword(confirmPassword: string, newPassword: string, l
 
 export function ResetPasswordPageClient({
   locale,
+  emailDelivery = true,
+  googleLogin = true,
   initialEmailError,
   initialMessage,
   initialNext,
   initialTone,
 }: ResetPasswordPageClientProps) {
   const router = useRouter();
-  const { isLoading, user } = useAuth();
+  const { isConfigured, isLoading, user } = useAuth();
+  const canRequest = isConfigured && emailDelivery;
   const [isBusy, setIsBusy] = useState(false);
   const [isRecoveryMode, setIsRecoveryMode] = useState(false);
+  const [checkingLink, setCheckingLink] = useState(false);
+  const [invalidLink, setInvalidLink] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>(() => {
     const nextFieldErrors: FieldErrors = {};
 
@@ -157,18 +165,43 @@ export function ResetPasswordPageClient({
 
     const currentUrl = new URL(window.location.href);
     const hashParams = new URLSearchParams(currentUrl.hash.startsWith('#') ? currentUrl.hash.slice(1) : currentUrl.hash);
-    const hasRecoveryState =
-      currentUrl.searchParams.get('type') === 'recovery' ||
-      hashParams.get('type') === 'recovery' ||
-      Boolean(hashParams.get('access_token') && hashParams.get('refresh_token'));
-
-    if (hasRecoveryState) {
-      setIsRecoveryMode(true);
+    const access = hashParams.get('access_token');
+    const refresh = hashParams.get('refresh_token');
+    const code = currentUrl.searchParams.get('code');
+    const failed = currentUrl.searchParams.has('error') || hashParams.has('error');
+    const hasRecoveryState = currentUrl.searchParams.get('type') === 'recovery' ||
+      hashParams.get('type') === 'recovery' || code || failed;
+    if (!hasRecoveryState) return;
+    setIsRecoveryMode(true);
+    if (failed) {
+      setInvalidLink(true);
+      return;
     }
+    if (!access && !refresh && !code) return;
+    // Support the default provider template too. Server forms can return a
+    // fragment while the browser SDK automatically exchanges a PKCE code.
+    const client = getSupabaseBrowserClient();
+    currentUrl.hash = '';
+    currentUrl.searchParams.delete('code');
+    currentUrl.searchParams.set('type', 'recovery');
+    history.replaceState(history.state, '', currentUrl.pathname + currentUrl.search);
+    if (!client) {
+      setInvalidLink(true);
+      return;
+    }
+    setCheckingLink(true);
+    const verify = async () => {
+      const result = access && refresh
+        ? await client.auth.setSession({ access_token: access, refresh_token: refresh })
+        : await client.auth.getSession();
+      if (result.error || !result.data.session) throw new Error();
+      await persistServerSession(result.data.session);
+    };
+    void verify().catch(() => setInvalidLink(true)).finally(() => setCheckingLink(false));
   }, []);
 
   useEffect(() => {
-    if (!isRecoveryMode || user || isLoading) {
+    if (!isRecoveryMode || checkingLink || (!invalidLink && (user || isLoading))) {
       return;
     }
 
@@ -185,7 +218,7 @@ export function ResetPasswordPageClient({
         tone: 'error',
       };
     });
-  }, [isLoading, isRecoveryMode, locale, user]);
+  }, [checkingLink, invalidLink, isLoading, isRecoveryMode, locale, user]);
 
   async function getBrowserClient() {
     let client: ReturnType<typeof getSupabaseBrowserClient> = null;
@@ -200,8 +233,8 @@ export function ResetPasswordPageClient({
       setStatus({
         message:
           locale === 'zh'
-            ? '尚未設定 Supabase Auth 環境值。請先加入 NEXT_PUBLIC_SUPABASE_URL，以及 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY 或 NEXT_PUBLIC_SUPABASE_ANON_KEY。'
-            : 'Supabase Auth env vars are missing. Add NEXT_PUBLIC_SUPABASE_URL plus NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY or NEXT_PUBLIC_SUPABASE_ANON_KEY first.',
+            ? '登入服務暫時無法使用，請稍後再試。'
+            : 'Sign-in is unavailable. Please try again later.',
         tone: 'error',
       });
       return null;
@@ -214,6 +247,7 @@ export function ResetPasswordPageClient({
     event.preventDefault();
 
     const form = event.currentTarget;
+    if (!canRequest) return;
     const emailInput = form.elements.namedItem('email');
 
     if (!(emailInput instanceof HTMLInputElement)) {
@@ -248,22 +282,14 @@ export function ResetPasswordPageClient({
         redirectTo: redirectTo ?? undefined,
       });
 
-      if (error) {
-        setStatus({
-          message: error.message,
-          tone: 'error',
-        });
-        return;
-      }
-
-      setStatus({
-        message:
-          locale === 'zh'
-            ? '如果這個 email 已存在，我們已寄出重設密碼連結。請檢查你的信箱。'
-            : 'If that email exists, we sent a reset link. Check your inbox.',
-        tone: 'success',
-      });
+      if (error) throw error;
+      setStatus({ message: pendingResetMessage(locale), tone: 'info' });
       form.reset();
+    } catch {
+      setStatus({
+        message: locale === 'zh' ? '無法確認重設申請，請稍後再試。' : 'We could not confirm the reset request. Try again shortly.',
+        tone: 'error',
+      });
     } finally {
       setIsBusy(false);
     }
@@ -320,7 +346,7 @@ export function ResetPasswordPageClient({
 
       if (error) {
         setStatus({
-          message: error.message,
+          message: locale === 'zh' ? '無法更新密碼，請檢查連結和新密碼。' : 'Unable to update your password. Check the link and your new password.',
           tone: 'error',
         });
         return;
@@ -339,13 +365,18 @@ export function ResetPasswordPageClient({
       window.setTimeout(() => {
         hardRedirect(redirectPath);
       }, 450);
+    } catch {
+      setStatus({
+        tone: 'error',
+        message: locale === 'zh' ? '無法確認密碼更新，請重新登入。' : 'Could not confirm the password update. Please sign in again.',
+      });
     } finally {
       setIsBusy(false);
     }
   }
 
-  const isUpdatingPassword = isRecoveryMode && Boolean(user);
-  const isResolvingRecovery = isRecoveryMode && !user && isLoading;
+  const isUpdatingPassword = isRecoveryMode && !checkingLink && !invalidLink && Boolean(user);
+  const isResolvingRecovery = isRecoveryMode && !invalidLink && (checkingLink || (!user && isLoading));
 
   return (
     <div className="px-4 py-10 sm:px-6 lg:px-8">
@@ -381,9 +412,11 @@ export function ResetPasswordPageClient({
                 ? locale === 'zh'
                   ? '輸入新的密碼後，我們會直接帶你回到剛剛的流程。'
                   : 'Choose a fresh password and we will send you right back into the flow you started.'
-                : locale === 'zh'
-                  ? '輸入你的 email，我們會寄出重設密碼連結給你。'
-                  : 'Enter your email address and we will send you a password reset link.'}
+                : !canRequest
+                  ? authMailUnavailable(locale)
+                  : locale === 'zh'
+                    ? '輸入你的 Email 以申請密碼重設連結。'
+                    : 'Enter your email address to request a password reset link.'}
             </p>
 
             {isRecoveryMode && !user ? (
@@ -479,7 +512,7 @@ export function ResetPasswordPageClient({
                   {locale === 'zh' ? '更新我的密碼' : 'Update my password'}
                 </button>
               </form>
-            ) : (
+            ) : canRequest ? (
               <form
                 action="/api/auth/reset-password"
                 method="post"
@@ -532,10 +565,22 @@ export function ResetPasswordPageClient({
                   {locale === 'zh' ? '寄出重設密碼信' : 'Reset my password!'}
                 </button>
               </form>
-            )}
+            ) : null}
 
+            {!isUpdatingPassword && !isResolvingRecovery ? (
+              <div className="mt-4 flex flex-wrap gap-4 text-sm font-semibold">
+                {googleLogin && isConfigured ? (
+                  <Link href={buildGoogleAuthPath(locale, redirectPath)} className="underline">
+                    {locale === 'zh' ? '使用 Google 繼續' : 'Continue with Google'}
+                  </Link>
+                ) : null}
+                <Link href={withLocale(locale, '/contact')} className="underline">
+                  {locale === 'zh' ? '聯絡我們' : 'Contact support'}
+                </Link>
+              </div>
+            ) : null}
             {status ? (
-              <p className={`mt-5 rounded-2xl border px-4 py-3 text-sm font-medium ${statusClasses(status.tone)}`}>{status.message}</p>
+              <p role="status" className={`mt-5 rounded-2xl border px-4 py-3 text-sm font-medium ${statusClasses(status.tone)}`}>{status.message}</p>
             ) : null}
 
             <div className="mt-6 flex flex-wrap items-center gap-3 text-sm font-medium text-[#7c6957]">

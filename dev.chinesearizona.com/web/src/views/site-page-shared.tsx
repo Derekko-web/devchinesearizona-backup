@@ -10,12 +10,13 @@ import {
   freshnessTierLabel,
 } from '@/lib/i18n';
 import { getLocalizedCityName } from '@/lib/metro-categories';
+import { isPublicIntakeOnly } from '@/lib/directory-mode';
 import { withLocale } from '@/lib/routing';
 import { defaultSiteProfile, type SiteProfile } from '@/lib/site-config';
 import type { Article, Business, BusinessCategory, Locale, SortOption } from '@/lib/types';
 
 export function sectionContainer(children: React.ReactNode) {
-  return <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">{children}</div>;
+  return <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8">{children}</div>;
 }
 
 export function CityDataUnavailable({
@@ -63,6 +64,7 @@ export function DirectoryListingCard({
   stateCode?: string;
 }) {
   const images = resolveCitySiteBusinessImages(business, site, { category, locale });
+  const trackCampaign = !isPublicIntakeOnly() && Boolean(business.activeDirectoryAdCampaign);
   const content = (
     <BusinessCard
       business={business}
@@ -70,13 +72,13 @@ export function DirectoryListingCard({
       locale={locale}
       // Only the business's own photo; a stock city picture is never shown in its place (#603).
       imageUrlOverride={images.usesContextualFallback ? null : images.heroImage}
-      enableSponsoredClickTracking={Boolean(business.activeDirectoryAdCampaign)}
+      enableSponsoredClickTracking={trackCampaign}
       cityLabel={getLocalizedCityName(business.city, site, locale)}
       stateLabel={stateCode}
     />
   );
 
-  if (!business.activeDirectoryAdCampaign) {
+  if (!trackCampaign || !business.activeDirectoryAdCampaign) {
     return content;
   }
 

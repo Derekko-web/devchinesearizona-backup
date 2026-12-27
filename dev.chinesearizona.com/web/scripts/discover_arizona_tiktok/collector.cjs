@@ -1,7 +1,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const cheerio = require('cheerio');
+const { parseDocument } = require('htmlparser2');
+const { selectAll } = require('css-select');
 const { chromium } = require('playwright');
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -118,10 +119,10 @@ function extractTikTokTravelCandidatesFromHtml({
   collectorRunId = null,
 }) {
   const candidateMap = new Map();
-  const $ = cheerio.load(html);
+  const document = parseDocument(html);
 
-  $('a[href]').each((_, element) => {
-    const href = $(element).attr('href');
+  selectAll('a[href]', document).forEach((element) => {
+    const href = element.attribs.href;
     const normalizedUrl = normalizeVideoUrl(href, pageUrl);
     if (!normalizedUrl) {
       return;

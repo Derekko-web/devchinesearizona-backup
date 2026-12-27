@@ -75,7 +75,8 @@ import { hasOnlineCheckout } from '@/lib/advertise';
 import { getFoundingSpotsLeft } from '@/lib/listing-plans';
 import { CommunityPageView } from '@/views/community-page';
 import { HomePageView } from '@/views/home-page';
-import { PublisherPageView } from '@/views/publisher-pages';
+import { isPublicIntakeOnly, isReadOnlyDirectory } from '@/lib/directory-mode';
+import { intakeContactMetadata, PublisherPageView } from '@/views/publisher-pages';
 import type { DiscoveryCategory, HiddenArizonaKind } from '@/lib/types';
 
 type PageProps = {
@@ -89,6 +90,7 @@ type PageProps = {
     category?: string;
     kind?: string;
     tag?: string;
+    topic?: string;
     minRating?: string;
     bucket?: string;
     series?: string;
@@ -270,7 +272,8 @@ export async function generateMetadata({ params, searchParams }: PageProps) {
   }
 
   if (segments[0] && segments.length === 1 && isPublisherPageSlug(segments[0])) {
-    return publisherPageMetadata(locale, segments[0], site);
+    if (segments[0] === 'contact' && isPublicIntakeOnly()) return intakeContactMetadata(locale, site, query.topic);
+    return publisherPageMetadata(locale, segments[0], site, isReadOnlyDirectory());
   }
 
   if (segments[0] === 'profile' && segments[1]) {
@@ -482,7 +485,8 @@ export default async function LocalizedPage({ params, searchParams }: PageProps)
   }
 
   if (segments[0] && segments.length === 1 && isPublisherPageSlug(segments[0])) {
-    return await PublisherPageView({ locale, slug: segments[0] });
+    const topic = segments[0] === 'contact' ? (await searchParams).topic : undefined;
+    return await PublisherPageView({ locale, slug: segments[0], topic });
   }
 
   if (segments[0] === 'profile' && segments[1]) {

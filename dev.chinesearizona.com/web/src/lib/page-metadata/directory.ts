@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { advertisePath, getAdvertisePageCopy } from '@/lib/advertise';
 import { resolveLocalizedBusinessDetailText } from '@/lib/business-localization';
 import { buildBusinessFallbackDescription, buildBusinessSeoTitle } from '@/lib/business-seo';
+import { directorySearchParams, type DirectorySearchParams } from '@/lib/directory-params';
 import { getDirectoryBusinessBySlug, shouldNoIndexDirectoryBusiness } from '@/lib/directory';
 import {
   allListingsChineseSpeaking,
@@ -33,17 +34,6 @@ import { defaultSiteProfile, hasLiveDirectoryData, type SiteProfile } from '@/li
 import { appendSearch } from '@/lib/routing';
 import type { Locale } from '@/lib/types';
 
-type DirectoryMetadataSearchParams = {
-  q?: string;
-  city?: string;
-  category?: string;
-  language?: string;
-  payment?: string;
-  minRating?: string;
-  sort?: string;
-  page?: string;
-};
-
 function parseDirectoryPageNumber(value?: string): number {
   if (!value) {
     return 1;
@@ -56,7 +46,7 @@ function parseDirectoryPageNumber(value?: string): number {
 export function directoryMetadata(
   locale: Locale,
   path = '/business',
-  searchParams?: DirectoryMetadataSearchParams,
+  query?: DirectorySearchParams,
   site: SiteProfile = defaultSiteProfile
 ): Metadata {
   if (!hasLiveDirectoryData(site)) {
@@ -76,15 +66,16 @@ export function directoryMetadata(
     });
   }
 
-  const currentPage = parseDirectoryPageNumber(searchParams?.page);
+  const searchParams = directorySearchParams(query);
+  const currentPage = parseDirectoryPageNumber(searchParams.page);
   const hasFilteredQuery = Boolean(
-    searchParams?.q?.trim() ||
-      searchParams?.city ||
-      searchParams?.category ||
-      searchParams?.language ||
-      searchParams?.payment ||
-      searchParams?.minRating ||
-      (searchParams?.sort && searchParams.sort !== 'featured')
+    searchParams.q ||
+      searchParams.city ||
+      searchParams.category ||
+      searchParams.language ||
+      searchParams.payment ||
+      searchParams.minRating ||
+      (searchParams.sort && searchParams.sort !== 'featured')
   );
   const baseTitle = locale === 'zh' ? `華人商家 | ${site.brandName}` : `Chinese Businesses | ${site.brandName}`;
   const title =

@@ -57,6 +57,10 @@ const realEstateBusiness = {
   id: 'b-1',
   slug: 'elite-az-realty-team',
   name_en: 'Elite AZ Realty Team',
+  phone: '480-101-2222',
+  address: 'Business plaza',
+  website: 'https://business.test',
+  city: 'Gilbert',
   name_zh_tw: '亞利桑那菁英地產',
   status: 'live',
   owner_profile_id: null as string | null,
@@ -120,6 +124,64 @@ function stubEmailEnv() {
   vi.stubEnv('EMAIL_FROM', 'ChineseArizona <leads@chinesearizona.com>');
   vi.stubEnv('ADMIN_NOTIFICATION_EMAIL', 'admin@chinesearizona.com');
 }
+
+describe('local inquiry visibility', () => {
+  beforeEach(() => {
+    vi.stubEnv('DIRECTORY_SOURCE', 'local');
+    vi.stubEnv('DIRECTORY_PUBLIC_INTAKE_ONLY', '1');
+    vi.stubEnv('EMAIL_TRANSPORT', 'disabled');
+  });
+  afterEach(() => vi.doUnmock('@/lib/directory-database'));
+
+  async function localInquiry(business: Record<string, unknown>) {
+    const fake = createFakeClient(leadResolver(business));
+    vi.doMock('@/lib/directory-database', () => ({ getDataServiceClient: () => fake.client }));
+    const { submitBusinessInquiry } = await import('@/lib/business-leads');
+    return { submit: () => submitBusinessInquiry(inquiry), calls: fake.calls };
+  }
+
+  it('rechecks visibility when a listing loses its only basis for public trust', async () => {
+    const row = { ...realEstateBusiness, phone: null, website: null, verification_state: 'editor_verified' };
+    const { submit, calls } = await localInquiry(row);
+    await expect(submit()).resolves.toMatchObject({ notified: false });
+    row.verification_state = 'unverified';
+    await expect(submit()).rejects.toMatchObject({ status: 404 });
+    expect(calls.filter((call) => hasOp(call, 'insert'))).toHaveLength(1);
+    const fields = opArgs(calls[0], 'select')[0];
+    for (const field of ['city', 'address', 'service_area_text', 'phone', 'email', 'website', 'verification_state', 'owner_profile:profiles']) {
+      expect(fields).toContain(field);
+    }
+  });
+
+  it('stops accepting questions if a city-only listing loses its approved owner', async () => {
+    const row = {
+      ...realEstateBusiness, address: null, verification_state: 'editor_verified',
+      owner_profile: { slug: 'approved-owner' } as { slug: string } | null,
+    };
+    const { submit, calls } = await localInquiry(row);
+    await expect(submit()).resolves.toMatchObject({ notified: false });
+    row.owner_profile = null;
+    await expect(submit()).rejects.toMatchObject({ status: 404 });
+    expect(calls.filter((call) => hasOp(call, 'insert'))).toHaveLength(1);
+  });
+
+  it.each([
+    { address: null, service_area_text: null },
+    { phone: '480-555-0101' },
+    { website: 'https://example.com' },
+  ])('refuses a live listing no longer shown in the directory (%#)', async (change) => {
+    const { submit, calls } = await localInquiry({ ...realEstateBusiness, ...change });
+    await expect(submit()).rejects.toMatchObject({ status: 404 });
+    expect(calls.some((call) => call.table === 'business_inquiries')).toBe(false);
+  });
+
+  it('keeps the ordinary local listing lookup unchanged outside public intake', async () => {
+    vi.stubEnv('DIRECTORY_PUBLIC_INTAKE_ONLY', '0');
+    const { submit, calls } = await localInquiry({ ...realEstateBusiness, address: null });
+    await expect(submit()).resolves.toMatchObject({ notified: false });
+    expect(opArgs(calls[0], 'select')[0]).not.toContain('owner_profile:profiles');
+  });
+});
 
 describe('submitBusinessInquiry', () => {
   it('saves the inquiry and emails the owner of a claimed listing, with reply-to set to the visitor', async () => {
@@ -242,7 +304,7 @@ describe('recordBusinessContactClick', () => {
   it('stores one click per listing, action, visitor and day, without the raw address', async () => {
     const { leads, calls } = await loadLeads((call) => {
       if (call.table === 'businesses') {
-        return { data: { id: 'b-1' }, error: null };
+        return { data: realEstateBusiness, error: null };
       }
       return { data: [{ id: 'click-1' }], error: null };
     });
@@ -263,7 +325,7 @@ describe('recordBusinessContactClick', () => {
 
   it('reports a repeat click as not recorded', async () => {
     const { leads } = await loadLeads((call) =>
-      call.table === 'businesses' ? { data: { id: 'b-1' }, error: null } : { data: [], error: null }
+      call.table === 'businesses' ? { data: realEstateBusiness, error: null } : { data: [], error: null }
     );
 
     const result = await leads.recordBusinessContactClick({
@@ -273,6 +335,37 @@ describe('recordBusinessContactClick', () => {
     });
 
     expect(result).toEqual({ recorded: false });
+  });
+
+  it.each([
+    { status: 'suppressed' }, { status: 'pending_review' }, { status: 'stale' }, { phone: null }, { phone: '480-555-1111' },
+  ])('ignores a call for a non-public listing or a missing phone %o', async (override) => {
+    const { leads, calls } = await loadLeads(leadResolver({ ...realEstateBusiness, ...override }));
+    const result = await leads.recordBusinessContactClick({
+      businessSlug: realEstateBusiness.slug, action: 'call', visitorAddress: '203.0.113.7',
+    });
+    expect(result.recorded).toBe(false);
+    expect(calls.some((call) => call.table === 'business_contact_clicks')).toBe(false);
+  });
+
+  it('never counts a menu as an official website', async () => {
+    const { leads, calls } = await loadLeads(leadResolver({ ...realEstateBusiness, website: 'https://business.test/menu' }));
+    const result = await leads.recordBusinessContactClick({
+      businessSlug: realEstateBusiness.slug, action: 'website', visitorAddress: '203.0.113.7',
+    });
+    expect(result.recorded).toBe(false);
+    expect(calls.some((call) => call.table === 'business_contact_clicks')).toBe(false);
+  });
+
+  it('rejects direction events for listings that only serve a region', async () => {
+    const { leads, calls } = await loadLeads(
+      leadResolver({ ...realEstateBusiness, address: null, service_area_text: 'East Valley' })
+    );
+    const result = await leads.recordBusinessContactClick({
+      businessSlug: realEstateBusiness.slug, action: 'directions', visitorAddress: '203.0.113.7',
+    });
+    expect(result).toEqual({ recorded: false });
+    expect(calls.some((call) => call.table === 'business_contact_clicks')).toBe(false);
   });
 
   it('ignores clicks for listings that are not in the database', async () => {
@@ -300,6 +393,11 @@ describe('recordBusinessContactClick', () => {
     expect(again).toBe(first);
     expect(otherVisitor).not.toBe(first);
     expect(nextDay).not.toBe(first);
+    expect(first).toMatch(/^[a-f0-9]{64}$/);
+    expect(leads.buildContactClickDedupeKey('b-1', 'call', '203.0.113.7', new Date('2026-11-26T06:59:59Z'))).toBe(first);
+    expect(leads.buildContactClickDedupeKey('b-1', 'call', '203.0.113.7', new Date('2026-11-26T07:00:00Z'))).toBe(nextDay);
+    expect(leads.buildContactClickDedupeKey('b-2', 'call', '203.0.113.7', day)).not.toBe(first);
+    expect(leads.buildContactClickDedupeKey('b-1', 'website', '203.0.113.7', day)).not.toBe(first);
   });
 });
 
@@ -310,6 +408,11 @@ describe('lead counts', () => {
     // 05:00 UTC on Dec 1 is still Nov 30 in Arizona.
     expect(leads.startOfLeadMonth(new Date('2026-12-01T05:00:00Z')).toISOString()).toBe('2026-11-01T07:00:00.000Z');
     expect(leads.startOfLeadMonth(new Date('2026-12-01T08:00:00Z')).toISOString()).toBe('2026-12-01T07:00:00.000Z');
+  });
+
+  it('lets the dashboard distinguish a failed request from an empty month', async () => {
+    const { leads } = await loadLeads(() => ({ data: null, error: { message: 'outage' } }));
+    await expect(leads.getBusinessLeadCounts({ failOnError: true })).rejects.toThrow('unavailable');
   });
 
   it('maps the per-listing counts from the database function', async () => {

@@ -12,6 +12,7 @@ import {
   sponsoredLabel,
   type AdvertisePlan,
 } from '@/lib/advertise';
+import { isPublicIntakeOnly } from '@/lib/directory-mode';
 import { withLocale } from '@/lib/routing';
 import { defaultSiteProfile, type SiteProfile } from '@/lib/site-config';
 import type { Locale } from '@/lib/types';
@@ -98,7 +99,7 @@ function PlanCard({
             {ctaLabel}
           </Link>
         ) : (
-          <span className="inline-flex h-10 w-full items-center justify-center rounded-[8px] border border-[#e4d6c7] px-4 text-sm font-semibold text-[#8a7668]">
+          <span className="inline-flex h-10 w-full items-center justify-center rounded-[8px] border border-[#e4d6c7] px-4 text-sm font-semibold text-[#705e52]">
             {ctaLabel}
           </span>
         )}
@@ -119,6 +120,16 @@ export function AdvertisePageView({
   // Main site only, where plans are sold online; undefined hides the counter.
   foundingSpotsLeft?: Partial<Record<string, number>>;
 }) {
+  if (isPublicIntakeOnly()) {
+    return (
+      <section className="mx-auto max-w-2xl space-y-4 px-4 py-12">
+        <h1 className="text-3xl font-semibold">{locale === 'zh' ? '廣告服務暫停受理' : 'Advertising is paused'}</h1>
+        <Link className="font-semibold underline" href={withLocale(locale, '/business')}>
+          {locale === 'zh' ? '瀏覽商家目錄' : 'Browse businesses'}
+        </Link>
+      </section>
+    );
+  }
   const copy = getAdvertisePageCopy(locale, site);
   const plans = getAdvertisePlans(site);
   const advertiseHref = withLocale(locale, advertisePath);
@@ -135,7 +146,7 @@ export function AdvertisePageView({
               {copy.title}
             </h1>
             <p className="mt-5 max-w-3xl text-base leading-8 text-[#6f5d51] sm:text-lg">{copy.description}</p>
-            <p className="mt-4 max-w-3xl text-sm font-medium leading-6 text-[#8a7668]">{copy.checkoutNote}</p>
+            <p className="mt-4 max-w-3xl text-sm font-medium leading-6 text-[#705e52]">{copy.checkoutNote}</p>
           </div>
 
           <a
