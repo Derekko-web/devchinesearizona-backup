@@ -71,7 +71,7 @@ export async function PublisherPageView({
   const contactEmail = publicContactEmail(site);
 
   return (
-    <main className="min-h-screen bg-[#fbf7f0] text-[#2d211b]">
+    <div className="min-h-screen bg-[#fbf7f0] text-[#2d211b]">
       <section className="border-b border-[#e1d2c1] bg-[#fffaf3]">
         <div className="mx-auto max-w-6xl px-5 py-14 sm:px-6 lg:px-8 lg:py-18">
           <div>
@@ -133,6 +133,16 @@ export async function PublisherPageView({
                 : 'Include the page URL and the specific issue so we can review it quickly.'}
             </p>
             <div className="mt-5">
+              {intakeOnly && (
+                <p className="mb-3 text-sm leading-6 text-[#6b5a50]">
+                  {locale === 'zh'
+                    ? '姓名、聯絡方式和訊息會私下儲存，供工作人員審核。本站不保證回覆。'
+                    : 'Your name, contact details and message are saved privately for staff review. A reply is not guaranteed.'}{' '}
+                  <Link className="font-semibold text-brand-700 underline underline-offset-4" href={withLocale(locale, '/privacy')}>
+                    {locale === 'zh' ? '隱私權政策' : 'Privacy policy'}
+                  </Link>
+                </p>
+              )}
               <ContactMessageForm locale={locale} intakeOnly={intakeOnly} />
             </div>
             </>}
@@ -166,7 +176,9 @@ export async function PublisherPageView({
                 {locale === 'zh' ? '需要修正或聯絡？' : 'Need a correction or contact?'}
               </h2>
               <p className="mt-2 text-sm leading-6 text-[#6b5a50]">
-                {locale === 'zh'
+                {intakeOnly
+                  ? (locale === 'zh' ? '如有相關的公開頁面，請附上網址並說明問題。' : 'If relevant, include the public page URL and describe the issue.')
+                  : locale === 'zh'
                   ? '請附上頁面網址與具體問題，方便我們快速核對。'
                   : 'Include the page URL and the specific issue so we can review it quickly.'}
               </p>
@@ -181,7 +193,7 @@ export async function PublisherPageView({
           </div>
         )}
       </section>
-    </main>
+    </div>
   );
 }
 

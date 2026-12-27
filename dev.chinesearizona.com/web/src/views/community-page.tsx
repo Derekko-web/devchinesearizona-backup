@@ -580,7 +580,10 @@ export function CommunityPageView({ locale, site = defaultSiteProfile }: Communi
         </div>
       ) : (
         <p className="mt-3 text-sm leading-6 text-[#6d584c]">
-          {copy(locale, {
+          {copy(locale, isReadOnlyDirectory() || isPublicIntakeOnly() ? {
+            en: 'No upcoming events are listed yet.',
+            zh: '目前還沒有收錄即將舉行的活動。',
+          } : {
             en: 'No upcoming events are listed yet. Know one? Submit it below.',
             zh: '目前還沒有收錄即將舉行的活動。知道活動嗎？歡迎在下方提交。',
           })}

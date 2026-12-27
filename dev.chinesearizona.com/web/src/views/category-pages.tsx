@@ -471,9 +471,11 @@ export async function MetroCategoryPageView({
               <EmptyState
                 title={locale === 'zh' ? '這個分類還在成長中' : 'This category is still growing'}
                 description={
-                  locale === 'zh'
-                    ? '目前還沒有公開商家，歡迎提交你信任的在地服務者。'
-                    : 'There are no public listings here yet. Submit the providers you trust and help build local coverage.'
+                  readOnly
+                    ? (locale === 'zh' ? '目前沒有符合條件的商家，請試試附近城市或其他分類。' : 'No listings match yet. Try a nearby city or another category.')
+                    : locale === 'zh'
+                      ? '目前還沒有公開商家，歡迎提交你信任的在地服務者。'
+                      : 'There are no public listings here yet. Submit the providers you trust and help build local coverage.'
                 }
               />
             ) : groupChineseSpeaking ? (
@@ -667,9 +669,11 @@ export async function CityCategoryPageView({
         <EmptyState
           title={locale === 'zh' ? '這個城市頁面還在成長中' : 'This city landing page is still growing'}
           description={
-            locale === 'zh'
-              ? '目前還沒有公開商家，歡迎提交你信任的在地服務者。'
-              : 'There are no public listings here yet. Submit the providers you trust and help build local coverage.'
+            readOnly
+              ? (locale === 'zh' ? '目前沒有符合條件的商家，請試試附近城市或其他分類。' : 'No listings match yet. Try a nearby city or another category.')
+              : locale === 'zh'
+                ? '目前還沒有公開商家，歡迎提交你信任的在地服務者。'
+                : 'There are no public listings here yet. Submit the providers you trust and help build local coverage.'
           }
         />
       ) : groupChineseSpeaking ? (

@@ -106,10 +106,10 @@ export function ContactMessageForm({ locale, intakeOnly = false }: { locale: Loc
       </div>
 
       <div>
-        <label htmlFor="contact-message" className={labelClassName}>
+        <label htmlFor="contact-message-body" className={labelClassName}>
           {zh ? '訊息' : 'Message'}
         </label>
-        <textarea id="contact-message" name="message" required maxLength={2000} rows={5} className={fieldClassName} />
+        <textarea id="contact-message-body" name="message" required maxLength={2000} rows={5} className={fieldClassName} />
       </div>
 
       {/* Honeypot: hidden from people and screen readers, filled only by bots. */}

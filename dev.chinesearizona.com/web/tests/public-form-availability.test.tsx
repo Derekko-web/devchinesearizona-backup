@@ -63,6 +63,37 @@ describe('read-only publisher pages', () => {
   });
 });
 
+describe('local public intake pages', () => {
+  beforeEach(() => {
+    vi.stubEnv('DIRECTORY_SOURCE', 'local');
+    vi.stubEnv('DIRECTORY_PUBLIC_INTAKE_ONLY', '1');
+  });
+
+  it.each(['en', 'zh'] as const)('explains the active forms and paused services in %s', async (locale) => {
+    const zh = locale === 'zh';
+    const privacy = renderToStaticMarkup(await PublisherPageView({ slug: 'privacy', locale }));
+    expect(privacy).toContain(publisherPageMetadata(locale, 'privacy', siteProfiles.arizona).description);
+    expect(privacy).toContain(zh ? '供工作人員審核' : 'privately for staff review');
+    expect(privacy).toContain(zh ? '經核准的業主可能會看到' : 'approved owner of that listing may see');
+    expect(privacy).toContain(zh ? '暫停統計搜尋、點擊與留言次數' : 'search, tap and message counters');
+    expect(privacy).toContain(zh ? '暫停訂閱電子報及使用取消訂閱連結' : 'unsubscribe links are paused');
+    expect(privacy).not.toMatch(/unsubscribe at any time|隨時取消訂閱|counts searches|來源和活動標籤 30 分鐘|<main/);
+    expect(privacy).toContain(zh ? 'href="/zh/contact"' : 'href="/contact"');
+    expect(privacy).not.toContain(siteProfiles.arizona.publisher.contactEmail);
+  });
+
+  it.each(['en', 'zh'] as const)('keeps the %s message field labelled and linked to the policy', async (locale) => {
+    const html = renderToStaticMarkup(await PublisherPageView({ slug: 'contact', locale }));
+    expect(html).not.toContain('<main');
+    expect(html.match(/id="contact-message"/g)).toHaveLength(1);
+    expect(html.match(/id="contact-message-body"/g)).toHaveLength(1);
+    expect(html).toContain('<label for="contact-message-body"');
+    expect(html).toContain('<textarea id="contact-message-body"');
+    expect(html).toContain(locale === 'zh' ? 'href="/zh/privacy"' : 'href="/privacy"');
+    expect(html).toContain(locale === 'zh' ? '本站不保證回覆' : 'A reply is not guaranteed');
+  });
+});
+
 describe('newsletter links', () => {
   it.each([{}, { token }, { status: 'done' }, { status: 'invalid' }, { status: 'error' }])('never offers an unavailable action or claims success in read-only mode %#', async (query) => {
     const props = { searchParams: Promise.resolve(query) };
