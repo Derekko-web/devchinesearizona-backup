@@ -56,6 +56,11 @@ export function BusinessInquiryForm({ businessName, businessSlug, locale, privac
       const message = data.message ?? (zh ? '目前無法送出訊息，請稍後再試。' : 'Unable to send your message right now.');
 
       if (!response.ok || typeof data.message !== 'string' || !data.message.trim()) {
+        if (intakeOnly && response.status === 400) {
+          // Clear only the hidden field so a visitor can retry after browser autofill.
+          const hidden = form.elements.namedItem(INQUIRY_HONEYPOT_FIELD);
+          if (hidden instanceof HTMLInputElement) hidden.value = '';
+        }
         setState({ kind: 'error', message });
         return;
       }

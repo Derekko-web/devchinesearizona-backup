@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-import { intakePostDenied, savedForReview, intakePaused } from '@/app/api/public-intake';
+import { intakePaused, intakePostDenied, savedForReview, unsavedIntakeMessage } from '@/app/api/public-intake';
 import {
   AdvertiseInquiryError,
   parseAdvertiseInquiryInput,
@@ -71,7 +71,8 @@ export async function POST(request: NextRequest) {
   const kind = record?.kind === 'contact' ? 'contact' : 'advertise';
   const honeypot = record?.[INQUIRY_HONEYPOT_FIELD];
   if (typeof honeypot === 'string' && honeypot.trim().length > 0) {
-    // Look successful so the bot moves on, but save and send nothing.
+    if (isPublicIntakeOnly()) return unsavedIntakeMessage(locale);
+    // Preserve the ordinary site's silent bot response.
     return NextResponse.json({ message: successMessage(locale, kind) });
   }
 

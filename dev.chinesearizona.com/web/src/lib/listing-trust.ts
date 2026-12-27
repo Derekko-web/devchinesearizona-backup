@@ -100,7 +100,9 @@ export function directoryLanguageNote(languages: readonly string[], locale: Loca
   const english = languages.some((item) => item.trim().toLowerCase() === 'english');
   if (!names.length) {
     if (locale === 'zh') return '中文資訊 · 請先確認服務語言';
-    return english ? 'Bilingual listing · Ask about spoken languages' : 'Chinese listing · Ask about spoken languages';
+    return english
+      ? 'Bilingual listing · Confirm your preferred language'
+      : 'Chinese listing · Confirm your preferred language';
   }
   const label = formatLanguageList(names, locale);
   if (!english) return label;

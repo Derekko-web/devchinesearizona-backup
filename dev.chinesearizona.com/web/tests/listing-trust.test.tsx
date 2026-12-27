@@ -215,6 +215,8 @@ describe('the Chinese language value (#485)', () => {
 
     const html = renderToStaticMarkup(<BusinessCard business={listing({ languages: ['English', 'Chinese'] })} locale="en" />);
     expect(html).toContain('Bilingual');
+    expect(html).toContain('Confirm your preferred language');
+    expect(html).not.toMatch(/Mandarin|Cantonese/);
     expect(languageLabel('Chinese', 'zh')).toBe('中文');
   });
 

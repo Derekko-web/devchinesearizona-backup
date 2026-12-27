@@ -34,6 +34,16 @@ export function pausedPage(zh: boolean, head: boolean) {
   });
 }
 
+// Browser autofill can populate a hidden field. A non-success response keeps
+// the visible fields intact and avoids a receipt for a message never stored.
+export function unsavedIntakeMessage(locale: Locale) {
+  return NextResponse.json({
+    message: locale === 'zh'
+      ? '訊息未儲存。請關閉自動填寫功能後再試一次。'
+      : 'Message not saved. Please try again without autofill.',
+  }, { status: 400 });
+}
+
 export function savedForReview(locale: Locale) {
   return locale === 'zh'
     ? '已儲存，待工作人員查閱。系統不會自動發信，也不保證回覆。'

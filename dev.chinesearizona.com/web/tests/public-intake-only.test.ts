@@ -143,6 +143,28 @@ describe('Arizona public intake before account migration', () => {
       expect(mock.metrics).not.toHaveBeenCalled();
     });
 
+    if (send !== correct) {
+      it('never confirms an unsaved autofilled message on ' + path, async () => {
+        const filled = { ...body, company_website: 'https://example.com' };
+        for (const locale of ['en', 'zh']) {
+          const response = await send(request(path, 'POST', filled, { 'x-locale': locale }));
+          expect(response.status).toBe(400);
+          const { message } = await response.json();
+          expect(message).toContain(locale === 'zh' ? '訊息未儲存' : 'Message not saved');
+          expect(message).not.toMatch(/已儲存|Saved for review|example\.com/);
+        }
+        expect(store).not.toHaveBeenCalled();
+        expect(mock.metrics).not.toHaveBeenCalled();
+      });
+
+      it('preserves the ordinary honeypot response on ' + path, async () => {
+        vi.stubEnv('DIRECTORY_PUBLIC_INTAKE_ONLY', '0');
+        const response = await send(request(path, 'POST', { ...body, company_website: 'https://example.com' }));
+        expect(response.status).toBe(200);
+        expect(store).not.toHaveBeenCalled();
+      });
+    }
+
     it('enforces the same route, origin, body and rate limits on ' + path, async () => {
       for (const method of ['PUT', 'PATCH', 'DELETE', 'OPTIONS']) {
         expect((await proxy(request(path, method))).status).toBe(503);

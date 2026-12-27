@@ -61,6 +61,11 @@ export function ContactMessageForm({ locale, intakeOnly = false }: { locale: Loc
       const result = (await response.json().catch(() => ({}))) as { message?: string };
 
       if (!response.ok || typeof result.message !== 'string' || !result.message.trim()) {
+        if (intakeOnly && response.status === 400) {
+          // Clear only the hidden field so a visitor can retry after browser autofill.
+          const hidden = form.elements.namedItem(INQUIRY_HONEYPOT_FIELD);
+          if (hidden instanceof HTMLInputElement) hidden.value = '';
+        }
         setState({
           kind: 'error',
           message:

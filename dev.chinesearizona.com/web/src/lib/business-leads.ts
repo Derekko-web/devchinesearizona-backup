@@ -7,7 +7,7 @@ import { rowToBusiness, type DirectoryBusinessRow } from '@/lib/directory';
 import { isPublicDirectoryBusiness } from '@/lib/directory-visibility';
 import { phoneHref } from '@/lib/phone';
 import { getBusinessDirectoryOverride } from '@/lib/business-directory-overrides';
-import { isReadOnlyDirectory } from '@/lib/directory-mode';
+import { isPublicIntakeOnly, isReadOnlyDirectory } from '@/lib/directory-mode';
 import { notificationFailure, type StaffInboxOptions } from '@/lib/inquiry-notifications';
 import { getAdminNotificationEmail, isEmailConfigured, sendEmail } from '@/lib/email';
 import { defaultSiteProfile, type SiteProfile } from '@/lib/site-config';
@@ -177,14 +177,23 @@ async function findLeadBusiness(
   client: NonNullable<ReturnType<typeof getDataServiceClient>>,
   slug: string
 ): Promise<LeadBusinessRow | null> {
-  const { data, error } = await client
-    .from('businesses')
-    .select('id, slug, name_en, name_zh_tw, status, owner_profile_id, category:business_categories(slug)')
-    .eq('slug', slug)
-    .maybeSingle();
+  const intakeOnly = isPublicIntakeOnly();
+  const fields = 'id, slug, name_en, name_zh_tw, status, owner_profile_id, category:business_categories(slug)';
+  const visibilityFields = 'city, address, service_area_text, phone, email, website, verified, verification_state, owner_profile:profiles!businesses_owner_profile_id_fkey(slug)';
+  const table = client.from('businesses');
+  const lookup = intakeOnly ? table.select(`${fields}, ${visibilityFields}`) : table.select(fields);
+  const { data, error } = await lookup.eq('slug', slug).maybeSingle();
 
   if (error) throw new Error('Listing lookup unavailable.');
   if (!data || getBusinessDirectoryOverride(slug)?.status === 'suppressed') return null;
+  // The listing may have lost public visibility since the visitor opened it.
+  // Recheck the current row before accepting any contact details.
+  if (intakeOnly) {
+    if (!('city' in data) || typeof data.city !== 'string') return null;
+    // A slug suffices for the separate category check, but is not a full category record.
+    const listing = rowToBusiness({ ...data, city: data.city, category: undefined });
+    if (!isPublicDirectoryBusiness(listing)) return null;
+  }
   return data as LeadBusinessRow;
 }
 

@@ -125,6 +125,64 @@ function stubEmailEnv() {
   vi.stubEnv('ADMIN_NOTIFICATION_EMAIL', 'admin@chinesearizona.com');
 }
 
+describe('local inquiry visibility', () => {
+  beforeEach(() => {
+    vi.stubEnv('DIRECTORY_SOURCE', 'local');
+    vi.stubEnv('DIRECTORY_PUBLIC_INTAKE_ONLY', '1');
+    vi.stubEnv('EMAIL_TRANSPORT', 'disabled');
+  });
+  afterEach(() => vi.doUnmock('@/lib/directory-database'));
+
+  async function localInquiry(business: Record<string, unknown>) {
+    const fake = createFakeClient(leadResolver(business));
+    vi.doMock('@/lib/directory-database', () => ({ getDataServiceClient: () => fake.client }));
+    const { submitBusinessInquiry } = await import('@/lib/business-leads');
+    return { submit: () => submitBusinessInquiry(inquiry), calls: fake.calls };
+  }
+
+  it('rechecks visibility when a listing loses its only basis for public trust', async () => {
+    const row = { ...realEstateBusiness, phone: null, website: null, verification_state: 'editor_verified' };
+    const { submit, calls } = await localInquiry(row);
+    await expect(submit()).resolves.toMatchObject({ notified: false });
+    row.verification_state = 'unverified';
+    await expect(submit()).rejects.toMatchObject({ status: 404 });
+    expect(calls.filter((call) => hasOp(call, 'insert'))).toHaveLength(1);
+    const fields = opArgs(calls[0], 'select')[0];
+    for (const field of ['city', 'address', 'service_area_text', 'phone', 'email', 'website', 'verification_state', 'owner_profile:profiles']) {
+      expect(fields).toContain(field);
+    }
+  });
+
+  it('stops accepting questions if a city-only listing loses its approved owner', async () => {
+    const row = {
+      ...realEstateBusiness, address: null, verification_state: 'editor_verified',
+      owner_profile: { slug: 'approved-owner' } as { slug: string } | null,
+    };
+    const { submit, calls } = await localInquiry(row);
+    await expect(submit()).resolves.toMatchObject({ notified: false });
+    row.owner_profile = null;
+    await expect(submit()).rejects.toMatchObject({ status: 404 });
+    expect(calls.filter((call) => hasOp(call, 'insert'))).toHaveLength(1);
+  });
+
+  it.each([
+    { address: null, service_area_text: null },
+    { phone: '480-555-0101' },
+    { website: 'https://example.com' },
+  ])('refuses a live listing no longer shown in the directory (%#)', async (change) => {
+    const { submit, calls } = await localInquiry({ ...realEstateBusiness, ...change });
+    await expect(submit()).rejects.toMatchObject({ status: 404 });
+    expect(calls.some((call) => call.table === 'business_inquiries')).toBe(false);
+  });
+
+  it('keeps the ordinary local listing lookup unchanged outside public intake', async () => {
+    vi.stubEnv('DIRECTORY_PUBLIC_INTAKE_ONLY', '0');
+    const { submit, calls } = await localInquiry({ ...realEstateBusiness, address: null });
+    await expect(submit()).resolves.toMatchObject({ notified: false });
+    expect(opArgs(calls[0], 'select')[0]).not.toContain('owner_profile:profiles');
+  });
+});
+
 describe('submitBusinessInquiry', () => {
   it('saves the inquiry and emails the owner of a claimed listing, with reply-to set to the visitor', async () => {
     stubEmailEnv();

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-import { intakePostDenied, savedForReview } from '@/app/api/public-intake';
+import { intakePostDenied, savedForReview, unsavedIntakeMessage } from '@/app/api/public-intake';
 import { INQUIRY_HONEYPOT_FIELD } from '@/lib/business-inquiry-fields';
 import { BusinessLeadError, parseBusinessInquiryInput, submitBusinessInquiry } from '@/lib/business-leads';
 import { isMetricContext } from '@/lib/directory-metrics';
@@ -53,7 +53,8 @@ export async function POST(request: NextRequest) {
 
   const honeypot = (body as Record<string, unknown> | null)?.[INQUIRY_HONEYPOT_FIELD];
   if (typeof honeypot === 'string' && honeypot.trim().length > 0) {
-    // Look successful so the bot moves on, but save and send nothing.
+    if (isPublicIntakeOnly()) return unsavedIntakeMessage(locale);
+    // Preserve the ordinary site's silent bot response.
     return NextResponse.json({ message: successMessage(locale) });
   }
 
