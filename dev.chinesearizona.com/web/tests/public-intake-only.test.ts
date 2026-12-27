@@ -122,6 +122,19 @@ describe('Arizona public intake before account migration', () => {
     }
   );
 
+  it.each(['', '/zh'])('keeps the legacy owner page paused with a clean review option in %s', async (prefix) => {
+    const response = await proxy(request(prefix + '/add-business?businessName=private-token&businessSlug=secret'));
+    expect(response.status).toBe(503);
+    expect(response.headers.get('referrer-policy')).toBe('no-referrer');
+    const text = await response.text();
+    expect(text).toContain('href="' + prefix + '/contact?topic=listing"');
+    expect(text).not.toMatch(/private-token|secret|<form|mailto:/);
+    expect(await (await proxy(request(prefix + '/advertise'))).text()).not.toContain('topic=listing');
+    expect((await proxy(request(prefix + '/add-business', 'POST', {}))).status).toBe(503);
+    expect((await proxy(request(prefix + '/contact?topic=listing', 'POST', {}))).status).toBe(503);
+    expect(mock.session).not.toHaveBeenCalled();
+  });
+
   it.each(['/api/auth/login', '/api/auth/session', '/auth/v1/token', '/api/newsletter/subscribe',
     '/api/business-claims', '/api/analytics', '/api/discover/articles', '/api/radar/unpublish',
     '/api/shop/webhooks/stripe', '/api/directory/ads/events', '/api/directory/contact-clicks',

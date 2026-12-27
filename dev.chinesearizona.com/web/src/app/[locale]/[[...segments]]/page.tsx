@@ -90,6 +90,7 @@ type PageProps = {
     category?: string;
     kind?: string;
     tag?: string;
+    topic?: string;
     minRating?: string;
     bucket?: string;
     series?: string;
@@ -271,7 +272,7 @@ export async function generateMetadata({ params, searchParams }: PageProps) {
   }
 
   if (segments[0] && segments.length === 1 && isPublisherPageSlug(segments[0])) {
-    if (segments[0] === 'contact' && isPublicIntakeOnly()) return intakeContactMetadata(locale, site);
+    if (segments[0] === 'contact' && isPublicIntakeOnly()) return intakeContactMetadata(locale, site, query.topic);
     return publisherPageMetadata(locale, segments[0], site, isReadOnlyDirectory());
   }
 
@@ -484,7 +485,8 @@ export default async function LocalizedPage({ params, searchParams }: PageProps)
   }
 
   if (segments[0] && segments.length === 1 && isPublisherPageSlug(segments[0])) {
-    return await PublisherPageView({ locale, slug: segments[0] });
+    const topic = segments[0] === 'contact' ? (await searchParams).topic : undefined;
+    return await PublisherPageView({ locale, slug: segments[0], topic });
   }
 
   if (segments[0] === 'profile' && segments[1]) {

@@ -1,4 +1,4 @@
-import { Mail } from 'lucide-react';
+import { ArrowLeft, Mail } from 'lucide-react';
 import Link from 'next/link';
 
 import { ContactMessageForm } from '@/components/forms/ContactMessageForm';
@@ -16,7 +16,26 @@ const intakeDescription = {
   en: 'Send corrections, privacy questions or general feedback. The directory saves your message for review.',
 };
 
-export function intakeContactMetadata(locale: Locale, site: SiteProfile) {
+const suggestionCopy = {
+  en: {
+    title: 'Suggest a business',
+    description: 'Know an Arizona business missing from the directory? Send its public details to our editors for review.',
+    note: 'Staff check each suggestion before publishing. Your reply details stay private. Sending this form does not create a listing or grant ownership.',
+    reminder: 'Leave out personal documents and payment details. We cannot guarantee publication or a reply.',
+  },
+  zh: {
+    title: '推薦商家',
+    description: '找不到你熟悉的亞利桑那州商家嗎？歡迎提供商家的公開資料，供編輯查核。',
+    note: '編輯會先查核商家資料，再決定是否刊登。你的私人聯絡資料不會公開。送出表單不會自動刊登或認領商家。',
+    reminder: '請勿提供個人證件或付款資料。本站不保證刊登或回覆。',
+  },
+};
+
+export function intakeContactMetadata(locale: Locale, site: SiteProfile, topic?: string | string[]) {
+  if (site.key === 'arizona' && topic === 'listing') {
+    const { title, description } = suggestionCopy[locale];
+    return buildMetadata({ title: title + ' | ' + site.brandName, description, path: '/contact?topic=listing', locale, site, noIndex: true });
+  }
   const page = getPublisherPageCopy('contact', locale, site);
   return buildMetadata({
     title: page.title + ' | ' + site.brandName,
@@ -27,13 +46,44 @@ export function intakeContactMetadata(locale: Locale, site: SiteProfile) {
   });
 }
 
+function SuggestionView({ locale }: { locale: Locale }) {
+  const zh = locale === 'zh';
+  const copy = suggestionCopy[locale];
+  const linkStyle = 'font-semibold text-brand-700 underline underline-offset-4';
+  return (
+    <section className="min-h-screen bg-[#fbf7f0] text-[#2d211b]">
+      <div className="mx-auto max-w-6xl px-4 py-7 sm:px-6 lg:px-8 lg:py-12">
+        <Link href={withLocale(locale, '/business')} className="inline-flex min-h-10 items-center gap-2 text-sm font-semibold text-brand-700 hover:underline">
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          {zh ? '返回商家目錄' : 'Back to the directory'}
+        </Link>
+        <div className="mt-4 grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:gap-14">
+          <div>
+            <h1 className="text-[2.5rem] font-bold leading-[1.05] tracking-tight text-[#2c2019] [font-family:var(--font-display)] sm:text-5xl">{copy.title}</h1>
+            <p className="mt-4 text-base leading-7 text-[#584238]">{copy.description}</p>
+            <div className="mt-5 space-y-3 border-t border-[#ded0bf] pt-5 text-sm leading-6 text-[#624f42]">
+              <p>{copy.note}</p>
+              <p>{copy.reminder}{' '}<Link className={linkStyle} href={withLocale(locale, '/privacy')}>{zh ? '隱私權政策' : 'Privacy policy'}</Link></p>
+              <p>{zh ? '已有商家頁面嗎？請到該頁選擇「回報資料異動」。' : 'Already listed? Choose “Report a change” on the business page.'}</p>
+              <Link className={linkStyle} href={withLocale(locale, '/contact')}>{zh ? '其他問題請聯絡本站' : 'Contact us about something else'}</Link>
+            </div>
+          </div>
+          <div className="min-w-0">
+            <ContactMessageForm locale={locale} intakeOnly suggestListing />
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function intakeCopy(page: PublisherPageCopy, locale: Locale): PublisherPageCopy {
   const zh = locale === 'zh';
   const corrections = {
     heading: zh ? '商家資料修正' : 'Listing corrections',
     body: [zh
-      ? '如要更正商家資料，請在商家頁面選擇「回報資料異動」。目前暫停新增與認領商家。'
-      : 'To correct a listing, open its page and choose “Report a change”. New listings and ownership claims are paused.'],
+      ? '如要更正商家資料，請在商家頁面選擇「回報資料異動」。目前暫停自行刊登與認領商家。'
+      : 'To correct a listing, open its page and choose “Report a change”. Self-service listings and ownership claims are paused.'],
   };
 
   if (page.slug === 'about') return { ...page, sections: [...page.sections.slice(0, -1), corrections] };
@@ -57,14 +107,18 @@ function intakeCopy(page: PublisherPageCopy, locale: Locale): PublisherPageCopy 
 export async function PublisherPageView({
   locale,
   slug,
+  topic,
 }: {
   locale: Locale;
   slug: PublisherPageSlug;
+  topic?: string | string[];
 }) {
   const site = await getCurrentSiteProfile();
   // The message store is shared across every site on this process.
   const paused = isReadOnlyDirectory();
   const intakeOnly = isPublicIntakeOnly();
+  const suggestions = intakeOnly && site.key === 'arizona';
+  if (suggestions && slug === 'contact' && topic === 'listing') return <SuggestionView locale={locale} />;
   const copy = getPublisherPageCopy(slug, locale, site, paused);
   const page = intakeOnly ? intakeCopy(copy, locale) : copy;
   // Null while the mailbox cannot receive mail (#541).
@@ -87,6 +141,11 @@ export async function PublisherPageView({
             {page.updatedLabel ? (
               <p className="mt-5 text-sm font-medium text-[#6f5d51]">{page.updatedLabel}</p>
             ) : null}
+            {suggestions && (slug === 'contact' || slug === 'about') && (
+              <Link href={withLocale(locale, '/contact?topic=listing')} className="mt-4 inline-block font-semibold text-brand-700 underline underline-offset-4">
+                {locale === 'zh' ? '推薦尚未收錄的商家' : 'Suggest a missing business'}
+              </Link>
+            )}
           </div>
 
         </div>

@@ -22,13 +22,21 @@ export function intakePaused(head = false) {
   );
 }
 
-export function pausedPage(zh: boolean, head: boolean) {
+export function pausedPage(zh: boolean, head: boolean, suggest = false) {
   const title = zh ? '帳號與商家更新暫停服務' : 'Accounts and listing changes are paused';
   const link = zh ? '搜尋商家' : 'Browse businesses';
+  const prefix = zh ? '/zh' : '';
+  const alternative = suggest
+    ? '<p>' + (zh ? '你仍可推薦商家，供編輯查核。送出建議不會自動刊登或認領商家。'
+      : 'You can still recommend a business for editorial review. A suggestion does not publish or claim a listing.') +
+      '</p><a class="action" href="' + prefix + '/contact?topic=listing">' + (zh ? '推薦商家' : 'Suggest a business') + ' →</a>'
+    : '';
   const html = `<!doctype html><html lang="${zh ? 'zh-Hant-TW' : 'en'}"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} | Chinese Arizona</title>
-    <style>body{font:1.1rem/1.6 system-ui;margin:10vh auto;padding:2rem;max-width:38rem;background:#fbf6ee;color:#312720}a{color:#95241d}</style>
-    </head><body><main>Chinese Arizona<h1>${title}</h1><a href="${zh ? '/zh' : ''}/business">${link} →</a></main></body></html>`;
+    <style>body{font:1.1rem/1.6 system-ui;margin:10vh auto;padding:1.5rem;max-width:38rem;background:#fbf6ee;color:#312720}
+    h1{font:600 clamp(2rem,6vw,3rem)/1.1 Georgia,serif}a{display:inline-block;padding:12px 0;color:#95241d}
+    .action{padding:12px 16px;margin:0 20px 8px 0;border-radius:9px;background:#9f3226;color:white;text-decoration:none;font-weight:600}</style>
+    </head><body><main>Chinese Arizona<h1>${title}</h1>${alternative}<a href="${prefix}/business">${link} →</a></main></body></html>`;
   return new NextResponse(head ? null : html, {
     status: 503, headers: { ...pausedHeaders, 'Content-Type': 'text/html; charset=utf-8' },
   });

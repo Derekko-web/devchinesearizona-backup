@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getPublisherPageCopy, publisherPageSlugs } from '@/lib/publisher-pages';
 import { siteProfiles, type SiteProfile } from '@/lib/site-config';
 import { publisherPageMetadata } from '@/lib/page-metadata/home';
-import { PublisherPageView } from '@/views/publisher-pages';
+import { intakeContactMetadata, PublisherPageView } from '@/views/publisher-pages';
 import Unsubscribe from '@/app/newsletter/unsubscribe/page';
 import ChineseUnsubscribe from '@/app/[locale]/newsletter/unsubscribe/page';
 
@@ -67,6 +67,44 @@ describe('local public intake pages', () => {
   beforeEach(() => {
     vi.stubEnv('DIRECTORY_SOURCE', 'local');
     vi.stubEnv('DIRECTORY_PUBLIC_INTAKE_ONLY', '1');
+  });
+
+  it.each(['en', 'zh'] as const)('keeps the %s suggestion separate from contact and ownership requests', async (locale) => {
+    const zh = locale === 'zh';
+    const prefix = zh ? '/zh' : '';
+    const props = { slug: 'contact', locale } as const;
+    const initial = renderToStaticMarkup(await PublisherPageView(props));
+    expect(initial).toContain('href="' + prefix + '/contact?topic=listing"');
+    expect(initial).not.toContain('name="businessName"');
+    const html = renderToStaticMarkup(await PublisherPageView({ ...props, topic: 'listing' }));
+    expect(html).toContain(zh ? '推薦商家' : 'Suggest a business');
+    expect(html).toContain(zh ? '你的私人聯絡資料不會公開' : 'Your reply details stay private');
+    expect(html).toContain('href="' + prefix + '/contact"');
+    expect(html).toContain('href="' + prefix + '/privacy"');
+    expect(html).not.toMatch(/href="[^"]*(add-business|advertise|claim|auth)|<main/);
+    expect(html.match(/<form\b/g)).toHaveLength(1);
+    for (const name of ['businessName', 'businessCity', 'businessSource', 'name', 'contact', 'message']) {
+      expect(html).toContain('name="' + name + '"');
+    }
+    const meta = intakeContactMetadata(locale, siteProfiles.arizona, 'listing');
+    expect(meta.robots).toMatchObject({ index: false });
+    expect(meta.alternates?.canonical).toBe('https://chinesearizona.com' + prefix + '/contact?topic=listing');
+    expect(renderToStaticMarkup(await PublisherPageView({ ...props, topic: ['listing', 'listing'] }))).toBe(initial);
+    expect(renderToStaticMarkup(await PublisherPageView({ ...props, topic: 'ignore-me' }))).toBe(initial);
+  });
+
+  it('keeps the suggestion form out of snapshots, regular sites, unrelated pages and other cities', async () => {
+    const view = async () => renderToStaticMarkup(await PublisherPageView({ slug: 'contact', locale: 'en', topic: 'listing' }));
+    const unrelated = renderToStaticMarkup(await PublisherPageView({ slug: 'terms', locale: 'zh', topic: 'listing' }));
+    expect(unrelated).not.toContain('name="businessName"');
+    site.mockReturnValue(siteProfiles.austin);
+    expect(await view()).not.toMatch(/topic=listing|name="businessName"/);
+    site.mockReturnValue(siteProfiles.arizona);
+    vi.stubEnv('DIRECTORY_SOURCE', 'snapshot');
+    expect(await view()).not.toMatch(/<form|topic=listing/);
+    vi.stubEnv('DIRECTORY_SOURCE', 'local');
+    vi.stubEnv('DIRECTORY_PUBLIC_INTAKE_ONLY', '');
+    expect(await view()).not.toMatch(/topic=listing|name="businessName"/);
   });
 
   it.each(['en', 'zh'] as const)('explains the active forms and paused services in %s', async (locale) => {

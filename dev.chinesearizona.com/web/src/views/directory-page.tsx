@@ -112,7 +112,8 @@ export async function DirectoryPageView({
     payment: isPaymentFilter(params.payment) ? params.payment : undefined,
     sort: parseDirectorySortOption(params.sort),
   };
-  const readOnly = site.key === 'arizona' && (isReadOnlyDirectory() || isPublicIntakeOnly());
+  const intakeOnly = site.key === 'arizona' && isPublicIntakeOnly();
+  const readOnly = intakeOnly || (site.key === 'arizona' && isReadOnlyDirectory());
   const directoryPagePath = withLocale(locale, '/business');
   const [{ categories, cities, categoryCounts, payments, mappedCities }, directoryPage] = await Promise.all([
     getDirectoryFilterOptions(site),
@@ -305,7 +306,15 @@ export async function DirectoryPageView({
               ) : null}
             </div>
 
-            {!readOnly ? (
+            {intakeOnly ? (
+              <Link
+                href={withLocale(locale, '/contact?topic=listing')}
+                className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#cfb29d] bg-[#fffaf3] px-4 py-2 text-sm font-semibold text-brand-700 hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-4"
+              >
+                <Building2 className="h-4 w-4" aria-hidden="true" />
+                {locale === 'zh' ? '推薦商家' : 'Suggest a business'}
+              </Link>
+            ) : !readOnly ? (
               <TrackedLink
                 href={withLocale(locale, '/add-business')}
                 eventType="claim_click"

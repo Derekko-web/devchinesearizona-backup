@@ -90,8 +90,8 @@ function publicIntakePrivacy(locale: Locale, brandName: string): PublisherPageCo
         )],
         bullets: [
           copy(locale,
-            'The contact form saves your name, email or phone number, and message.',
-            '聯絡表單會儲存你的姓名、電子郵件或電話號碼，以及留言內容。'
+            'The contact form saves your name, email or phone number, and message. We may publish verified business facts from a suggestion. Your personal reply details stay private.',
+            '聯絡表單會儲存你的姓名、電子郵件或電話號碼，以及留言內容。經查證後，本站可能刊登你推薦的商家資訊。你的私人聯絡資料不會公開。'
           ),
           copy(locale,
             'A correction identifies the listing and the detail you flagged. We save its current value, your note and any public source link you include. Please leave out personal contact details.',
@@ -128,8 +128,8 @@ function publicIntakePrivacy(locale: Locale, brandName: string): PublisherPageCo
         heading: copy(locale, 'Paused services', '暫停的服務'),
         body: [
           copy(locale,
-            'Account registration, sign-in, new listings, ownership claims, advertising purchases and payments are paused. Directory search, tap and message counters and Google ads are also paused.',
-            '目前暫停註冊、登入、新增或認領商家、購買廣告及付款。商家目錄也暫停統計搜尋、點擊與留言次數，並暫停顯示 Google 廣告。'
+            'Account registration, sign-in, self-service listings, ownership claims, advertising purchases and payments are paused. Directory search, tap and message counters and Google ads are also paused.',
+            '目前暫停註冊、登入、自行刊登或認領商家、購買廣告及付款。商家目錄也暫停統計搜尋、點擊與留言次數，並暫停顯示 Google 廣告。'
           ),
           copy(locale,
             'Newsletter sign-ups and unsubscribe links are paused. You can use the contact form for a subscription request. Sending a message does not change your subscription automatically.',
