@@ -72,6 +72,26 @@ function withDirectory(test) {
   }
 }
 
+it('recognizes only the known owner link parameters and retains POST and non-503 errors', () => {
+  withDirectory((root) => {
+    const log = join(root, 'access');
+    const options = { sampleSize: 5000, windowMinutes: 60, healthy: true };
+    const old = '/add-business?businessSlug=example-mesa&businessName=Test%20Market';
+    const oldZh = '/zh/add-business?businessName=%E5%BA%97&businessSlug=example-mesa';
+    const samples = [
+      line(old), line(oldZh, 503, 'HEAD'), line('/add-business?businessName=Example'),
+      line(old, 503, 'POST'), line(oldZh, 500), line(old + '&extra=1'),
+      line('/advertise?businessName=Example'), line('/add-business?businessName=x&businessName=y'),
+      line('/add-business?businessSlug=example'), line('/add-business?businessName='),
+      line('/business?businessName=Example'), line('/zh/add-business?extra=test'),
+    ];
+    writeFileSync(log, samples.join('\n'));
+    expect(independentAccessSample(log, options)).toEqual({ count: 9, held: 3, unavailable: false });
+    expect(independentAccessSample(log, { ...options, healthy: false }))
+      .toEqual({ count: samples.length, held: 0, unavailable: false });
+  });
+});
+
 it('bounds the tail and separates exact GET and HEAD holds only on healthy releases', () => {
   withDirectory((root) => {
     const log = join(root, 'access');
