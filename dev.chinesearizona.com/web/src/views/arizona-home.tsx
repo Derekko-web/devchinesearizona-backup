@@ -28,8 +28,10 @@ const services = [
 
 const cityPhotos = [
   { city: 'Phoenix', title: 'Downtown Phoenix Skyline Lights', author: 'Alan Stark', license: '2.0' },
+  { city: 'Mesa', title: 'Downtown Mesa Arizona', author: 'Ixnayonthetimmay', license: '3.0', attributionOnly: true },
   { city: 'Chandler', title: 'Chandler AZ downtown', author: 'Ixnayonthetimmay', license: '3.0' },
   { city: 'Tempe', title: 'Tempe town lake bridge 07042006', author: 'Derek Cashman', license: '3.0' },
+  { city: 'Tucson', title: 'Pinedo Eli Downtown Tucson', author: 'Eapiwo', license: '4.0' },
   { city: 'Scottsdale', title: 'Downtown Scottsdale', author: 'Parsons Villas', license: '4.0' },
 ];
 
@@ -38,10 +40,11 @@ function PhotoCredits({ zh }: { zh: boolean }) {
     <details className={styles.credits}>
       <summary><Camera size={15} aria-hidden="true" />{zh ? '照片來源' : 'Photo credits'}</summary>
       <p>{zh ? '照片取自維基共享資源，已調整尺寸並轉換為 WebP 格式。' : 'City photos via Wikimedia Commons, resized and converted to WebP.'}</p>
-      {cityPhotos.map(({ city, title, author, license }) => (
+      {cityPhotos.map(({ city, title, author, license, attributionOnly }) => (
         <p key={city}>
           <a href={'https://commons.wikimedia.org/wiki/File:' + title.replaceAll(' ', '_') + '.jpg'}>{title}</a>
-          {' · '}{author}{' · '}<a href={'https://creativecommons.org/licenses/by-sa/' + license + '/'}>CC BY-SA {license}</a>
+          {' · '}{author}{' · '}<a href={`https://creativecommons.org/licenses/${attributionOnly ? 'by' : 'by-sa'}/${license}/`}>
+            {attributionOnly ? 'CC BY' : 'CC BY-SA'} {license}</a>
         </p>
       ))}
     </details>
@@ -62,11 +65,20 @@ export function ArizonaHome({ site, locale, listings, categories, featured, news
   const zh = locale === 'zh';
   const home = site.home;
   const directory = withLocale(locale, '/business');
-  const available = new Set(listings.map(entry => entry.city).filter(Boolean));
-  const cities = [...available].sort((a, b) => a.localeCompare(b, 'en')).map(value =>
+  const counts = new Map<string, number>();
+  for (const { city } of listings) {
+    if (city) counts.set(city, (counts.get(city) ?? 0) + 1);
+  }
+  const cities = [...counts.keys()].sort((a, b) => a.localeCompare(b, 'en')).map(value =>
     ({ value, label: getLocalizedCityName(value, site, locale) })
   );
-  const photos = cityPhotos.filter(item => available.has(item.city));
+  const photos = cityPhotos.filter(item => counts.has(item.city));
+  const moreCities = cities.filter(({ value }) => !photos.some(item => item.city === value));
+  const cityHref = (city: string) => directory + '?' + new URLSearchParams({ city, sort: 'featured' });
+  const cityCount = (city: string) => {
+    const count = counts.get(city) ?? 0;
+    return zh ? `${count} 家商家` : `${count} ${count === 1 ? 'business' : 'businesses'}`;
+  };
   const choices = listings.map(({ city, name, slug }) => ({
     city, slug, name: t(name, locale), alias: name.zh && name.zh !== name.en ? (zh ? name.en : name.zh) : undefined,
   }));
@@ -132,7 +144,7 @@ export function ArizonaHome({ site, locale, listings, categories, featured, news
       )}
 
       <div className="az-wrap">
-        {photos.length > 0 && (
+        {cities.length > 0 && (
           <section className={styles.neighborhoods}>
             <div className={styles.heading}>
               <h2>{zh ? '按社區探索' : 'Explore by Neighborhood'}<small lang={zh ? 'en' : 'zh-Hant'}>{zh ? 'Explore by Neighborhood' : '按社區探索'}</small></h2>
@@ -140,16 +152,30 @@ export function ArizonaHome({ site, locale, listings, categories, featured, news
             </div>
             <div className={styles.cities}>
               {photos.map(({ city }) => (
-                <Link key={city} href={directory + '?' + new URLSearchParams({ city, sort: 'featured' })} prefetch={false}>
+                <Link key={city} href={cityHref(city)} prefetch={false}>
                   <Image src={'/home-neighborhood/' + city.toLowerCase() + '-az.webp'} fill unoptimized alt="" />
                   <div>
                     <h3>{getLocalizedCityName(city, site, locale)}</h3>
-                    <span lang={zh ? 'en' : 'zh-Hant'}>{getLocalizedCityName(city, site, zh ? 'en' : 'zh')}</span>
+                    <span>
+                      <b lang={zh ? 'en' : 'zh-Hant'}>{getLocalizedCityName(city, site, zh ? 'en' : 'zh')}</b>
+                      {cityCount(city)}
+                    </span>
                   </div>
                   <ArrowUpRight size={21} aria-hidden="true" />
                 </Link>
               ))}
             </div>
+            {moreCities.length > 0 && (
+              <nav aria-label={zh ? '更多城市' : 'More cities'} className={styles.otherCities}>
+                {moreCities.map(({ value, label }) => (
+                  <Link key={value} href={cityHref(value)} prefetch={false}>
+                    <span>{label}</span>
+                    <small>{cityCount(value)}</small>
+                    <ArrowUpRight size={17} aria-hidden="true" />
+                  </Link>
+                ))}
+              </nav>
+            )}
           </section>
         )}
 

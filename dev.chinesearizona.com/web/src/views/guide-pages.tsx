@@ -97,7 +97,9 @@ export async function RelocationGuidePageView({ locale }: { locale: Locale }) {
   const guideRows = featuredGuide
     ? guideList.filter((guide) => guide.slug !== featuredGuide.slug)
     : guideList;
-  const topics = Array.from(new Set(guideRows.map((guide) => guide.section)));
+  const topics = (Object.keys(topicIcons) as Guide['section'][]).filter((topic) =>
+    guideRows.some((guide) => guide.section === topic)
+  );
   const zh = locale === 'zh';
 
   return (
@@ -112,21 +114,22 @@ export async function RelocationGuidePageView({ locale }: { locale: Locale }) {
             <p className={styles.lede}>
               {zh
                 ? '比較生活圈、安排搬家，並查閱學校、醫療與交通資訊。'
-                : 'Compare neighborhoods, plan your move and find local schools, healthcare and transportation.'}
+                : 'Plan your first month, compare neighborhoods and find schools and healthcare.'}
             </p>
-            <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-2">
+            <div className={styles.guideActions + ' mt-5 flex flex-wrap items-center gap-x-4 gap-y-1 sm:gap-x-6'}>
               {movingGuide ? (
                 <TrackedLink
                   href={withLocale(locale, `/relocation-guide/${movingGuide.slug}`)}
                   eventType="guide_click"
                   className={styles.button}
                 >
-                  {zh ? '先看 30 天清單' : '30-day moving checklist'}
+                  {zh ? '先看 30 天清單' : '30-day checklist'}
                   <ArrowRight className="size-4 shrink-0" aria-hidden="true" />
                 </TrackedLink>
               ) : null}
               <a href="#relocation-guides" className={styles.link}>
-                {zh ? '瀏覽全部指南' : 'Browse all guides'}
+                {zh ? '瀏覽全部指南' : 'All guides'}
+                <ChevronDown className="size-4" aria-hidden="true" />
               </a>
             </div>
           </div>
@@ -137,18 +140,20 @@ export async function RelocationGuidePageView({ locale }: { locale: Locale }) {
               fill
               loading="eager"
               sizes="(max-width: 767px) 100vw, (max-width: 1280px) 48vw, 584px"
-              className="object-cover object-[58%_center]"
+              className="object-cover object-[58%_top]"
             />
           </div>
         </section>
 
         <section id="relocation-guides" className={styles.divider}>
-          <div className="grid items-start gap-9 lg:grid-cols-[17rem_minmax(0,1fr)] lg:gap-16 xl:gap-24">
+          <div className="grid items-start gap-9 lg:grid-cols-[18rem_minmax(0,1fr)] lg:gap-14 xl:gap-20">
             <div className={styles.topics}>
-              <h2 className={styles.heading}>{zh ? '指南庫' : 'Guide library'}</h2>
-              <p className="mt-2 text-sm text-[#615951]">
-                {zh ? `${guideList.length} 份指南` : `${guideList.length} guides`}
-              </p>
+              <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+                <h2 className={styles.heading}>{zh ? '指南庫' : 'Guide library'}</h2>
+                <p className="text-sm text-[#615951]">
+                  {zh ? `${guideList.length} 份指南` : `${guideList.length} guides`}
+                </p>
+              </div>
               <nav aria-label={zh ? '依主題瀏覽' : 'Browse by topic'} className={styles.index + ' mt-4'}>
                 {topics.map((topic) => {
                   const Icon = topicIcons[topic];
@@ -160,7 +165,7 @@ export async function RelocationGuidePageView({ locale }: { locale: Locale }) {
                   );
                 })}
                 {housingRegions.length > 0 ? (
-                  <a href="#housing-map">
+                  <a href="#housing-map" className={styles.mapLink}>
                     <MapPinned aria-hidden="true" />
                     {zh ? '大鳳凰城地圖' : 'Greater Phoenix map'}
                   </a>
@@ -174,7 +179,7 @@ export async function RelocationGuidePageView({ locale }: { locale: Locale }) {
                 <div id={`topic-${topic}`} key={topic}>
                   <div className="mb-3 flex items-center justify-between gap-3">
                     <h3 className="text-2xl font-semibold tracking-tight">{guideSectionLabel(topic, locale)}</h3>
-                    <a className="flex min-h-11 shrink-0 items-center gap-1 text-brand-600 lg:hidden" href="#relocation-guides">
+                    <a className="flex min-h-11 shrink-0 items-center gap-1 text-[var(--az-jade)] lg:hidden" href="#relocation-guides">
                       <span className="text-sm">{zh ? '主題' : 'Topics'}</span>
                       <ArrowUp className="size-4" aria-hidden="true" />
                     </a>
@@ -379,7 +384,7 @@ export async function GuideDetailPageView({ locale, slug }: { locale: Locale; sl
             <nav aria-label={zh ? '本篇目錄' : 'In this guide'} className="grid gap-x-8 pb-5 sm:grid-cols-2">
               {contents.map(({ id, label }) => (
                 <a key={id} href={`#${id}`} className="flex min-h-11 items-center gap-3 py-2 text-[0.9375rem] text-[#5e5750] hover:text-brand-600">
-                  <ArrowRight className="size-4 shrink-0 text-brand-600" aria-hidden="true" />
+                  <ArrowRight className="size-4 shrink-0 text-[var(--az-jade)]" aria-hidden="true" />
                   {label}
                 </a>
               ))}
@@ -507,7 +512,7 @@ export async function GuideDetailPageView({ locale, slug }: { locale: Locale; sl
 
           <aside className="min-w-0">
             {guide.officialResources.length > 0 ? (
-              <div id="sources" className="rounded-2xl bg-[#f7f3ed] p-5 sm:p-6">
+              <div id="sources" className="rounded-2xl bg-[var(--az-jade-soft)] p-5 sm:p-6">
                 <h2 className="text-lg font-semibold text-[#292520]">
                   {zh ? '參考連結' : 'Reference links'}
                 </h2>

@@ -9,6 +9,8 @@ import { directoryMetricsEnabled } from '@/lib/directory-metrics.server';
 import { GuideSuggestion } from '@/components/LocalGuideLinks';
 import { CategoryIcon } from '@/components/CategoryIcon';
 import { CopySearchLink } from '@/components/CopySearchLink';
+import { DirectoryView } from '@/components/DirectoryView';
+import view from '@/components/DirectoryView.module.css';
 import { DirectoryFilters } from '@/components/DirectoryFilters';
 import { TrackedLink } from '@/components/TrackedLink';
 import {
@@ -317,7 +319,12 @@ export async function DirectoryPageView({
     );
 
   const heading = (
-    <div className="min-w-0">
+    <div className={isArizona ? styles.masthead : 'min-w-0'}>
+      {isArizona && (
+        <p className={styles.kicker} lang={locale === 'zh' ? 'en' : 'zh-Hant'}>
+          {locale === 'zh' ? 'Arizona business directory' : '亞利桑那華人商家指南'}
+        </p>
+      )}
       <h1
         className={isArizona ? styles.heading : 'text-[2.4rem] font-black leading-[0.95] tracking-tight text-[#2c2019] sm:text-[3.4rem] lg:text-[4rem] [font-family:var(--font-display)]'}
         style={isArizona ? undefined : { WebkitTextStroke: '0.35px rgba(44, 32, 25, 0.42)' }}
@@ -357,7 +364,7 @@ export async function DirectoryPageView({
       {/* Results first (#600): a short heading, one search box with the filters
           folded behind a button on phones, then the listings. */}
       <section className={isArizona ? styles.directory : 'border-b border-[#dccbbb] bg-[#fcf8f1]'}>
-        <div className={isArizona ? 'az-wrap pb-8 pt-5 sm:pt-7' : 'mx-auto max-w-7xl px-4 pb-8 pt-5 sm:px-6 sm:pt-7 lg:px-8'}>
+        <div className={isArizona ? 'az-wrap pb-8' : 'mx-auto max-w-7xl px-4 pb-8 pt-5 sm:px-6 sm:pt-7 lg:px-8'}>
           {!isArizona ? (
             <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
               {heading}
@@ -380,7 +387,7 @@ export async function DirectoryPageView({
             />
 
             {removableFilters.length > 0 ? (
-              <div className="mt-3 flex flex-wrap gap-2">
+              <div className={isArizona ? styles.applied : 'mt-3 flex flex-wrap gap-2'}>
                 {removableFilters.map(({ key, label, href }) => (
                   <Link
                     key={key}
@@ -412,15 +419,16 @@ export async function DirectoryPageView({
             ) : null}
           </div>
 
-          <div className={isArizona ? styles.results : 'mt-5 space-y-4'}>
+          <div className={isArizona ? `${styles.results} ${view.results}` : 'mt-5 space-y-4'}>
             {/* Count and "no results" come before the listings (#545). */}
-            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <div className={isArizona ? styles.toolbar : 'flex flex-wrap items-center justify-between gap-x-3 gap-y-1'}>
               <p className="text-sm font-semibold text-[#30231c]" data-testid="directory-summary" role="status">
                 {summaryLine}
               </p>
               {hasListings && activeFilterCount > 0 ? (
                 <CopySearchLink key={publicSearchHref} href={publicSearchHref} locale={locale} />
               ) : null}
+              {isArizona && hasListings && <DirectoryView locale={locale} />}
               {directoryPage.totalPages > 1 ? (
                 <div className="hidden lg:block">{renderDirectoryNavigation('before')}</div>
               ) : null}
@@ -509,7 +517,7 @@ export async function DirectoryPageView({
 
             {listings.length > 0 ? (
               // Two columns from lg up, so a desktop screen shows twice the listings.
-              <div className="grid gap-4 lg:grid-cols-2">
+              <div className={isArizona ? `${styles.listings} ${view.listings}` : 'grid gap-4 lg:grid-cols-2'}>
                 {isArizona ? <h2 className="sr-only">{locale === 'zh' ? '商家搜尋結果' : 'Business listings'}</h2> : null}
                 {listings.map((business) => (
                   <DirectoryListingCard

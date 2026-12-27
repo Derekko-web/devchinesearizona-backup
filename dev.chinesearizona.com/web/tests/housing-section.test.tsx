@@ -39,6 +39,19 @@ describe('HousingListingsSection', () => {
     expect(html).not.toContain('check by actual drive time');
   });
 
+  it('makes every city directly selectable and keeps the road curves unfilled', () => {
+    const regions = getStaticHousingRegionSnapshots();
+    for (const locale of ['en', 'zh'] as const) {
+      const html = renderToStaticMarkup(<HousingListingsSection locale={locale} regions={regions} />);
+      expect(html.match(/<select\b/g)).toHaveLength(2);
+      expect(html).toContain('aria-live="polite"');
+      for (const region of regions) {
+        expect(html).toContain(`<option value="${region.id}"`);
+      }
+      expect(html).toContain('<g fill="none" stroke-linecap="round">');
+    }
+  });
+
   it('renders the relocation page with the static housing fallback by default', async () => {
     const previousFlag = process.env.HOUSING_LIVE_LISTINGS_ENABLED;
     delete process.env.HOUSING_LIVE_LISTINGS_ENABLED;

@@ -113,6 +113,33 @@ describe('BusinessDetailPageView', () => {
     expect(visibleHtml.split(description).length - 1).toBe(1);
   });
 
+  it('presents an Arizona address once and keeps distinct menu, web and email destinations', async () => {
+    const directory = await import('@/lib/directory');
+    const { BusinessDetailPageView } = await import('@/views/site-pages');
+    const slug = 'yes-cafe-chandler';
+    const business = await directory.getDirectoryBusinessBySlug(slug);
+    const address = '123 Listing Test Road, Chandler, AZ 85225';
+    const spy = vi.spyOn(directory, 'getDirectoryBusinessBySlug').mockResolvedValue({
+      ...business!, address,
+      website: 'https://cafe.example',
+      menuUrl: 'https://cafe.example/menu',
+      email: 'hello@cafe.example',
+    });
+    try {
+      const html = renderToStaticMarkup(await BusinessDetailPageView({ locale: 'en', slug }));
+      const primary = html.split('data-contact-business="')[1].replace(/<script[\s\S]*?<\/script>/g, '');
+      const aside = primary.split('<aside')[1].split('</aside>')[0];
+      expect(primary.split(address)).toHaveLength(2);
+      expect(primary).toContain('href="https://cafe.example/menu"');
+      expect(aside).toContain('href="https://cafe.example"');
+      expect(aside).toContain('mailto:hello@cafe.example');
+      expect(aside).not.toContain('href="tel:');
+      expect(aside).not.toContain('data-contact-action="directions"');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('shows bilingual details and puts languages and payments in the structured data (#411)', async () => {
     const directory = await import('@/lib/directory');
     const { siteProfiles } = await import('@/lib/site-config');

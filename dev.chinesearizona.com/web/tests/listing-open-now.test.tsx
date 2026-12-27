@@ -102,4 +102,51 @@ describe('listing page says whether the business is open right now (#649)', () =
     expect(html).not.toContain(topBox);
     expect(html).not.toContain(sectionLabel);
   });
+
+  it.each(['en', 'zh'] as const)('keeps every lunch, dinner and late-night window intact in %s', async (locale) => {
+    const directory = await import('@/lib/directory');
+    const business = await listingOpenAtNoonAndClosedLate();
+    const weekdays = 'Monday, Tuesday, Wednesday, Thursday, Friday';
+    const spy = vi.spyOn(directory, 'getDirectoryBusinessBySlug').mockResolvedValue({
+      ...business,
+      hours: [
+        { label: weekdays, value: '11:30 - 15:00, 17:00 - 21:30' },
+        { label: weekdays, value: '22:00 - 00:30' },
+        { label: 'Saturday', value: 'By appointment, call ahead' },
+      ],
+    });
+    try {
+      const html = await renderListingAt(wednesday('16:00'), locale, business.slug);
+      const top = html.slice(html.indexOf(topBox), html.indexOf('href="#hours"'));
+      const weekly = html.split('<dl')[1].split('</dl>')[0];
+      const windows = locale === 'zh'
+        ? ['11:30 – 15:00', '17:00 – 21:30', '22:00 – 00:30']
+        : ['11:30 AM – 3:00 PM', '5:00 PM – 9:30 PM', '10:00 PM – 12:30 AM'];
+      expect(top).toContain('data-hours-state="closed"');
+      for (const window of windows) {
+        expect(top).toContain(window);
+        expect(weekly).toContain(window);
+      }
+      expect(weekly).toContain(locale === 'zh' ? '週一至週五' : 'Mon–Fri');
+      expect(weekly.match(/<dt>/g)).toHaveLength(2);
+      expect(weekly).toContain('By appointment, call ahead');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('never fills gaps between published days', async () => {
+    const directory = await import('@/lib/directory');
+    const business = await listingOpenAtNoonAndClosedLate();
+    const spy = vi.spyOn(directory, 'getDirectoryBusinessBySlug').mockResolvedValue({
+      ...business, hours: [{ label: 'Monday, Friday', value: '08:00 - 13:00' }],
+    });
+    try {
+      const html = await renderListingAt(wednesday('12:00'), 'en', business.slug);
+      expect(html).not.toContain(topBox);
+      expect(html).toContain('<dt>Monday, Friday</dt>');
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });

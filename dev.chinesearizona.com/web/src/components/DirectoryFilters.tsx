@@ -39,7 +39,7 @@ type SelectFieldProps = Pick<ComponentProps<'select'>, 'value' | 'defaultValue' 
 
 function SelectField({ id, label, name, children, ...selection }: SelectFieldProps) {
   return (
-    <div className="min-w-0">
+    <div data-filter={name} className="min-w-0">
       <label htmlFor={id} className="mb-1.5 block text-xs font-semibold text-[#47362d]">
         {label}
       </label>
@@ -108,6 +108,190 @@ export function DirectoryFilters({
 
   // One form for the whole page (#600): the keyword box, then city, category,
   // language, payment and sort. Phones fold the filters behind a button.
+  const controls = (
+    <DirectoryFilterDisclosure
+      label={locale === 'zh' ? '篩選' : 'Filters'}
+      activeCount={panelFilterCount}
+      panelClassName={[
+        heading ? 'col-span-full grid-cols-1 sm:grid-cols-2' : 'mt-3 grid-cols-2 lg:items-end',
+        'gap-3',
+        paymentChoices.length
+          ? 'lg:grid-cols-[repeat(5,minmax(0,1fr))_auto]'
+          : 'lg:grid-cols-[repeat(4,minmax(0,1fr))_auto]',
+      ].join(' ')}
+      searchField={
+        <div data-keyword="" className="flex min-w-0 flex-1 items-center rounded-[14px] border border-[#dfd0c0] bg-[#fffdfa] px-0.5 shadow-[0_12px_28px_-24px_rgba(72,49,27,0.5)] focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-100 sm:px-3">
+          <Search className="hidden h-4 w-4 shrink-0 text-[#9a8575] sm:block" aria-hidden="true" />
+          <label htmlFor="q" className="sr-only">
+            {locale === 'zh' ? '搜尋關鍵字' : 'Search'}
+          </label>
+          <input
+            id="q"
+            name="q"
+            type="search"
+            defaultValue={values.q}
+            enterKeyHint="search"
+            placeholder={heading
+              ? locale === 'zh' ? '商家名稱或服務' : 'Name or service'
+              : locale === 'zh' ? '例：國語牙醫' : 'Mandarin dentist'}
+            className="w-full min-w-0 bg-transparent px-2.5 py-2.5 text-base text-[#58463a] outline-none placeholder:text-[#79665a] sm:text-sm"
+          />
+        </div>
+      }
+      submitButton={
+        <button
+          type="submit"
+          className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-[14px] bg-brand-600 px-3 text-sm sm:px-4 font-semibold text-white shadow-[0_18px_36px_-26px_rgba(187,61,41,0.9)] transition-colors hover:bg-brand-700"
+        >
+          <Search className={heading ? 'size-5 sm:hidden' : 'h-5 w-5 sm:h-4 sm:w-4'} aria-hidden="true" />
+          <span className="sr-only sm:not-sr-only">{locale === 'zh' ? '搜尋' : 'Search'}</span>
+        </button>
+      }
+      panel={
+        <>
+          <SelectField
+            id="city"
+            name="city"
+            label={locale === 'zh' ? '城市' : 'City'}
+            value={city}
+            onChange={(event) => {
+              const selected = event.currentTarget.value;
+              setCity(selected);
+              if (!hasPins(selected) && sort === 'distance') setSort('featured');
+            }}
+          >
+            <option value="">{locale === 'zh' ? '不限城市' : 'Any city'}</option>
+            {values.city && !cities.includes(values.city) ? <option value={values.city}>{values.city}</option> : null}
+            {cities.map((city) => (
+              <option key={city} value={city}>
+                {cityLabels[city] ?? city}
+              </option>
+            ))}
+          </SelectField>
+
+          <SelectField
+            id="category"
+            name="category"
+            label={locale === 'zh' ? '分類' : 'Category'}
+            value={category}
+            onChange={(event) => setCategory(event.currentTarget.value)}
+          >
+            <option value="">{locale === 'zh' ? '不限分類' : 'Any category'}</option>
+            {values.category && !categories.some((category) => category.slug === values.category) ? (
+              <option value={values.category}>{values.category}</option>
+            ) : null}
+            {categories.map((category) => (
+              <option key={category.slug} value={category.slug}>
+                {category.name[locale]}
+              </option>
+            ))}
+          </SelectField>
+
+          <SelectField
+            id="language"
+            name="language"
+            label={locale === 'zh' ? '語言' : 'Language'}
+            value={language}
+            onChange={(event) => setLanguage(event.currentTarget.value)}
+          >
+            <option value="">{locale === 'zh' ? '不限語言' : 'Any language'}</option>
+            {spokenLanguageOptions
+              .filter((language) => language !== 'English' || values.language === language)
+              .map((language) => (
+                <option key={language} value={language}>
+                  {language === 'Chinese'
+                    ? locale === 'zh'
+                      ? '中文資訊或服務'
+                      : 'Chinese information or service'
+                    : languageLabel(language, locale)}
+                </option>
+              ))}
+          </SelectField>
+
+          {paymentChoices.length > 0 && (
+            <SelectField
+              id="payment"
+              name="payment"
+              label={locale === 'zh' ? '付款方式' : 'Payment'}
+              value={payment}
+              onChange={(event) => setPayment(event.currentTarget.value)}
+            >
+              <option value="">{locale === 'zh' ? '不限付款方式' : 'Any payment'}</option>
+              {paymentChoices.map((payment) => (
+                <option key={payment} value={payment}>
+                  {locale === 'zh' ? paymentLabels[payment].zh : paymentLabels[payment].en}
+                </option>
+              ))}
+            </SelectField>
+          )}
+
+          <div data-order="" className={heading ? 'min-w-0' : 'space-y-2'}>
+            <SelectField
+              id="sort"
+              name="sort"
+              label={locale === 'zh' ? '排序' : 'Sort'}
+              value={sort}
+              aria-describedby={mapHint ? 'directory-map-hint' : undefined}
+              onChange={(event) => setSort(event.currentTarget.value)}
+            >
+              <option value="featured">
+                {values.q?.trim()
+                  ? locale === 'zh' ? '最符合搜尋' : 'Best match'
+                  : readOnly
+                    ? locale === 'zh' ? '預設排序' : 'Default order'
+                    : locale === 'zh' ? '贊助優先' : 'Sponsored first'}
+              </option>
+              <option value="alphabetical">{locale === 'zh' ? '依字母排序' : 'A-Z'}</option>
+              <option value="distance" disabled={!canOrderByMap}>
+                {locale === 'zh'
+                  ? city ? '有座標優先' : '有座標優先（先選城市）'
+                  : city ? 'Mapped first' : 'Mapped first (choose city)'}
+              </option>
+              <option value="newest">{locale === 'zh' ? '最近更新' : 'Newest'}</option>
+            </SelectField>
+            {mapHint && !heading ? (
+              <p id="directory-map-hint" className="text-xs leading-5 text-[#6d584c]">
+                {mapHint}
+              </p>
+            ) : null}
+          </div>
+
+          <div data-apply="" className={`col-span-full flex items-center gap-2 lg:col-span-1 ${heading ? 'lg:self-end' : ''}`}>
+            <button
+              type="submit"
+              className="inline-flex min-w-0 flex-1 items-center justify-center rounded-[14px] bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-brand-700 lg:hidden"
+            >
+              {heading ? (
+                <>
+                  <span className="lg:hidden">{locale === 'zh' ? '套用篩選' : 'Apply filters'}</span>
+                  <span className="hidden lg:inline">{locale === 'zh' ? '搜尋' : 'Search'}</span>
+                </>
+              ) : locale === 'zh' ? '套用篩選' : 'Apply filters'}
+            </button>
+            <Link
+              href={resetHref}
+              onNavigate={heading ? clearDraft : undefined}
+              className={[
+                'inline-flex shrink-0 items-center justify-center gap-1.5 rounded-[14px] border px-3 py-2.5 text-sm font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-200',
+                hasActiveFilters
+                  ? 'border-brand-200 bg-brand-50 text-brand-900 hover:border-brand-300 hover:bg-brand-100'
+                  : 'border-[#dfd0c0] bg-[#fffdfa] text-[#6f5a4b] hover:border-[#d3bda7] hover:text-[#30231c]',
+              ].join(' ')}
+            >
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              {locale === 'zh' ? '清除篩選' : 'Clear filters'}
+            </Link>
+          </div>
+          {mapHint && heading ? (
+            <p id="directory-map-hint" className="col-span-full text-sm leading-5 text-[#645d54]" role="status">
+              {mapHint}
+            </p>
+          ) : null}
+        </>
+      }
+    />
+  );
+
   return (
     <form
       ref={formRef}
@@ -115,187 +299,10 @@ export function DirectoryFilters({
       method="get"
       role="search"
       aria-label={locale === 'zh' ? '搜尋商家' : 'Search businesses'}
-      className={heading ? 'grid items-center gap-y-4 gap-x-8' : 'rounded-[22px] border border-[#e1d0bd] bg-[#fffaf3] p-3 shadow-[0_24px_54px_-48px_rgba(72,49,27,0.48)] sm:p-4'}
+      className={heading ? 'min-w-0' : 'rounded-[22px] border border-[#e1d0bd] bg-[#fffaf3] p-3 shadow-[0_24px_54px_-48px_rgba(72,49,27,0.48)] sm:p-4'}
     >
       {heading}
-      <DirectoryFilterDisclosure
-        label={locale === 'zh' ? '篩選' : 'Filters'}
-        activeCount={panelFilterCount}
-        panelClassName={[
-          heading ? 'col-span-full grid-cols-1 sm:grid-cols-2' : 'mt-3 grid-cols-2 lg:items-end',
-          'gap-3',
-          paymentChoices.length
-            ? 'lg:grid-cols-[repeat(5,minmax(0,1fr))_auto]'
-            : 'lg:grid-cols-[repeat(4,minmax(0,1fr))_auto]',
-        ].join(' ')}
-        searchField={
-          <div className="flex min-w-0 flex-1 items-center rounded-[14px] border border-[#dfd0c0] bg-[#fffdfa] px-0.5 shadow-[0_12px_28px_-24px_rgba(72,49,27,0.5)] focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-100 sm:px-3">
-            <Search className="hidden h-4 w-4 shrink-0 text-[#9a8575] sm:block" aria-hidden="true" />
-            <label htmlFor="q" className="sr-only">
-              {locale === 'zh' ? '搜尋關鍵字' : 'Search'}
-            </label>
-            <input
-              id="q"
-              name="q"
-              type="search"
-              defaultValue={values.q}
-              enterKeyHint="search"
-              placeholder={heading
-                ? locale === 'zh' ? '商家名稱或服務' : 'Name or service'
-                : locale === 'zh' ? '例：國語牙醫' : 'Mandarin dentist'}
-              className="w-full min-w-0 bg-transparent px-2.5 py-2.5 text-base text-[#58463a] outline-none placeholder:text-[#79665a] sm:text-sm"
-            />
-          </div>
-        }
-        submitButton={
-          <button
-            type="submit"
-            className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-[14px] bg-brand-600 px-3 text-sm sm:px-4 font-semibold text-white shadow-[0_18px_36px_-26px_rgba(187,61,41,0.9)] transition-colors hover:bg-brand-700"
-          >
-            <Search className={heading ? 'size-5 sm:hidden' : 'h-5 w-5 sm:h-4 sm:w-4'} aria-hidden="true" />
-            <span className="sr-only sm:not-sr-only">{locale === 'zh' ? '搜尋' : 'Search'}</span>
-          </button>
-        }
-        panel={
-          <>
-            <SelectField
-              id="city"
-              name="city"
-              label={locale === 'zh' ? '城市' : 'City'}
-              value={city}
-              onChange={(event) => {
-                const selected = event.currentTarget.value;
-                setCity(selected);
-                if (!hasPins(selected) && sort === 'distance') setSort('featured');
-              }}
-            >
-              <option value="">{locale === 'zh' ? '不限城市' : 'Any city'}</option>
-              {values.city && !cities.includes(values.city) ? <option value={values.city}>{values.city}</option> : null}
-              {cities.map((city) => (
-                <option key={city} value={city}>
-                  {cityLabels[city] ?? city}
-                </option>
-              ))}
-            </SelectField>
-
-            <SelectField
-              id="category"
-              name="category"
-              label={locale === 'zh' ? '分類' : 'Category'}
-              value={category}
-              onChange={(event) => setCategory(event.currentTarget.value)}
-            >
-              <option value="">{locale === 'zh' ? '不限分類' : 'Any category'}</option>
-              {values.category && !categories.some((category) => category.slug === values.category) ? (
-                <option value={values.category}>{values.category}</option>
-              ) : null}
-              {categories.map((category) => (
-                <option key={category.slug} value={category.slug}>
-                  {category.name[locale]}
-                </option>
-              ))}
-            </SelectField>
-
-            <SelectField
-              id="language"
-              name="language"
-              label={locale === 'zh' ? '語言' : 'Language'}
-              value={language}
-              onChange={(event) => setLanguage(event.currentTarget.value)}
-            >
-              <option value="">{locale === 'zh' ? '不限語言' : 'Any language'}</option>
-              {spokenLanguageOptions
-                .filter((language) => language !== 'English' || values.language === language)
-                .map((language) => (
-                  <option key={language} value={language}>
-                    {language === 'Chinese'
-                      ? locale === 'zh'
-                        ? '中文資訊或服務'
-                        : 'Chinese information or service'
-                      : languageLabel(language, locale)}
-                  </option>
-                ))}
-            </SelectField>
-
-            {paymentChoices.length > 0 && (
-              <SelectField
-                id="payment"
-                name="payment"
-                label={locale === 'zh' ? '付款方式' : 'Payment'}
-                value={payment}
-                onChange={(event) => setPayment(event.currentTarget.value)}
-              >
-                <option value="">{locale === 'zh' ? '不限付款方式' : 'Any payment'}</option>
-                {paymentChoices.map((payment) => (
-                  <option key={payment} value={payment}>
-                    {locale === 'zh' ? paymentLabels[payment].zh : paymentLabels[payment].en}
-                  </option>
-                ))}
-              </SelectField>
-            )}
-
-            <div className={heading ? 'min-w-0' : 'space-y-2'}>
-              <SelectField
-                id="sort"
-                name="sort"
-                label={locale === 'zh' ? '排序' : 'Sort'}
-                value={sort}
-                aria-describedby={mapHint ? 'directory-map-hint' : undefined}
-                onChange={(event) => setSort(event.currentTarget.value)}
-              >
-                <option value="featured">
-                  {values.q?.trim()
-                    ? locale === 'zh' ? '最符合搜尋' : 'Best match'
-                    : readOnly
-                      ? locale === 'zh' ? '預設排序' : 'Default order'
-                      : locale === 'zh' ? '贊助優先' : 'Sponsored first'}
-                </option>
-                <option value="alphabetical">{locale === 'zh' ? '依字母排序' : 'A-Z'}</option>
-                <option value="distance" disabled={!canOrderByMap}>
-                  {locale === 'zh'
-                    ? city ? '有座標優先' : '有座標優先（先選城市）'
-                    : city ? 'Mapped first' : 'Mapped first (choose city)'}
-                </option>
-                <option value="newest">{locale === 'zh' ? '最近更新' : 'Newest'}</option>
-              </SelectField>
-              {mapHint && !heading ? (
-                <p id="directory-map-hint" className="text-xs leading-5 text-[#6d584c]">
-                  {mapHint}
-                </p>
-              ) : null}
-            </div>
-
-            {/* Phones get their own Apply button at the end of the folded panel;
-            from lg up the Search button above submits everything. */}
-            <div className={`col-span-full flex items-center gap-2 lg:col-span-1 ${heading ? 'lg:self-end' : ''}`}>
-              <button
-                type="submit"
-                className="inline-flex min-w-0 flex-1 items-center justify-center rounded-[14px] bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-brand-700 lg:hidden"
-              >
-                {locale === 'zh' ? '套用篩選' : 'Apply filters'}
-              </button>
-              <Link
-                href={resetHref}
-                onNavigate={heading ? clearDraft : undefined}
-                className={[
-                  'inline-flex shrink-0 items-center justify-center gap-1.5 rounded-[14px] border px-3 py-2.5 text-sm font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-200',
-                  hasActiveFilters
-                    ? 'border-brand-200 bg-brand-50 text-brand-900 hover:border-brand-300 hover:bg-brand-100'
-                    : 'border-[#dfd0c0] bg-[#fffdfa] text-[#6f5a4b] hover:border-[#d3bda7] hover:text-[#30231c]',
-                ].join(' ')}
-              >
-                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                {locale === 'zh' ? '清除篩選' : 'Clear filters'}
-              </Link>
-            </div>
-            {mapHint && heading ? (
-              <p id="directory-map-hint" className="col-span-full text-sm leading-5 text-[#645d54]" role="status">
-                {mapHint}
-              </p>
-            ) : null}
-          </>
-        }
-      />
+      {heading ? <div data-search-bar="">{controls}</div> : controls}
     </form>
   );
 }

@@ -1,11 +1,11 @@
 import { ArrowLeft, CalendarDays, ExternalLink, MapPin, ShieldAlert } from 'lucide-react';
-import Image from 'next/image';
 import Link from 'next/link';
 
 import { BusinessCard } from '@/components/BusinessCard';
 import { ReportIssueForm } from '@/components/forms/ReportIssueForm';
 import {
   getEventBySlug,
+  getUpcomingEvents,
   isPastEvent,
   getProfileBySlug,
   getCommunityPostBySlug,
@@ -13,7 +13,7 @@ import {
 } from '@/lib/content';
 import { isPublicIntakeOnly } from '@/lib/directory-mode';
 import { getDirectoryBusinessBySlug } from '@/lib/directory';
-import { descriptiveImageAlt, formatDate, formatDateTime, t } from '@/lib/i18n';
+import { formatDate, formatDateTime, t } from '@/lib/i18n';
 import { withLocale } from '@/lib/routing';
 import { JsonLd } from '@/lib/schema';
 import { liveEventLinks } from '@/lib/event-dates';
@@ -62,74 +62,86 @@ export async function EventDetailPageView({ locale, slug }: { locale: Locale; sl
   };
 
   const zh = locale === 'zh';
+  const otherEvents = getUpcomingEvents(now).filter((other) => other.slug !== slug).slice(0, 3);
   return (
     <div className={styles.page}>
       {!past ? <JsonLd data={jsonLd} /> : null}
       <article className={styles.wrap}>
-        <section className={styles.intro}>
-          <div>
-            <Link href={withLocale(locale, '/community#events')} className={styles.link}>
-              <ArrowLeft className="size-4" aria-hidden="true" />
-              {zh ? '社區活動' : 'Community events'}
-            </Link>
+        <div className="pt-4 sm:pt-7">
+          <Link href={withLocale(locale, '/community#events')} className={styles.link}>
+            <ArrowLeft className="size-4" aria-hidden="true" />
+            {zh ? '社區活動' : 'Community events'}
+          </Link>
+        </div>
+        {/* Several event records share a general festival image. Lead with the actual date and venue. */}
+        <div className="grid items-start justify-between gap-7 pt-4 pb-10 md:grid-cols-[minmax(0,43rem)_minmax(18rem,32%)] md:gap-x-12 md:pt-8 md:pb-14">
+          <header>
             {past ? (
-              <p className="mt-3 font-semibold text-amber-800">
+              <p className="mb-4 font-semibold text-amber-800">
                 {zh ? '此活動已結束，以下為存檔資料。' : 'This event has ended. This page is an archive.'}
               </p>
             ) : null}
-            {/* Name the organizer without implying a verification. */}
-            <p className="mt-4 mb-3 text-sm font-medium text-[#615951]">{event.organizer}</p>
+            <p className="mb-3 text-sm font-semibold text-brand-600">{event.organizer}</p>
             <h1 className={styles.articleTitle}>{t(event.title, locale)}</h1>
-            <ul className="mt-6 space-y-4">
+          </header>
+          <aside className="flex min-w-0 flex-col gap-4 rounded-2xl bg-[var(--az-jade-soft)] p-5 sm:p-7 md:col-start-2 md:row-span-2 md:row-start-1">
+            <h2 className="text-lg font-semibold text-[var(--az-jade)]">{zh ? '活動資訊' : 'Event details'}</h2>
+            <ul className="space-y-4">
               <li className="flex items-start gap-3">
-                <CalendarDays className="mt-0.5 size-5 shrink-0 text-brand-600" aria-hidden="true" />
-                <time dateTime={event.startDate}>{formatDateTime(event.startDate, locale)}</time>
+                <CalendarDays className="mt-0.5 size-5 shrink-0 text-[var(--az-jade)]" aria-hidden="true" />
+                <span>
+                  <time dateTime={event.startDate}>{formatDateTime(event.startDate, locale)}</time>
+                  {event.endDate ? (
+                    <span className="mt-1 block text-[0.9375rem] text-[#54514d]">
+                      {zh ? '至 ' : 'Until '}<time dateTime={event.endDate}>{formatDateTime(event.endDate, locale)}</time>
+                    </span>
+                  ) : null}
+                </span>
               </li>
               <li className="flex items-start gap-3">
-                <MapPin className="mt-0.5 size-5 shrink-0 text-brand-600" aria-hidden="true" />
+                <MapPin className="mt-0.5 size-5 shrink-0 text-[var(--az-jade)]" aria-hidden="true" />
                 <span>
                   {event.venueName}
-                  <span className="mt-1 block text-[0.9375rem] text-[#615951]">{event.address}</span>
+                  <span className="mt-1 block text-[0.9375rem] text-[#54514d]">{event.address}</span>
                 </span>
               </li>
             </ul>
+            {!past && event.ticketOptions && !links.length ? (
+              <p className="font-semibold">{zh ? '預訂已截止。' : 'Advance reservations have closed.'}</p>
+            ) : null}
+            {links.map((link) => (
+              <a key={link.url} href={link.url} target="_blank" rel="noreferrer" className={styles.button}>
+                {event.ticketOptions ? t(link.label, locale) : zh ? '查看官方活動頁' : 'Open official event page'}
+                <ExternalLink className="size-4 shrink-0" aria-hidden="true" />
+              </a>
+            ))}
+          </aside>
+          <div>
+            <p className="text-lg leading-8">{t(event.excerpt, locale)}</p>
+            {event.description.map((paragraph, index) => (
+              <p key={`${event.slug}-${index}`} className="mt-4 leading-8 text-[#49433d]">
+                {t(paragraph, locale)}
+              </p>
+            ))}
+            <p className="mt-6 border-t border-[var(--az-line)] pt-4 text-[0.9375rem] leading-6 text-[#5e5750]">{t(event.languageNote, locale)}</p>
           </div>
-          <div className={styles.cover}>
-            <Image
-              src={event.heroImage}
-              alt={descriptiveImageAlt(t(event.title, locale), 'event', locale)}
-              fill
-              loading="eager"
-              sizes="(max-width: 767px) 100vw, (max-width: 1280px) 48vw, 584px"
-              className="object-cover"
-            />
-          </div>
-        </section>
-        <section className={styles.divider}>
-          <div className="grid items-start justify-between gap-8 lg:grid-cols-[minmax(0,46rem)_21rem]">
-            <div>
-              <h2 className={styles.heading}>{zh ? '活動資訊' : 'Event details'}</h2>
-              <p className="mt-5 text-lg leading-8">{t(event.excerpt, locale)}</p>
-              {event.description.map((paragraph, index) => (
-                <p key={`${event.slug}-${index}`} className="mt-4 leading-8 text-[#49433d]">
-                  {t(paragraph, locale)}
-                </p>
+        </div>
+        {otherEvents.length > 0 ? (
+          <section className={styles.divider}>
+            <h2 className={styles.heading}>{zh ? '其他近期活動' : 'More upcoming events'}</h2>
+            <div className="mt-6 grid gap-x-8 md:grid-cols-3">
+              {otherEvents.map((other) => (
+                <Link key={other.slug} href={withLocale(locale, `/community/events/${other.slug}`)}
+                  className="border-t border-[var(--az-line)] py-5 hover:text-[var(--az-jade)]">
+                  <span className="mb-1 block text-sm font-medium text-brand-600">
+                    {formatDate(other.startDate, locale)} · {other.city}
+                  </span>
+                  <span className="block text-balance font-semibold">{t(other.title, locale)}</span>
+                </Link>
               ))}
             </div>
-            <aside className="flex flex-col gap-4 rounded-2xl bg-[#f7f3ed] p-5 sm:p-6">
-              <p className="text-[0.9375rem] leading-6 text-[#5e5750]">{t(event.languageNote, locale)}</p>
-              {!past && event.ticketOptions && !links.length ? (
-                <p className="font-semibold">{zh ? '預訂已截止。' : 'Advance reservations have closed.'}</p>
-              ) : null}
-              {links.map((link) => (
-                <a key={link.url} href={link.url} target="_blank" rel="noreferrer" className={styles.button}>
-                  {event.ticketOptions ? t(link.label, locale) : zh ? '查看官方活動頁' : 'Open official event page'}
-                  <ExternalLink className="size-4 shrink-0" aria-hidden="true" />
-                </a>
-              ))}
-            </aside>
-          </div>
-        </section>
+          </section>
+        ) : null}
         {relatedBusinesses.length > 0 ? (
           <section className={styles.divider}>
             <h2 className={styles.heading}>{zh ? '相關商家' : 'Related businesses'}</h2>

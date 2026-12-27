@@ -1,5 +1,6 @@
 import { needsAddressConfirmation } from '@/lib/business-directory-overrides';
 import {
+  ArrowDown,
   Camera,
   Check,
   CheckCircle2,
@@ -57,7 +58,7 @@ import {
   paymentLabels,
 } from '@/lib/business-bilingual';
 import { isMostPopularDirectoryBusiness } from '@/lib/directory-highlights';
-import { cityCategoryPath, getMetroCategoryTitle, metroCategoryPath } from '@/lib/metro-categories';
+import { cityCategoryPath, getLocalizedCityName, getMetroCategoryTitle, metroCategoryPath } from '@/lib/metro-categories';
 import {
   businessHoursLabel,
   businessHoursValue,
@@ -116,6 +117,37 @@ function joinDetails(items: string[], locale: Locale): string {
   return locale === 'zh' ? `${rest.join('、')}和${last}` : `${rest.join(', ')} and ${last}`;
 }
 
+// A list of days can include gaps. Only abbreviate it to a range if every
+// intervening day is present, including ranges that cross the weekend.
+const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+function scheduleLabel(label: string, locale: Locale) {
+  const days = label.split(',').map((day) => day.trim());
+  const start = weekdays.indexOf(days[0]);
+  if (start === -1 || days.length < 2 || days.length > 7 ||
+    !days.every((day, i) => day === weekdays[(start + i) % 7])) {
+    return businessHoursLabel(label, locale);
+  }
+  if (days.length === 7) return locale === 'zh' ? '每天' : 'Daily';
+  const first = businessHoursLabel(days[0].slice(0, 3), locale);
+  const last = businessHoursLabel(days[days.length - 1].slice(0, 3), locale);
+  return [first, last].join(locale === 'zh' ? '至' : '–');
+}
+
+// A single published row may contain lunch, dinner and an overnight window.
+// Keep each range intact and leave free-form notes (including commas) alone.
+function scheduleWindows(value: string, locale: Locale): string[] {
+  const ranges = value.trim().split(/\s*[,;]\s*/);
+  const timeRange = /^(\d{1,2}:\d{2}(?::\d{2})?(?:\s*[ap]m)?)\s*-\s*(\d{1,2}:\d{2}(?::\d{2})?(?:\s*[ap]m)?)$/i;
+  if (!ranges.every((range) => timeRange.test(range))) return [businessHoursValue(value, locale)];
+
+  return ranges.map((range) => {
+    const [start, end] = businessHoursValue(range, locale).split(/\s*-\s*/);
+    if (start === end) return locale === 'zh' ? '24 小時營業' : 'Open 24 hours';
+    return [start, end].join(' – ');
+  });
+}
+
 export async function BusinessDetailPageView({
   locale,
   slug,
@@ -167,6 +199,7 @@ export async function BusinessDetailPageView({
   );
   const menuHref = getBusinessMenuUrl(business);
   const websiteHref = business.website && business.website !== menuHref ? business.website : undefined;
+  const menuOrWebsiteHref = menuHref ?? websiteHref;
   const emailHref = business.email ? `mailto:${business.email}` : undefined;
   const phoneLink = phoneHref(business.phone);
   const isArizona = site.key === defaultSiteProfile.key;
@@ -176,7 +209,12 @@ export async function BusinessDetailPageView({
   const serviceHighlights = getBusinessServiceHighlights(business, locale);
   const hoursPreview = getBusinessHoursPreview(business.hours, locale);
   // Open or closed right now in Arizona time; the page is built on each visit (#649).
-  const hoursToday = getBusinessHoursTodayLabel(getBusinessHoursToday(business), locale);
+  const today = getBusinessHoursToday(business);
+  const hoursToday = getBusinessHoursTodayLabel(today, locale);
+  const todayWindows = isArizona && today
+    ? today.todayValues.filter((value) => value.trim().toLowerCase() !== 'closed')
+      .flatMap((value) => scheduleWindows(value, locale))
+    : [];
   // Structured data points at the canonical URL: unprefixed English, /zh for Chinese.
   const canonicalPath = (path: string) => (locale === 'zh' ? withLocale(locale, path) : path);
   const businessDetailUrl = absoluteUrl(canonicalPath(`/business/${business.slug}`), site);
@@ -250,6 +288,7 @@ export async function BusinessDetailPageView({
     otherLanguageName && otherLanguageName.trim() !== displayName.trim() ? otherLanguageName : undefined;
   const categoryLabel = category ? t(category.name, locale) : locale === 'zh' ? '本地商家' : 'Local business';
   const cityStateLabel = formatCityStateLabel(business.city, site);
+  const cityName = getLocalizedCityName(business.city, site, locale);
   const addressLabel = areaOnly
     ? business.serviceAreaText?.trim() || cityStateLabel
     : business.address ?? business.serviceAreaText ?? cityStateLabel;
@@ -264,9 +303,12 @@ export async function BusinessDetailPageView({
   const languageNote = directoryLanguageNote(business.languages, locale, true);
   // Rows we have no data for are hidden, not marked "pending" (issue #473).
   const firstHoursLabel = hoursPreview.items[0];
-  const contactWebsite = websiteHref ?? business.website;
+  // Keep a separate website when the menu has its own URL. The primary
+  // contact links are already beside the name on the Arizona page.
+  const contactWebsite = isArizona ? (menuHref ? websiteHref : undefined) : websiteHref ?? business.website;
   const contactWebsiteLabel = contactWebsite?.replace(/^https?:\/\//, '').replace(/\/$/, '');
-  const hasContactDetails = Boolean((business.phone && phoneLink) || business.email || contactWebsite);
+  const hasContactDetails = Boolean(phoneLink || business.email || (isArizona ? menuOrWebsiteHref : contactWebsite));
+  const showContactPanel = isArizona ? Boolean(business.email || contactWebsite) : hasContactDetails;
   const descriptionText = hasGeneratedCopy ? '' : t(business.description, locale);
   const hasDescription = descriptionText.trim().length > 0;
   // A thin listing (no description, contact details or hours) leads with what
@@ -304,7 +346,6 @@ export async function BusinessDetailPageView({
   const languageSummary = shownLanguages.length > 0 && (!languageNote || namedChineseLanguages(shownLanguages).length)
     ? formatLanguageList(shownLanguages.filter((item) => item !== 'Chinese'), locale) : undefined;
   const popularityBadge = isMostPopularDirectoryBusiness(business);
-  const menuOrWebsiteHref = menuHref ?? websiteHref;
   const readOnly = isArizona && isReadOnlyDirectory();
   const intakeOnly = isArizona && isPublicIntakeOnly();
   const leadsEnabled = !readOnly && businessLeadsEnabled(site);
@@ -321,7 +362,7 @@ export async function BusinessDetailPageView({
   if (isArizona) {
     for (const { label, value } of business.hours) {
       const times = hoursByLabel.get(label) ?? [];
-      times.push(businessHoursValue(value, locale));
+      times.push(...scheduleWindows(value, locale));
       hoursByLabel.set(label, times);
     }
   }
@@ -335,6 +376,7 @@ export async function BusinessDetailPageView({
   const renderLocationCard = () => addressOnHold ? null : areaOnly ? (
     <section data-testid="listing-area" className={styles.panel}>
       <h2 className="text-lg font-semibold text-[#2c2722]">
+        <MapPin aria-hidden="true" />
         {business.serviceAreaText?.trim()
           ? (locale === 'zh' ? '服務範圍' : 'Service area')
           : (locale === 'zh' ? '所在城市' : 'City')}
@@ -352,7 +394,7 @@ export async function BusinessDetailPageView({
       className={isArizona ? styles.panel : 'overflow-hidden rounded-lg border border-[#dfd4c8] bg-[#fbf7f0] shadow-[0_18px_45px_rgba(84,58,32,0.08)]'}
     >
       {isArizona ? (
-        <h2 className="text-lg font-semibold">{locale === 'zh' ? '地址' : 'Location'}</h2>
+        <h2 className="text-lg font-semibold"><MapPin aria-hidden="true" />{locale === 'zh' ? '地址' : 'Location'}</h2>
       ) : (
         <div className="relative h-48 overflow-hidden bg-[#e8efe5]">
           <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(92,111,91,0.14)_1px,transparent_1px),linear-gradient(0deg,rgba(92,111,91,0.14)_1px,transparent_1px)] bg-[size:46px_46px]" />
@@ -368,13 +410,13 @@ export async function BusinessDetailPageView({
       )}
       <div className={isArizona ? styles.location : 'p-5'}>
         <div className="flex items-start gap-3">
-          <MapPin className="mt-1 h-5 w-5 shrink-0 text-[#5f554c]" aria-hidden="true" />
+          {!isArizona ? <MapPin className="mt-1 h-5 w-5 shrink-0 text-[#5f554c]" aria-hidden="true" /> : null}
           <div>
             <p className="font-semibold text-[#2c2722]">{addressLabel}</p>
-            <p className="text-sm text-[#766b61]">{business.region}</p>
+            {!isArizona ? <p className="text-sm text-[#766b61]">{business.region}</p> : null}
           </div>
         </div>
-        {directionsHref ? (
+        {directionsHref && (!isArizona || leadWithLocation) ? (
           <a
             href={directionsHref}
             target="_blank"
@@ -420,6 +462,7 @@ export async function BusinessDetailPageView({
       {menuOrWebsiteHref ? (
         <a
           href={menuOrWebsiteHref}
+          title={isArizona ? menuOrWebsiteHref : undefined}
           target="_blank"
           rel="noreferrer"
           data-contact-action={menuHref ? undefined : 'website'}
@@ -465,13 +508,13 @@ export async function BusinessDetailPageView({
     </div>
   );
 
-  const facts = (
-    <div className={isArizona ? styles.facts : 'grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-4'}>
+  const facts = !isArizona ? (
+    <div className="grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-4">
       {/* A thin listing shows its address in the location card right below. */}
       {!showStreet ? null : (
         <div className="flex min-h-14 items-center gap-3 rounded-lg border border-[#e2d8cb] bg-[#f7f1e8] px-4">
           <MapPin className="h-5 w-5 text-[#bd2730]" aria-hidden="true" />
-          <span className={isArizona ? undefined : 'line-clamp-2'}>{addressLabel}</span>
+          <span className="line-clamp-2">{addressLabel}</span>
         </div>
       )}
       {hoursToday || firstHoursLabel ? (
@@ -488,11 +531,8 @@ export async function BusinessDetailPageView({
                 {hoursToday.detail ? ` · ${hoursToday.detail}` : null}
               </span>
             ) : (
-              <span className={isArizona ? undefined : 'line-clamp-2'}>{firstHoursLabel}</span>
+              <span className="line-clamp-2">{firstHoursLabel}</span>
             )}
-            {isArizona && business.hours.length > 0 ? (
-              <a href="#hours">{locale === 'zh' ? '查看完整營業時間' : 'View all hours'}</a>
-            ) : null}
           </div>
         </div>
       ) : null}
@@ -509,7 +549,7 @@ export async function BusinessDetailPageView({
         </div>
       ) : null}
     </div>
-  );
+  ) : null;
 
   const trustPanel = (
     <section className={isArizona ? styles.trust : 'rounded-lg border border-[#dfd4c8] bg-[#f4efe5] p-5 shadow-[0_18px_45px_rgba(84,58,32,0.08)]'}>
@@ -584,7 +624,10 @@ export async function BusinessDetailPageView({
             <div className={isArizona ? styles.identity : 'relative z-10 flex flex-col justify-center px-6 py-8 sm:px-9 lg:py-10'}>
               <div className={isArizona ? styles.labels : 'mb-4 flex flex-wrap items-center gap-2'}>
                 {isArizona ? (
-                  <span className={styles.category}>{categoryLabel} · {cityStateLabel}</span>
+                  <span className={styles.category}>
+                    {categoryLabel}
+                    <span>{locale === 'zh' ? cityName : cityStateLabel}</span>
+                  </span>
                 ) : null}
                 {trustLevel === 'owner_verified' ? (
                   <span
@@ -594,14 +637,14 @@ export async function BusinessDetailPageView({
                     <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
                     {trustLabel}
                   </span>
-                ) : (
+                ) : !isArizona || trustLevel === 'unverified' ? (
                   <span
                     title={trustExplanation}
                     className="inline-flex items-center rounded-md bg-[#efe7dc] px-2.5 py-1 text-xs font-semibold text-[#6d6258]"
                   >
                     {trustLabel}
                   </span>
-                )}
+                ) : null}
                 {business.sponsored ? (
                   <span className="inline-flex items-center rounded-md bg-brand-50 px-2.5 py-1 text-xs font-semibold text-brand-700">
                     {locale === 'zh' ? '贊助刊登' : 'Sponsored listing'}
@@ -609,7 +652,7 @@ export async function BusinessDetailPageView({
                 ) : null}
                 {popularityBadge ? (
                   // Hand-picked by our editors, not a popularity ranking (#393).
-                  <span className="inline-flex items-center gap-1.5 rounded-md bg-[#d99633]/15 px-2.5 py-1 text-xs font-semibold text-[#8b5b19]">
+                  <span className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold text-[#8b5b19] ${isArizona ? 'bg-[#f8ead6]' : 'bg-[#d99633]/15'}`}>
                     <Star className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
                     {locale === 'zh' ? '精選' : 'Featured'}
                   </span>
@@ -659,6 +702,30 @@ export async function BusinessDetailPageView({
 
               {isArizona && hasActionRow ? actionRow : null}
 
+              {isArizona && business.hours.length > 0 ? (
+                <div className={styles.today}>
+                  {hoursToday ? (
+                    <div data-testid="hours-today" data-hours-state={hoursToday.state}>
+                      <strong>{hoursToday.status}</strong>
+                      {todayWindows.length > 0 ? (
+                        <span className={styles.windows}>
+                          {todayWindows.map((window, index) => (
+                            <span key={index}>
+                              {index === 0 ? (locale === 'zh' ? '今天 ' : 'Today ') : null}
+                              {window}{index < todayWindows.length - 1 ? (locale === 'zh' ? '、' : ', ') : null}
+                            </span>
+                          ))}
+                        </span>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  <a href="#hours">
+                    {locale === 'zh' ? '查看完整營業時間' : 'View all hours'}
+                    <ArrowDown aria-hidden="true" />
+                  </a>
+                </div>
+              ) : null}
+
               {/* No stand-in chips: the category is already a badge above (#598). */}
               {!isArizona && serviceHighlights.length > 0 ? (
                 <div className="mt-6 flex flex-wrap gap-2">
@@ -671,8 +738,6 @@ export async function BusinessDetailPageView({
               ) : null}
             </div>
 
-            {/* Use the space beside the name for practical details when there is no photo. */}
-            {isArizona && hasFacts && !heroPhoto ? facts : null}
             {heroPhoto ? (
               <div data-testid="hero-photo" className={isArizona ? styles.photo : 'relative min-h-[14rem] overflow-hidden bg-[#d8c7b5] lg:min-h-[25rem]'}>
                 <BusinessImage
@@ -704,7 +769,6 @@ export async function BusinessDetailPageView({
               </div>
             ) : null}
           </div>
-          {isArizona && hasFacts && heroPhoto ? facts : null}
         </div>
       </section>
 
@@ -798,7 +862,27 @@ export async function BusinessDetailPageView({
                 ) : null}
                 {/* City and category are at the top already; languages only when there is
                     something to show (#594, #598). */}
-                {languageSummary ? (
+                {isArizona && (languageNote || languageSummary || business.priceRange) ? (
+                  <div className={styles.services}>
+                    {languageNote || languageSummary ? (
+                      <p>
+                        <MessageCircle aria-hidden="true" />
+                        {languageSummary ? (
+                          <span>
+                            {languageNote && shownLanguages.includes('English') ? (
+                              <strong>{locale === 'zh' ? '雙語服務' : 'Bilingual support'}</strong>
+                            ) : null}
+                            <span>{locale === 'zh' ? '語言：' : 'Languages: '}{languageSummary}</span>
+                          </span>
+                        ) : languageNote}
+                      </p>
+                    ) : null}
+                    {business.priceRange ? (
+                      <p><CircleDollarSign aria-hidden="true" />{business.priceRange}</p>
+                    ) : null}
+                  </div>
+                ) : null}
+                {!isArizona && languageSummary ? (
                   <p className="mt-4 text-sm text-[#5f554c]">
                     <span className="font-semibold text-[#2c2722]">{locale === 'zh' ? '語言：' : 'Languages: '}</span>
                     {languageSummary}
@@ -891,17 +975,16 @@ export async function BusinessDetailPageView({
                 </div>
               </section>
             ) : null}
-            {isArizona ? trustPanel : null}
           </div>
 
           <aside className={isArizona ? styles.aside : 'space-y-5 lg:sticky lg:top-24 lg:self-start'}>
             {leadWithLocation ? null : renderLocationCard()}
 
-            {hasContactDetails ? (
+            {showContactPanel ? (
               <section className={panel}>
                 <h2 className="mb-4 text-lg font-semibold text-[#2c2722]">{locale === 'zh' ? '聯絡資訊' : 'Contact'}</h2>
                 <div className={isArizona ? styles.contact : 'space-y-3 text-sm text-[#5f554c]'}>
-                  {business.phone && phoneLink ? (
+                  {!isArizona && business.phone && phoneLink ? (
                     <div className="flex items-center gap-3">
                       <Phone className="h-4 w-4 text-[#bd2730]" aria-hidden="true" />
                       <a href={phoneLink} data-contact-action="call" className="font-semibold text-[#bd2730] hover:text-[#8f1c22]">
@@ -938,10 +1021,14 @@ export async function BusinessDetailPageView({
             {business.hours.length > 0 ? (
               <section id="hours" className={panel}>
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-lg font-semibold text-[#2c2722]">{locale === 'zh' ? '營業時間' : 'Business hours'}</h2>
+                  <h2 className="text-lg font-semibold text-[#2c2722]">
+                    {isArizona ? <Clock3 aria-hidden="true" /> : null}
+                    {locale === 'zh' ? '營業時間' : 'Business hours'}
+                  </h2>
                   {hoursToday ? (
                     <span
                       data-testid="hours-today-heading"
+                      data-hours-state={isArizona ? hoursToday.state : undefined}
                       className={`rounded-full px-3 py-1 text-xs font-semibold ${
                         hoursToday.state === 'open' ? 'bg-[#e4efe2] text-[#3f6b3d]' : 'bg-[#f6e3e1] text-[#a3272f]'
                       }`}
@@ -954,8 +1041,8 @@ export async function BusinessDetailPageView({
                   <dl className={styles.hours}>
                     {Array.from(hoursByLabel, ([label, times]) => (
                       <div key={label}>
-                        <dt>{businessHoursLabel(label, locale)}</dt>
-                        <dd>{times.join('\n')}</dd>
+                        <dt>{scheduleLabel(label, locale)}</dt>
+                        <dd>{times.map((time, index) => <span key={index}>{time}</span>)}</dd>
                       </div>
                     ))}
                   </dl>
@@ -992,6 +1079,7 @@ export async function BusinessDetailPageView({
 
             {!isArizona ? trustPanel : null}
           </aside>
+          {isArizona ? trustPanel : null}
         </div>
 
         {showInquiryForm ? (
@@ -1045,7 +1133,11 @@ export async function BusinessDetailPageView({
           <section className={isArizona ? styles.related : 'mt-8 space-y-4 border-t border-[#e2d8cb] pt-8'}>
             <div className={isArizona ? styles.relatedHeading : 'flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between'}>
               <h2 className="text-2xl font-semibold text-[#2c2722]">
-                {relatedAllInSameCity
+                {isArizona
+                  ? relatedAllInSameCity
+                    ? (locale === 'zh' ? `更多${cityName}商家` : `More in ${cityName}`)
+                    : (locale === 'zh' ? `更多${categoryLabel}商家` : `More in ${categoryLabel}`)
+                  : relatedAllInSameCity
                   ? locale === 'zh'
                     ? '同城市／分類的其他選擇'
                     : 'More options in the same city and category'
@@ -1067,7 +1159,7 @@ export async function BusinessDetailPageView({
                       className="text-sm font-semibold text-[#bd2730] hover:text-[#8f1c22]"
                     >
                       {isArizona
-                        ? (locale === 'zh' ? `探索 ${business.city}` : `Explore ${business.city}`)
+                        ? (locale === 'zh' ? `探索${cityName}` : `Explore ${cityName}`)
                         : (locale === 'zh' ? '查看城市頁面' : 'View city landing page')}
                     </Link>
                   ) : null}

@@ -1,26 +1,25 @@
-import { isPublicIntakeOnly, isReadOnlyDirectory } from '@/lib/directory-mode';
 import {
   ArrowRight,
-  CalendarDays,
   ArrowUp,
+  CalendarDays,
   ChevronDown,
   Church,
-  GraduationCap,
-  Trophy,
   ExternalLink,
+  GraduationCap,
   MapPin,
+  Trophy,
 } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
 
-import styles from './reader.module.css';
-
 import { EmptyState } from '@/components/EmptyState';
 import { getPastEvents, getUpcomingEvents } from '@/lib/content';
+import { isPublicIntakeOnly, isReadOnlyDirectory } from '@/lib/directory-mode';
 import { t } from '@/lib/i18n';
 import { withLocale } from '@/lib/routing';
 import { defaultSiteProfile, type SiteProfile } from '@/lib/site-config';
 import type { Event, Locale, LocalizedText } from '@/lib/types';
+import styles from './reader.module.css';
 
 type CommunityPageViewProps = {
   locale: Locale;
@@ -271,7 +270,7 @@ const pingPongClubs: CommunityResource[] = [
     eyebrow: { en: 'Tucson college club', zh: 'Tucson 大學社團' },
     city: 'Tucson',
     address: 'University of Arizona Campus Recreation',
-    imageUrl: '/community/pingpong/university-of-arizona-table-tennis.jpg',
+    imageUrl: '/community/pingpong/university-of-arizona-table-tennis.webp',
     imagePosition: '50% 50%',
     summary: {
       en: 'A University of Arizona club sport for open play, collegiate competition, and Tucson student community.',
@@ -392,9 +391,9 @@ function formatEventDate(event: Event, locale: Locale): string {
 }
 
 const resourceSections = [
-  { id: 'schools', title: { en: 'Chinese Schools', zh: '中文學校' }, icon: GraduationCap, items: schools },
-  { id: 'churches', title: { en: 'Chinese Churches', zh: '華人教會' }, icon: Church, items: churches },
-  { id: 'ping-pong', title: { en: 'Ping Pong Clubs', zh: '乒乓球俱樂部' }, icon: Trophy, items: pingPongClubs },
+  { id: 'schools', title: { en: 'Chinese Schools', zh: '中文學校' }, shortName: 'Schools', icon: GraduationCap, items: schools },
+  { id: 'churches', title: { en: 'Chinese Churches', zh: '華人教會' }, shortName: 'Churches', icon: Church, items: churches },
+  { id: 'ping-pong', title: { en: 'Ping Pong Clubs', zh: '乒乓球俱樂部' }, shortName: 'Ping pong', icon: Trophy, items: pingPongClubs },
 ];
 
 function ResourceCard({ resource, locale }: { resource: CommunityResource; locale: Locale }) {
@@ -403,11 +402,12 @@ function ResourceCard({ resource, locale }: { resource: CommunityResource; local
   return (
     <article className={styles.resource}>
       <div className={styles.thumbnail}>
+        {/* The panorama sources need up to 3× the displayed width for a crisp square crop. */}
         <Image
           src={resource.imageUrl}
           alt=""
           fill
-          sizes="(max-width: 639px) 112px, (max-width: 1279px) 48vw, 288px"
+          sizes="(max-width: 575px) 256px, (max-width: 1023px) 320px, 480px"
           className="object-cover"
           style={{ objectPosition: resource.imagePosition ?? 'center' }}
         />
@@ -417,12 +417,12 @@ function ResourceCard({ resource, locale }: { resource: CommunityResource; local
           <MapPin className="size-4 text-brand-600" aria-hidden="true" />
           {resource.city}
         </p>
-        <h3 className="mt-2 text-lg font-semibold leading-snug tracking-tight sm:text-xl">
+        <h3 className="mt-1.5 text-lg font-semibold leading-snug tracking-tight sm:text-xl">
           <Link
             href={resourceHref(locale, resource.href)}
             target={external ? '_blank' : undefined}
             rel={external ? 'noreferrer' : undefined}
-            aria-label={copy(locale, resource.hrefLabel) + ' · ' + title}
+            aria-label={title + ' · ' + copy(locale, resource.hrefLabel)}
             className="underline-offset-4 transition-colors hover:text-brand-600 hover:underline"
           >
             {title}
@@ -433,7 +433,7 @@ function ResourceCard({ resource, locale }: { resource: CommunityResource; local
         </h3>
       </div>
       <p className="text-[0.9375rem] leading-6 text-[#5e5750]">{copy(locale, resource.summary)}</p>
-      <details className="mt-auto">
+      <details className="min-w-0">
         <summary>
           {copy(locale, { en: 'Location & details', zh: '地點與詳情' })}
           <span className="sr-only"> · {title}</span>
@@ -508,14 +508,11 @@ function PublishedEventLink({ event, locale }: { event: Event; locale: Locale })
 
 function SectionHeading({ title, locale }: { title: string; locale: Locale }) {
   return (
-    <div className="mb-2 flex items-center justify-between gap-4 sm:mb-6">
+    <div className="mb-2 flex items-center justify-between gap-4 sm:mb-3">
       <h2 className={styles.heading}>{title}</h2>
-      <a href="#community-top" className={styles.link}>
-        <span className="hidden sm:inline">{locale === 'zh' ? '回到頁首' : 'Back to top'}</span>
-        <span className="inline-flex size-10 items-center justify-center sm:size-auto">
-          <ArrowUp className="size-4" aria-hidden="true" />
-          <span className="sr-only sm:hidden">{locale === 'zh' ? '回到頁首' : 'Back to top'}</span>
-        </span>
+      <a href="#community-top" className={styles.link + ' min-w-11'}>
+        <span className="sr-only sm:not-sr-only">{locale === 'zh' ? '回到頁首' : 'Back to top'}</span>
+        <ArrowUp className="size-4" aria-hidden="true" />
       </a>
     </div>
   );
@@ -544,6 +541,10 @@ export function CommunityPageView({ locale, site = defaultSiteProfile }: Communi
   // Upcoming events first; past ones only under their own heading (#554).
   const now = new Date();
   const upcomingEvents = getUpcomingEvents(now);
+  const nextEvent = upcomingEvents[0];
+  const calendarLabel = nextEvent && Date.parse(nextEvent.startDate) <= now.getTime()
+    ? { en: 'On the calendar', zh: '活動日曆' }
+    : { en: 'Next event', zh: '近期活動' };
   const pastEvents = getPastEvents(now).slice(0, 4);
   const upcomingSpotlights = eventSpotlights.filter((spotlight) => isUpcomingSpotlight(spotlight, now));
   const submissionsPaused = isReadOnlyDirectory() || isPublicIntakeOnly();
@@ -555,26 +556,30 @@ export function CommunityPageView({ locale, site = defaultSiteProfile }: Communi
           <div>
             <p className={styles.kicker}>{copy(locale, { en: 'Community', zh: '社區' })}</p>
             <h1 className={styles.title}>
-              {copy(locale, { en: 'Find your people in Arizona.', zh: '在亞利桑那找到你的社群。' })}
+              {locale === 'zh' ? (
+                <>在亞利桑那<span className="inline-block">找到你的社群。</span></>
+              ) : 'Find your people in Arizona.'}
             </h1>
             <p className={styles.lede}>
               {copy(locale, {
-                en: 'Find a weekend class, join a club or plan your next outing in Greater Phoenix and Tucson.',
-                zh: '在大鳳凰城與圖森找週末課程、加入球社，或安排下一次社區活動。',
+                en: 'Weekend classes, local clubs and events in Greater Phoenix and Tucson.',
+                zh: '探索大鳳凰城與圖森的週末課程、球社和社區活動。',
               })}
             </p>
-            <nav aria-label={locale === 'zh' ? '社區資源' : 'Community resources'} className={styles.index + ' mt-4'}>
-              {resourceSections.map(({ id, title, icon: Icon }) => (
-                <a key={id} href={`#${id}`}>
-                  <Icon aria-hidden="true" />
-                  {copy(locale, title)}
-                </a>
-              ))}
-              <a href="#events">
-                <CalendarDays aria-hidden="true" />
-                {copy(locale, { en: 'Events', zh: '活動' })}
-              </a>
-            </nav>
+            {nextEvent ? (
+              <Link className={styles.nextEvent} href={withLocale(locale, `/community/events/${nextEvent.slug}`)}>
+                <CalendarDays aria-hidden="true" className="hidden size-6 shrink-0 sm:block" strokeWidth={1.6} />
+                <span>
+                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.8125rem]">
+                    <span className="font-semibold">{copy(locale, calendarLabel)}</span>
+                    <time dateTime={nextEvent.startDate}>{formatEventDate(nextEvent, locale)}</time>
+                    <span>· {nextEvent.city}</span>
+                  </span>
+                  <span className="mt-1 block text-balance text-sm font-semibold leading-snug sm:text-base">{copy(locale, nextEvent.title)}</span>
+                </span>
+                <ArrowRight className="ml-auto size-5 shrink-0" aria-hidden="true" />
+              </Link>
+            ) : null}
           </div>
           <div className={styles.cover}>
             <Image
@@ -583,15 +588,29 @@ export function CommunityPageView({ locale, site = defaultSiteProfile }: Communi
               fill
               loading="eager"
               sizes="(max-width: 767px) 100vw, (max-width: 1280px) 48vw, 584px"
-              className="object-cover object-[50%_46%]"
+              className="object-cover object-[60%_50%] md:object-[60%_63%]"
             />
           </div>
         </section>
 
+        <nav aria-label={locale === 'zh' ? '社區資源' : 'Community resources'} className={styles.communityNav}>
+          {resourceSections.map(({ id, title, shortName, icon: Icon }) => (
+            <a key={id} href={`#${id}`}>
+              <Icon aria-hidden="true" />
+              <span className="hidden md:inline">{copy(locale, title)}</span>
+              <span className="md:hidden">{locale === 'zh' ? title.zh : shortName}</span>
+            </a>
+          ))}
+          <a href="#events">
+            <CalendarDays aria-hidden="true" />
+            {copy(locale, { en: 'Events', zh: '活動' })}
+          </a>
+        </nav>
+
         {resourceSections.map(({ id, title, items }) => (
           <section key={id} id={id} className={styles.divider}>
             <SectionHeading title={copy(locale, title)} locale={locale} />
-            <div className="grid sm:grid-cols-2 sm:gap-7 xl:grid-cols-4">
+            <div className="grid gap-x-12 lg:grid-cols-2">
               {items.map((resource) => (
                 <ResourceCard key={resource.title.en} resource={resource} locale={locale} />
               ))}

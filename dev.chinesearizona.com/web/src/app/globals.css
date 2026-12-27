@@ -147,6 +147,8 @@ body::before {
   --az-ink: #292520;
   --az-quiet: #675e55;
   --az-paper: #fffdfa;
+  --az-jade: #1e5c52;
+  --az-jade-soft: #edf5ef;
   --az-line: #e7e1d8;
   --az-gutter: clamp(1rem, 3vw, 2rem);
   scroll-padding-top: 5.75rem;
