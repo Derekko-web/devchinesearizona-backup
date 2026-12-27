@@ -45,17 +45,21 @@ export function timestampFromAccessLogLine(line) {
 
 // Read status from the outer nginx combined record, never its referrer or agent.
 const combined = /^\S+\s+\S+\s+\S+\s+(\[[^\]]+\])\s+"([^"]*)"\s+(\d{3})(?:\s|$)/;
-const heldRequest = /^(?:GET|HEAD) \/(?:zh\/)?(advertise|add-business)(?:\?([^\s#]{1,2048}))? HTTP\/(?:1\.[01]|[23](?:\.0)?)$/;
+const heldRequest = /^(?:GET|HEAD) \/(?:(en|zh)\/)?(advertise|add-business)(?:\?([^\s#]{1,2048}))? HTTP\/(?:1\.[01]|[23](?:\.0)?)$/;
 const maxTail = 4 * 1024 * 1024;
 
-function isHeldPage(request) {
+function isHeldPage(request, intakeOnly) {
   const match = heldRequest.exec(request);
   if (!match) return false;
-  if (!match[2]) return true;
-  if (match[1] !== 'add-business') return false;
+  const [, locale, page, query] = match;
+  // The public intake guard runs before the English redirect. The snapshot
+  // redirects /en instead, so its 503 responses must remain actionable.
+  if (locale === 'en' && intakeOnly !== true) return false;
+  if (!query) return true;
+  if (page !== 'add-business') return false;
   // Older listing pages link to the paused owner form with a business name
   // and optionally a slug. Never copy either value into a finding.
-  const pairs = match[2].split('&');
+  const pairs = query.split('&');
   if (pairs.length > 2) return false;
   const names = pairs.filter((part) => /^businessName=[^&]+$/.test(part));
   const slugs = pairs.filter((part) => /^businessSlug=[a-z0-9-]+$/.test(part));
@@ -80,7 +84,7 @@ function accessTail(path, sampleSize) {
 }
 
 // Only healthy sites can report an expected hold. Keep these visible as a count.
-export function independentAccessSample(path, { healthy, now = Date.now(), sampleSize, windowMinutes }) {
+export function independentAccessSample(path, { healthy, intakeOnly = false, now = Date.now(), sampleSize, windowMinutes }) {
   let lines;
   try {
     lines = accessTail(path, sampleSize);
@@ -99,7 +103,7 @@ export function independentAccessSample(path, { healthy, now = Date.now(), sampl
       continue;
     }
     if (now - timestamp > windowMinutes * 60_000 || !match[3].startsWith('5')) continue;
-    if (healthy === true && match[3] === '503' && isHeldPage(match[2])) held += 1;
+    if (healthy === true && match[3] === '503' && isHeldPage(match[2], intakeOnly)) held += 1;
     else count += 1;
   }
   return { count, held, unavailable };

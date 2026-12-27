@@ -91,7 +91,9 @@ async function independentSignals({ baseUrl, devLog, prod }) {
   const samples = {};
   const findings = await Promise.all(sites.map(async (site) => {
     const issues = await smoke(site.base, site.smoke, site.mode);
-    const sample = independentAccessSample(site.path, { healthy: !issues.length, sampleSize, windowMinutes });
+    const sample = independentAccessSample(site.path, {
+      healthy: !issues.length, intakeOnly: site.mode === 'local', sampleSize, windowMinutes,
+    });
     samples[site.access] = sample;
     if (sample.unavailable || sample.count >= threshold) issues.push(publicFinding(site.access, sample));
     return issues;
