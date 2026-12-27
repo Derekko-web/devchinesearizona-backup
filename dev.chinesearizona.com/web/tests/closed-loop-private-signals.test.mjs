@@ -58,7 +58,7 @@ function line(path, status = 503, method = 'GET', date = new Date()) {
 const held = ['/advertise', '/zh/advertise', '/add-business', '/zh/add-business']
   .flatMap((path) => [line(path), line(path, 503, 'HEAD')]);
 const genuine = [
-  line('/advertise?test=1'), line('/advertise/'), line('/en/advertise'), line('/zh/add-business/more'),
+  line('/advertise?test=1'), line('/advertise/'), line('/zh-tw/advertise'), line('/zh/add-business/more'),
   line('/advertise', 503, 'POST'), line('/advertise', 500), line('/zh/add-business', 502),
   line('/business'), line('/advertise', 503, 'PUT'), line('/zh/advertise', 504, 'HEAD'),
 ];
@@ -89,6 +89,31 @@ it('recognizes only the known owner link parameters and retains POST and non-503
     expect(independentAccessSample(log, options)).toEqual({ count: 9, held: 3, unavailable: false });
     expect(independentAccessSample(log, { ...options, healthy: false }))
       .toEqual({ count: samples.length, held: 0, unavailable: false });
+  });
+});
+
+it('only counts exact English aliases as holds on a healthy intake-only site', () => {
+  withDirectory((root) => {
+    const log = join(root, 'access');
+    const options = { sampleSize: 5000, windowMinutes: 60, healthy: true, intakeOnly: true };
+    const aliases = [
+      line('/en/advertise'), line('/en/advertise', 503, 'HEAD'),
+      line('/en/add-business'), line('/en/add-business', 503, 'HEAD'),
+      line('/en/add-business?businessName=Example&businessSlug=example-mesa'),
+    ];
+    const errors = [
+      line('/en/advertise?unknown=1'), line('/en/advertise/'), line('/en/advertise', 503, 'POST'),
+      line('/en/add-business?businessName=Example&extra=1'), line('/en/advertise', 502),
+      line('/en/add-business', 500), line('/en/business'), line('/en/en/advertise'),
+      line('/zh-tw/advertise'), line('/fr/add-business'),
+    ];
+    writeFileSync(log, [...aliases, ...errors].join('\n'));
+    expect(independentAccessSample(log, options)).toEqual({ count: 10, held: 5, unavailable: false });
+    // On the development snapshot these aliases redirect. A 503 is unexpected.
+    for (const condition of [{ healthy: false }, { intakeOnly: false }]) {
+      expect(independentAccessSample(log, { ...options, ...condition }))
+        .toEqual({ count: 15, held: 0, unavailable: false });
+    }
   });
 });
 
@@ -161,9 +186,10 @@ const child = String.raw`
 
 function collect(scenario, extra = {}) {
   return withDirectory((root) => {
-    writeFileSync(join(root, 'dev'), held.join('\n'));
+    const sample = scenario === 'english-holds' ? Array(6).fill(line('/en/advertise')) : held;
+    writeFileSync(join(root, 'dev'), sample.join('\n'));
     if (scenario !== 'missing') writeFileSync(join(root, 'prod'), scenario === 'malformed' ? 'fixture-sensitive' :
-      [...held, ...(scenario === 'genuine' ? genuine : [])].join('\n'));
+      [...sample, ...(scenario === 'genuine' ? genuine : [])].join('\n'));
     const base = join(root, 'sentinel');
     const result = spawnSync(process.execPath, ['--input-type=module', '-e', child], {
       encoding: 'utf8',
@@ -198,6 +224,13 @@ describe('standalone Arizona collector', () => {
       for (const path of ['/business', '/zh/business', '/api/health']) expect(result.routes).toContain(host + path);
     }
     expect(result.summary.samples['prod-nginx-5xx']).toEqual({ count: 0, held: 8, unavailable: false });
+  });
+
+  it('distinguishes English maintenance pages from expected redirects in the preview', () => {
+    const result = collect('english-holds');
+    expect(result.summary.findings.map((item) => item.key)).toEqual(['nginx-5xx']);
+    expect(result.summary.samples['prod-nginx-5xx']).toEqual({ count: 0, held: 6, unavailable: false });
+    expect(result.summary.samples['nginx-5xx']).toEqual({ count: 6, held: 0, unavailable: false });
   });
 
   it.each(['bad-type', 'bad-ok', 'bad-app', 'bad-writes', 'bad-postgres', 'full-mode', 'mismatch', 'route-error'])(
