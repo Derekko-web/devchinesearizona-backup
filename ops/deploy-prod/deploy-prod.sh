@@ -172,14 +172,14 @@ directory_release_settings() {
   else
     # The legacy hosted app and releases predating the gate have no record.
     [ ! -e "$record" ] || return 1
-    if [ "$action" != restore ] && (cd "$release" && grep -qsE '^[[:space:]]*(export[[:space:]]+)?(DIRECTORY_SOURCE|SMOKE_EXPECTED_DIRECTORY_MODE|SMOKE_MIN_DIRECTORY_COUNT)[[:space:]]*=' .env.production.local .env.local .env.production .env); then
+    if [ "$action" != restore ] && (cd "$release" && grep -qsE '^[[:space:]]*(export[[:space:]]+)?(DIRECTORY_SOURCE|SMOKE_EXPECTED_DIRECTORY_MODE|SMOKE_MIN_DIRECTORY_COUNT|DIRECTORY_PUBLIC_INTAKE_ONLY)[[:space:]]*=' .env.production.local .env.local .env.production .env); then
       log "This build cannot check the configured directory settings."
       return 1
     fi
     values='||'
   fi
-  IFS='|' read -r DIRECTORY_SOURCE SMOKE_EXPECTED_DIRECTORY_MODE SMOKE_MIN_DIRECTORY_COUNT <<< "$values" || return 1
-  export DIRECTORY_SOURCE SMOKE_EXPECTED_DIRECTORY_MODE SMOKE_MIN_DIRECTORY_COUNT
+  IFS='|' read -r DIRECTORY_SOURCE SMOKE_EXPECTED_DIRECTORY_MODE SMOKE_MIN_DIRECTORY_COUNT DIRECTORY_PUBLIC_INTAKE_ONLY <<< "$values" || return 1
+  export DIRECTORY_SOURCE SMOKE_EXPECTED_DIRECTORY_MODE SMOKE_MIN_DIRECTORY_COUNT DIRECTORY_PUBLIC_INTAKE_ONLY
 }
 
 seed_runtime_data() {

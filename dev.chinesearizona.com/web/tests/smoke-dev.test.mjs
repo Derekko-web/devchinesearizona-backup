@@ -263,6 +263,102 @@ describe('Arizona release mode checks', () => {
     });
   }
 
+  const intakeEnv = { DIRECTORY_SOURCE: 'local', DIRECTORY_PUBLIC_INTAKE_ONLY: '1', SMOKE_SKIP_PUBLIC_DOMAINS: '1' };
+  const intake = {
+    ...local,
+    publicIntakeOnly: true,
+    checks: { postgres: passing, writes: passing, accountService: paused },
+  };
+
+  it('requires independent, explicit opt-in for the local intake health contract', async () => {
+    expect(await health(intake, intakeEnv)).toMatchObject({ ok: true, publicIntakeOnly: true });
+    const remote = { SMOKE_EXPECTED_DIRECTORY_MODE: 'local', SMOKE_EXPECTED_PUBLIC_INTAKE_ONLY: '1' };
+    expect((await health(intake, remote)).ok).toBe(true);
+    expect((await health(local, remote)).ok).toBe(false);
+    for (const env of [{}, { DIRECTORY_SOURCE: 'local' }, { ...intakeEnv, DIRECTORY_PUBLIC_INTAKE_ONLY: '0' }]) {
+      expect((await health(intake, env)).ok).toBe(false);
+      expect((await health({ ...local, publicIntakeOnly: true }, env)).ok).toBe(false);
+    }
+    expect((await health({ ...snapshot, publicIntakeOnly: true }, { DIRECTORY_SOURCE: 'snapshot' })).ok).toBe(false);
+    expect((await health({ ...local, publicIntakeOnly: false })).ok).toBe(true);
+    for (const bad of [
+      { DIRECTORY_PUBLIC_INTAKE_ONLY: '1' },
+      { ...intakeEnv, DIRECTORY_SOURCE: 'database' },
+      { ...intakeEnv, DIRECTORY_SOURCE: 'snapshot' },
+      { ...intakeEnv, DIRECTORY_PUBLIC_INTAKE_ONLY: 'true' },
+      { ...intakeEnv, SMOKE_EXPECTED_PUBLIC_INTAKE_ONLY: '0' },
+      { ...remote, DIRECTORY_SOURCE: 'snapshot' },
+      { ...remote, DIRECTORY_PUBLIC_INTAKE_ONLY: '0' },
+      { ...remote, SMOKE_EXPECTED_PUBLIC_INTAKE_ONLY: 'yes' },
+    ]) expect(() => buildSmokeChecks(bad)).toThrow(/intake/i);
+  });
+
+  it.each([
+    ['missing intake marker', { publicIntakeOnly: undefined }],
+    ['false intake marker', { publicIntakeOnly: false }],
+    ['string marker', { publicIntakeOnly: 'true' }],
+    ['hosted backend', { mode: 'database' }],
+    ['read only', { readOnly: true }],
+    ['missing account marker', { checks: { postgres: passing, writes: passing } }],
+    ['live accounts', { checks: local.checks }],
+    ['optional accounts up', { checks: { ...intake.checks, accountService: { required: false, ok: true } } }],
+    ['required accounts down', { checks: { ...intake.checks, accountService: { required: true, ok: false } } }],
+    ['missing writes', { checks: { ...intake.checks, writes: null } }],
+    ['optional database', { checks: { ...intake.checks, postgres: { required: false, ok: true } } }],
+    ['disabled database', { checks: { ...intake.checks, postgres: paused } }],
+    ['failed writes', { checks: { ...intake.checks, writes: { ok: false, required: true } } }],
+    ['live Google login', { checks: { ...intake.checks, loginGoogle: { ok: true, required: false } } }],
+    ['live email login', { checks: { ...intake.checks, loginEmail: { ok: true, required: false } } }],
+  ])('rejects an unsafe public intake release with %s', async (_reason, overrides) => {
+    expect((await health({ ...intake, ...overrides }, intakeEnv)).ok).toBe(false);
+  });
+
+  it('checks public intake forms and blocked surfaces with anonymous GETs only', async () => {
+    const checks = buildSmokeChecks(intakeEnv).filter((c) => c.id.startsWith('dev:intake-'));
+    const seen = [];
+    const fetchImpl = async (url, init) => {
+      expect(init.method || 'GET').toBe('GET');
+      expect(init.body).toBeUndefined();
+      expect(init.redirect).toBe('manual');
+      const path = new URL(url).pathname;
+      seen.push(path);
+      if (path.endsWith('/contact')) {
+        return textResponse('<main data-dpl-id="release"><form id="contact-message-form"></form></main>');
+      }
+      const headers = { 'retry-after': '120' };
+      if (path.startsWith('/api/')) return Response.json({ ok: false }, { status: 503, headers });
+      return textResponse('Accounts and listing changes are paused', {
+        status: 503, headers: { ...headers, 'content-type': 'text/html' },
+      });
+    };
+    const report = await runSmokeChecks({ checks, env: intakeEnv, ...options, fetchImpl });
+    expect(report.results.filter((r) => !r.ok)).toEqual([]);
+    expect(seen.sort()).toEqual(['/contact', '/zh/contact', '/auth/login', '/add-business', '/advertise',
+      '/api/admin/inquiries', '/api/directory/listing-plans/checkout', '/api/directory/ads/checkout',
+      '/api/report', '/api/newsletter/subscribe', '/api/auth/login'].sort());
+    expect(buildSmokeChecks({ DIRECTORY_SOURCE: 'local', SMOKE_SKIP_PUBLIC_DOMAINS: '1' })).toHaveLength(10);
+    expect(buildSmokeChecks(intakeEnv)).toHaveLength(21);
+  });
+
+  it('rejects missing intake forms, blocked navigation and generic failures on held paths', async () => {
+    const run = (id, response) => runSmokeCheck(checkById(intakeEnv, id), {
+      ...options, fetchImpl: async () => response,
+    });
+    for (const id of ['intake-contact', 'intake-chinese-contact']) {
+      expect((await run(id, textResponse('<main data-dpl-id="release"></main>'))).ok).toBe(false);
+    }
+    for (const path of ['/auth/login', '/zh/add-business', '/advertise', '/dashboard', '/admin', '/newsletter']) {
+      const html = '<main data-dpl-id="release">ChineseArizona Showing 1-24 of 229<a href="' + path + '">link</a></main>';
+      expect((await run('business-directory', textResponse(html))).errors).toContain(
+        'Found a link to a paused account, owner, advertising or newsletter page'
+      );
+    }
+    for (const response of [Response.json({ ok: false }), Response.json({ ok: false }, { status: 503 }),
+      Response.json({ ok: true }, { status: 503, headers: { 'retry-after': '60' } })]) {
+      expect((await run('intake-paused-ads', response)).ok).toBe(false);
+    }
+  });
+
   it('retains the legacy route set and accepts health without source metadata by default', async () => {
     expect(buildSmokeChecks({ SMOKE_SKIP_PUBLIC_DOMAINS: '1' })).toHaveLength(9);
     expect((await health(common, {})).ok).toBe(true);

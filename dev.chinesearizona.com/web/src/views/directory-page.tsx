@@ -18,7 +18,7 @@ import {
 import { isPaymentFilter, isSpokenLanguage, paymentLabels } from '@/lib/business-bilingual';
 import { directorySearchParams, type DirectorySearchParams } from '@/lib/directory-params';
 import { arizonaRepairHelp } from '@/lib/arizona-repair-help';
-import { isReadOnlyDirectory } from '@/lib/directory-mode';
+import { isPublicIntakeOnly, isReadOnlyDirectory } from '@/lib/directory-mode';
 import { broadenDirectorySearch, searchCategorySuggestions } from '@/lib/directory-search';
 import { languageLabel, t } from '@/lib/i18n';
 import { getLocalizedCityName, isIndexableListingCount, metroCategoryPath } from '@/lib/metro-categories';
@@ -112,7 +112,7 @@ export async function DirectoryPageView({
     payment: isPaymentFilter(params.payment) ? params.payment : undefined,
     sort: parseDirectorySortOption(params.sort),
   };
-  const readOnly = site.key === 'arizona' && isReadOnlyDirectory();
+  const readOnly = site.key === 'arizona' && (isReadOnlyDirectory() || isPublicIntakeOnly());
   const directoryPagePath = withLocale(locale, '/business');
   const [{ categories, cities, categoryCounts, payments, mappedCities }, directoryPage] = await Promise.all([
     getDirectoryFilterOptions(site),
@@ -120,7 +120,7 @@ export async function DirectoryPageView({
   ]);
   const listings = directoryPage.businesses;
   const activeFilterCount = countActiveDirectoryFilters(filters);
-  const searchAction = site.key === 'arizona' && directoryMetricsEnabled()
+  const searchAction = site.key === 'arizona' && !isPublicIntakeOnly() && directoryMetricsEnabled()
     ? searchMetric(requestedPage, Boolean(filters.q), Boolean(filters.city || filters.category || filters.language || filters.payment), directoryPage.totalCount)
     : undefined;
   const categoryBySlug = categories.reduce<Record<string, (typeof categories)[number]>>((accumulator, category) => {

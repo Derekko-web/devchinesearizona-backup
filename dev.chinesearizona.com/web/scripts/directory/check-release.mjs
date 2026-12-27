@@ -43,8 +43,16 @@ async function checkCandidate() {
       SMOKE_BASE_URL: origin,
       SMOKE_SKIP_PUBLIC_DOMAINS: '1',
       SMOKE_EXPECTED_DIRECTORY_MODE: mode,
+      DIRECTORY_SOURCE: mode,
+      DIRECTORY_PUBLIC_INTAKE_ONLY: process.env.DIRECTORY_PUBLIC_INTAKE_ONLY || '0',
+      SMOKE_EXPECTED_PUBLIC_INTAKE_ONLY: process.env.SMOKE_EXPECTED_PUBLIC_INTAKE_ONLY,
       SMOKE_MIN_DIRECTORY_COUNT: process.env.SMOKE_MIN_DIRECTORY_COUNT,
     });
+    // The independently supplied smoke expectation must agree with the candidate
+    // environment. Only its fixed anonymous intake checks can extend the GET list.
+    for (const check of checks) {
+      if (check.origin === origin && check.id?.startsWith('dev:intake-')) paths.push(check.path);
+    }
     for (const path of paths) {
       const check = checks.find((c) => c.origin === origin && c.path === path);
       if (!check) throw new Error();

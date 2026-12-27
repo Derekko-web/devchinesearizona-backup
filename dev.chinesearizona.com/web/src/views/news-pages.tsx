@@ -17,6 +17,7 @@ import {
 import { isNewsFresh } from '@/lib/news-freshness';
 import { RadarUnavailableError } from '@/lib/radar-public-cache';
 import { getRadarHeroImageFallback } from '@/lib/radar';
+import { isPublicIntakeOnly } from '@/lib/directory-mode';
 import { shouldRenderAdSensePlacement } from '@/lib/adsense';
 import { getDirectoryCategories } from '@/lib/directory';
 import { loadDirectoryOnRamp } from '@/lib/directory-onramp';
@@ -245,7 +246,7 @@ export async function NewsArchivePageView({
           page: articlePage.currentPage + 1,
         })
       : null;
-  const showSidebarAd = shouldRenderAdSensePlacement('news_archive_sidebar');
+  const showSidebarAd = !isPublicIntakeOnly() && shouldRenderAdSensePlacement('news_archive_sidebar');
   const archiveNavigation = (
     <div className="flex flex-wrap gap-3">
       {previousPageHref ? (
@@ -573,7 +574,7 @@ export async function ArticleDetailPageView({
             },
           ]
         : [];
-  const showSidebarAd = shouldRenderAdSensePlacement('article_detail_sidebar');
+  const showSidebarAd = !isPublicIntakeOnly() && shouldRenderAdSensePlacement('article_detail_sidebar');
 
   const jsonLd = [
     {

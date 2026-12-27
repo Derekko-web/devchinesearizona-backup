@@ -3,7 +3,7 @@ import Link from 'next/link';
 
 import { EmptyState } from '@/components/EmptyState';
 import { TrackedLink } from '@/components/TrackedLink';
-import { isReadOnlyDirectory } from '@/lib/directory-mode';
+import { isPublicIntakeOnly, isReadOnlyDirectory } from '@/lib/directory-mode';
 import { advertisePath } from '@/lib/advertise';
 import {
   allListingsChineseSpeaking,
@@ -53,12 +53,12 @@ function DirectorySponsoredDisclosure({ locale }: { locale: Locale }) {
       {locale === 'zh'
         ? '贊助排序只會影響目錄列表中的顯示順序，不會改變商家的驗證、編輯或審核狀態。'
         : 'Sponsored placement only affects browse-page ordering and does not change verification, editorial, or review status.'}{' '}
-      <Link
+      {!isPublicIntakeOnly() && <Link
         href={`${withLocale(locale, advertisePath)}#sponsored`}
         className="font-semibold text-brand-700 underline decoration-brand-300 underline-offset-2 hover:text-brand-800"
       >
         {locale === 'zh' ? '了解「贊助」的意思' : 'What Sponsored means'}
-      </Link>
+      </Link>}
     </p>
   );
 }
@@ -343,7 +343,7 @@ export async function MetroCategoryPageView({
   // From ?page=; 24 listings per page (#619).
   page?: number;
 }) {
-  const readOnly = site.key === 'arizona' && isReadOnlyDirectory();
+  const readOnly = site.key === 'arizona' && (isReadOnlyDirectory() || isPublicIntakeOnly());
   if (!hasLiveDirectoryData(site)) {
     return null;
   }
@@ -567,7 +567,7 @@ export async function CityCategoryPageView({
   // From ?page=; 24 listings per page (#619).
   page?: number;
 }) {
-  const readOnly = site.key === 'arizona' && isReadOnlyDirectory();
+  const readOnly = site.key === 'arizona' && (isReadOnlyDirectory() || isPublicIntakeOnly());
   if (!hasLiveDirectoryData(site)) {
     return null;
   }
@@ -724,7 +724,7 @@ export async function ProfessionPageView({
   // From ?page=; 24 listings per page (#619).
   page?: number;
 }) {
-  const readOnly = site.key === 'arizona' && isReadOnlyDirectory();
+  const readOnly = site.key === 'arizona' && (isReadOnlyDirectory() || isPublicIntakeOnly());
   const data = await getProfessionPageData(category, profession, site);
   if (!data) {
     return null;

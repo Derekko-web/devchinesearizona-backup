@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 
 import { getSnapshotInfo } from '@/lib/directory-availability';
-import { isReadOnlyDirectory } from '@/lib/directory-mode';
+import { isPublicIntakeOnly, isReadOnlyDirectory } from '@/lib/directory-mode';
 import { emailTransport, getAdminNotificationEmail } from '@/lib/email';
 import { isStripeConfigured, getStripeWebhookSecret } from '@/lib/stripe';
 import { isSupabaseConfigured, isSupabaseServiceConfigured } from '@/lib/supabase';
@@ -34,9 +34,10 @@ function envValue(name: string) {
 export async function GET() {
   const readOnly = isReadOnlyDirectory();
   const local = isLocalDirectory();
+  const intakeOnly = isPublicIntakeOnly();
   const login = authLoginOptions();
   const [authReady, writesReady] = await Promise.all([
-    local ? probeLocalAuth() : false,
+    local && !intakeOnly ? probeLocalAuth() : false,
     local ? probeLocalDirectoryWrites() : false,
   ]);
   const snapshot = readOnly ? getSnapshotInfo() : null;
@@ -55,7 +56,7 @@ export async function GET() {
     ...(local ? {
       localImages: check('Local business image storage is configured.', await localImageStorageReady(), Boolean(envValue('DIRECTORY_IMAGE_ROOT'))),
       writes: check(writesReady ? 'Directory write roles and migrations are ready.' : 'Directory write capabilities are missing.', writesReady),
-      accountService: check(authReady ? 'Local account service answered.' : 'Local accounts are disabled or unavailable.', authReady),
+      accountService: check(authReady ? 'Local account service answered.' : 'Local accounts are disabled or unavailable.', authReady, !intakeOnly),
       postgres: check(supabaseProbe.message, supabaseProbe.ok),
       stableAnalyticsKey: check('A separate visitor digest key is set.', Boolean(envValue('DIRECTORY_VISITOR_KEY')), false),
     } : {
@@ -93,6 +94,7 @@ export async function GET() {
       ok,
       mode: readOnly ? 'snapshot' : local ? 'local' : 'database',
       readOnly,
+      ...(intakeOnly ? { publicIntakeOnly: true } : {}),
       ...(snapshot ? { snapshot } : {}),
       gitSha:
         envValue('GIT_SHA') ??

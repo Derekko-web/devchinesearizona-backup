@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 
-import { isReadOnlyDirectory } from '@/lib/directory-mode';
+import { isPublicIntakeOnly, isReadOnlyDirectory } from '@/lib/directory-mode';
 import { NewsletterUnsubscribeView } from '@/views/newsletter-unsubscribe-page';
 
 type PageProps = {
@@ -15,7 +15,7 @@ export const metadata: Metadata = {
 
 export default async function Page({ searchParams }: PageProps) {
   // Every site in this process uses the same subscription store.
-  if (isReadOnlyDirectory()) return <NewsletterUnsubscribeView paused />;
+  if (isReadOnlyDirectory() || isPublicIntakeOnly()) return <NewsletterUnsubscribeView paused />;
   const { token, status } = await searchParams;
   return (
     <NewsletterUnsubscribeView

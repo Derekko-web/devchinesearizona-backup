@@ -8,6 +8,11 @@ export function isReadOnlyDirectory(): boolean {
   return process.env.DIRECTORY_SOURCE === 'snapshot';
 }
 
+// Local browsing and three moderated intake forms can run before account migration.
+export function isPublicIntakeOnly(): boolean {
+  return process.env.DIRECTORY_SOURCE === 'local' && process.env.DIRECTORY_PUBLIC_INTAKE_ONLY === '1';
+}
+
 // Local development and the explicit Playwright test server may use fixtures.
 // Missing production credentials are a configuration error, not permission
 // to publish test listings.

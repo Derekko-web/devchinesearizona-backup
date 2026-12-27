@@ -182,6 +182,9 @@ describe('SMTP notification delivery', () => {
     expect(emailTransport()).toBe('disabled');
     vi.stubEnv('EMAIL_TRANSPORT', 'resend');
     expect(emailTransport()).toBe('resend');
+    vi.stubEnv('DIRECTORY_PUBLIC_INTAKE_ONLY', '1');
+    expect(emailTransport()).toBe('disabled');
+    vi.stubEnv('DIRECTORY_PUBLIC_INTAKE_ONLY', '');
     vi.stubEnv('DIRECTORY_SOURCE', 'snapshot');
     expect(emailTransport()).toBe('disabled');
   });

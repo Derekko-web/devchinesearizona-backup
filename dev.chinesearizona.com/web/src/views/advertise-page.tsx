@@ -12,6 +12,7 @@ import {
   sponsoredLabel,
   type AdvertisePlan,
 } from '@/lib/advertise';
+import { isPublicIntakeOnly } from '@/lib/directory-mode';
 import { withLocale } from '@/lib/routing';
 import { defaultSiteProfile, type SiteProfile } from '@/lib/site-config';
 import type { Locale } from '@/lib/types';
@@ -119,6 +120,16 @@ export function AdvertisePageView({
   // Main site only, where plans are sold online; undefined hides the counter.
   foundingSpotsLeft?: Partial<Record<string, number>>;
 }) {
+  if (isPublicIntakeOnly()) {
+    return (
+      <section className="mx-auto max-w-2xl space-y-4 px-4 py-12">
+        <h1 className="text-3xl font-semibold">{locale === 'zh' ? '廣告服務暫停受理' : 'Advertising is paused'}</h1>
+        <Link className="font-semibold underline" href={withLocale(locale, '/business')}>
+          {locale === 'zh' ? '瀏覽商家目錄' : 'Browse businesses'}
+        </Link>
+      </section>
+    );
+  }
   const copy = getAdvertisePageCopy(locale, site);
   const plans = getAdvertisePlans(site);
   const advertiseHref = withLocale(locale, advertisePath);

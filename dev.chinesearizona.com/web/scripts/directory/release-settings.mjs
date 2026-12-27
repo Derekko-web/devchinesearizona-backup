@@ -4,10 +4,11 @@ import { linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'no
 import { dirname } from 'node:path';
 import { parseEnv } from 'node:util';
 
-const keys = ['DIRECTORY_SOURCE', 'SMOKE_EXPECTED_DIRECTORY_MODE', 'SMOKE_MIN_DIRECTORY_COUNT'];
+const keys = ['DIRECTORY_SOURCE', 'SMOKE_EXPECTED_DIRECTORY_MODE', 'SMOKE_MIN_DIRECTORY_COUNT', 'DIRECTORY_PUBLIC_INTAKE_ONLY'];
 const modes = ['', 'database', 'local', 'snapshot'];
 
-function checked(source, expected, minimum) {
+function checked(source, expected, minimum, intake = '') {
+  if (intake !== '' && (source !== 'local' || intake !== '1')) throw new Error();
   if (!modes.includes(source) || !modes.includes(expected)) throw new Error();
   // An expectation can block activation. It can never select a data source.
   if (expected && expected !== (source || 'database')) throw new Error();
@@ -15,7 +16,7 @@ function checked(source, expected, minimum) {
     (!/^[1-9]\d*$/.test(minimum) || !Number.isSafeInteger(Number(minimum))))) {
     throw new Error();
   }
-  return { source, mode: expected || source || (minimum ? 'database' : ''), minimum };
+  return { source, mode: expected || source || (minimum ? 'database' : ''), minimum, ...(intake ? { intake } : {}) };
 }
 
 function configured() {
@@ -37,8 +38,8 @@ function configured() {
 }
 
 function saved(file) {
-  const { source, mode, minimum } = JSON.parse(readFileSync(file, 'utf8'));
-  return checked(source, mode, minimum);
+  const { source, mode, minimum, intake } = JSON.parse(readFileSync(file, 'utf8'));
+  return checked(source, mode, minimum, intake);
 }
 
 function resolve(action, file) {
@@ -75,9 +76,9 @@ function resolve(action, file) {
 }
 
 try {
-  const { source, mode, minimum } = resolve(process.argv[2], process.argv[3]);
+  const { source, mode, minimum, intake } = resolve(process.argv[2], process.argv[3]);
   // The only values read by bash are literals from a fixed allowlist or digits.
-  process.stdout.write([source, mode, minimum].join('|') + '\n');
+  process.stdout.write([source, mode, minimum, ...(intake ? [intake] : [])].join('|') + '\n');
 } catch {
   console.error('Directory release settings missing, invalid, or changed since build. Check the approved source, expected mode and minimum count.');
   process.exitCode = 1;

@@ -33,7 +33,7 @@ import {
   getBusinessServiceHighlights,
 } from '@/lib/business-display';
 import { resolveCitySiteBusinessImages } from '@/lib/city-site-business-images';
-import { isReadOnlyDirectory } from '@/lib/directory-mode';
+import { isPublicIntakeOnly, isReadOnlyDirectory } from '@/lib/directory-mode';
 import { advertisePath } from '@/lib/advertise';
 import { getBusinessReviews, getProfileBySlug } from '@/lib/content';
 import {
@@ -304,9 +304,10 @@ export async function BusinessDetailPageView({
   const popularityBadge = isMostPopularDirectoryBusiness(business);
   const menuOrWebsiteHref = menuHref ?? websiteHref;
   const readOnly = isArizona && isReadOnlyDirectory();
+  const intakeOnly = isArizona && isPublicIntakeOnly();
   const leadsEnabled = !readOnly && businessLeadsEnabled(site);
   const showInquiryForm = leadsEnabled && isInquiryCategory(business.categorySlug);
-  const showClaimPrompt = !readOnly && (!isArizona || business.status === 'live') && canClaimBusiness(business, site);
+  const showClaimPrompt = !readOnly && !intakeOnly && (!isArizona || business.status === 'live') && canClaimBusiness(business, site);
   const pageSections = [
     { id: '#overview', en: 'Overview', zh: '概覽' },
     ...(businessReviews.length > 0 ? [{ id: '#reviews', en: 'Reviews', zh: '評價' }] : []),
@@ -574,9 +575,11 @@ export async function BusinessDetailPageView({
                       className="inline-flex h-11 items-center justify-center gap-2 rounded-md border border-[#bd2730] bg-white px-4 text-sm font-semibold text-[#bd2730] transition hover:bg-[#bd2730] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#bd2730]/25"
                     >
                       <Mail className="h-4 w-4" aria-hidden="true" />
-                      {business.categorySlug === 'medical'
-                        ? (locale === 'zh' ? '詢問診所資訊' : 'Ask about this practice')
-                        : (locale === 'zh' ? '詢價' : 'Request a quote')}
+                      {intakeOnly
+                        ? (locale === 'zh' ? '詢問商家資料' : 'Ask about this listing')
+                        : business.categorySlug === 'medical'
+                          ? (locale === 'zh' ? '詢問診所資訊' : 'Ask about this practice')
+                          : (locale === 'zh' ? '詢價' : 'Request a quote')}
                     </a>
                   ) : null}
                 </div>
@@ -797,6 +800,7 @@ export async function BusinessDetailPageView({
                 className="scroll-mt-24 rounded-lg border border-[#dfd4c8] bg-[#fbf7f0] p-5 shadow-[0_18px_45px_rgba(84,58,32,0.08)]"
               >
                 <BusinessInquiryForm
+                  intakeOnly={intakeOnly}
                   medical={business.categorySlug === 'medical'}
                   businessName={displayName}
                   businessSlug={business.slug}
@@ -908,6 +912,10 @@ export async function BusinessDetailPageView({
                     <p className="mt-3 text-xs text-[#6d6258]">
                       {locale === 'zh' ? '目前暫停受理異動和認領，請直接向商家確認資料。' : 'Reports and claims are paused. Check details directly with the business.'}
                     </p>
+                  ) : intakeOnly ? (
+                    <p className="mt-3 text-xs font-semibold text-[#6d6258]">
+                      {locale === 'zh' ? '發現錯誤？可在下方回報資料異動，供編輯審核。' : 'See a mistake? Use Report a change below to send a correction for review.'}
+                    </p>
                   ) : (
                     <p className="mt-3 text-xs font-semibold text-[#6d6258]">
                       {locale === 'zh'
@@ -930,23 +938,27 @@ export async function BusinessDetailPageView({
             aria-label={locale === 'zh' ? '回報問題' : 'Report a problem'}
             className="mt-8 flex flex-wrap items-baseline gap-x-6 gap-y-3 border-t border-[#e2d8cb] pt-5 text-sm text-[#5f554c]"
           >
-            {isArizona ? <BusinessCorrectionForm slug={business.slug} locale={locale} /> : null}
-            <details className="[&[open]]:basis-full">
-              <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 font-semibold text-[#3d342e] transition hover:text-[#bd2730] [&::-webkit-details-marker]:hidden">
-                <Flag className="h-4 w-4" aria-hidden="true" />
-                {locale === 'zh' ? '回報問題' : 'Report a problem'}
-              </summary>
-              <div className="mt-3 max-w-2xl">
-                <ReportIssueForm entitySlug={business.slug} entityType="business" locale={locale} />
-              </div>
-            </details>
-            {/* Kept from the Advertise page work (#409), as a small link. */}
-            <Link
-              href={withLocale(locale, advertisePath)}
-              className="font-semibold text-[#3d342e] transition hover:text-[#bd2730]"
-            >
-              {locale === 'zh' ? '推廣這家商家' : 'Promote this business'}
-            </Link>
+            {isArizona ? <BusinessCorrectionForm slug={business.slug} locale={locale} intakeOnly={intakeOnly} /> : null}
+            {!intakeOnly && (
+              <>
+                <details className="[&[open]]:basis-full">
+                  <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 font-semibold text-[#3d342e] transition hover:text-[#bd2730] [&::-webkit-details-marker]:hidden">
+                    <Flag className="h-4 w-4" aria-hidden="true" />
+                    {locale === 'zh' ? '回報問題' : 'Report a problem'}
+                  </summary>
+                  <div className="mt-3 max-w-2xl">
+                    <ReportIssueForm entitySlug={business.slug} entityType="business" locale={locale} />
+                  </div>
+                </details>
+                {/* Kept from the Advertise page work (#409), as a small link. */}
+                <Link
+                  href={withLocale(locale, advertisePath)}
+                  className="font-semibold text-[#3d342e] transition hover:text-[#bd2730]"
+                >
+                  {locale === 'zh' ? '推廣這家商家' : 'Promote this business'}
+                </Link>
+              </>
+            )}
           </section>
         ) : null}
 

@@ -1,6 +1,8 @@
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 
+import { intakePaused, intakePostDenied, pausedPage } from '@/app/api/public-intake';
+import { isPublicIntakeOnly } from '@/lib/directory-mode';
 import { directoryUnavailable } from '@/lib/directory-availability';
 import { isNewsletterUnsubscribePath } from '@/lib/newsletter-fields';
 import { localeFromPath, PAGE_LOCALE_HEADER } from '@/lib/routing';
@@ -64,6 +66,11 @@ function publicRequestOrigin(request: Pick<NextRequest, 'headers' | 'nextUrl'>):
 // server HTML crawlers read. Always overwritten, never taken from the client.
 function nextWithPageLocale(request: NextRequest): NextResponse {
   const headers = new Headers(request.headers);
+  if (isPublicIntakeOnly()) {
+    // Never use a visitor's legacy account session on this public service.
+    headers.delete('authorization');
+    headers.delete('cookie');
+  }
   headers.set(PAGE_LOCALE_HEADER, localeFromPath(request.nextUrl.pathname));
   const accountPage = /^\/(?:zh\/)?auth(?:\/|$)/.test(request.nextUrl.pathname) ||
     isNewsletterUnsubscribePath(request.nextUrl.pathname);
@@ -106,9 +113,41 @@ function withNoIndexHeader(response: NextResponse, host?: string | null): NextRe
   return response;
 }
 
+const pausedSections = new Set([
+  'account', 'accounts', 'account-mail', 'admin', 'auth', 'login', 'signup', 'logout', 'dashboard',
+  'profile', 'add-business', 'advertise', 'ads', 'claim', 'claims', 'business-claims', 'newsletter',
+  'report', 'reports', 'shop', 'checkout', 'billing', 'payment', 'payments',
+]);
+
+// Keep private pages, API reads and all other writes out of the application,
+// including when reached by a localized alias or a direct navigation.
+function intakeDenied(request: NextRequest) {
+  if (request.method !== 'GET' && request.method !== 'HEAD') return intakePostDenied(request);
+  if (request.nextUrl.pathname === '/api/health') return;
+  const head = request.method === 'HEAD';
+  let path: string;
+  try {
+    path = decodeURIComponent(request.nextUrl.pathname);
+  } catch {
+    return intakePaused(head);
+  }
+  if (/[\\%]/.test(path) || /(?:^|\/)\.{1,2}(?:\/|$)/.test(path)) return intakePaused(head);
+  const unprefixed = path.replace(/^(?:\/(?:en|zh(?:-tw)?)(?=\/|$))+/i, '');
+  const section = unprefixed.split('/').find(Boolean)?.toLowerCase().replace(/\.rsc$/, '');
+  if (section === 'api') return intakePaused(head);
+  if (section && pausedSections.has(section)) {
+    return pausedPage(/^\/zh(?:-tw)?(?:\/|$)/i.test(path), head);
+  }
+}
+
 export async function proxy(request: NextRequest) {
   if (shouldRejectServerActionRequest(request)) {
     return new NextResponse(null, { status: 400 });
+  }
+
+  if (isPublicIntakeOnly()) {
+    const denied = intakeDenied(request);
+    if (denied) return denied;
   }
 
   const requestHost = request.headers.get('host');
@@ -128,7 +167,7 @@ export async function proxy(request: NextRequest) {
       const unavailable = await directoryUnavailable(request.nextUrl.pathname, request.method);
       if (unavailable) return withNoIndexHeader(unavailable, requestHost);
     }
-    return withNoIndexHeader(await nextWithAccountSession(request), requestHost);
+    return withNoIndexHeader(isPublicIntakeOnly() ? nextWithPageLocale(request) : await nextWithAccountSession(request), requestHost);
   }
 
   const targetUrl = request.nextUrl.clone();

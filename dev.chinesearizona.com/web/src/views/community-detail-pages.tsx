@@ -10,6 +10,7 @@ import {
   getCommunityPostBySlug,
   shouldNoIndexCommunityPost,
 } from '@/lib/content';
+import { isPublicIntakeOnly } from '@/lib/directory-mode';
 import { getDirectoryBusinessBySlug } from '@/lib/directory';
 import { descriptiveImageAlt, formatDate, formatDateTime, t } from '@/lib/i18n';
 import { JsonLd } from '@/lib/schema';
@@ -213,7 +214,7 @@ export function CommunityPostDetailPageView({
         </div>
       </article>
 
-      <div className="grid gap-6 lg:grid-cols-[0.9fr,1.1fr]">
+      <div className={isPublicIntakeOnly() ? undefined : "grid gap-6 lg:grid-cols-[0.9fr,1.1fr]"}>
         <div className="rounded-2xl border border-slate-200 bg-slate-50 p-6">
           <h2 className="text-lg font-semibold text-slate-900">
             {locale === 'zh' ? '作者資訊' : 'Author'}
@@ -228,7 +229,7 @@ export function CommunityPostDetailPageView({
           ) : null}
         </div>
 
-        <ReportIssueForm entitySlug={post.slug} locale={locale} />
+        {!isPublicIntakeOnly() && <ReportIssueForm entitySlug={post.slug} locale={locale} />}
       </div>
     </div>
   );

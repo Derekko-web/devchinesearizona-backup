@@ -16,7 +16,7 @@ import { getLocalizedNewsArticlePath, getLocalizedNewsPath } from '@/lib/arizona
 import { canServeArizonaOnlyContent } from '@/lib/arizona-only-routes';
 import { publicContactEmail } from '@/lib/contact-email';
 import { getBusinessCategories, getCurrentArticlesAsync } from '@/lib/content';
-import { isReadOnlyDirectory } from '@/lib/directory-mode';
+import { isPublicIntakeOnly, isReadOnlyDirectory } from '@/lib/directory-mode';
 import { getDirectoryBusinesses } from '@/lib/directory';
 import { isIllustrationImageUrl } from '@/lib/directory-ai-replacements';
 import { localeLangAttribute, t } from '@/lib/i18n';
@@ -645,7 +645,7 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
                     <p className="text-[13px] font-medium text-[#3a2b23]">{copy(locale, 'Listed businesses', '收錄商家')}</p>
                     {/* Break only between words, never leaving 領 alone on a line (#603). */}
                     <p className="text-xs text-[#705e52] [word-break:keep-all] [overflow-wrap:anywhere]">
-                      {site.key === 'arizona' && isReadOnlyDirectory()
+                      {site.key === 'arizona' && (isReadOnlyDirectory() || isPublicIntakeOnly())
                         ? copy(locale, 'Browse by city', '可依城市瀏覽')
                         : locale === 'zh' ? (
                         <>

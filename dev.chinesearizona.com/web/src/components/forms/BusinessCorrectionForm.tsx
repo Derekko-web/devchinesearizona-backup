@@ -6,23 +6,27 @@ import { useState, type FormEvent } from 'react';
 import { correctionFields } from '@/lib/correction-fields';
 import type { Locale } from '@/lib/types';
 
+import { useFormReady } from './useFormReady';
+
 const input = 'mt-1.5 block w-full rounded-lg border border-[#b7a797] bg-white px-3 py-2.5 text-base text-[#2c2722] focus-visible:outline-2 focus-visible:outline-[#bd2730]';
 
-export function BusinessCorrectionForm({ slug, locale }: { slug: string; locale: Locale }) {
+export function BusinessCorrectionForm({ slug, locale, intakeOnly = false }: { slug: string; locale: Locale; intakeOnly?: boolean }) {
   const zh = locale === 'zh';
+  const ready = useFormReady();
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
   const [message, setMessage] = useState('');
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || sent) return;
+    if (!ready || busy || sent) return;
     const fields = Object.fromEntries(new FormData(event.currentTarget));
     setBusy(true);
     setMessage('');
     try {
       const response = await fetch('/api/directory/corrections', {
         method: 'POST',
+        referrerPolicy: intakeOnly ? 'origin' : undefined,
         headers: { 'Content-Type': 'application/json', 'x-locale': locale },
         body: JSON.stringify({ ...fields, slug }),
       });
@@ -43,11 +47,14 @@ export function BusinessCorrectionForm({ slug, locale }: { slug: string; locale:
         <PencilLine className="h-4 w-4" aria-hidden="true" />
         {zh ? '回報資料異動' : 'Report a change'}
       </summary>
-      <form onSubmit={submit} aria-busy={busy} className="mt-2 max-w-xl rounded-lg border border-[#dfd4c8] bg-[#fbf7f0] p-4 sm:p-5">
+      <form method="post" onSubmit={submit} aria-busy={busy} className="mt-2 max-w-xl rounded-lg border border-[#dfd4c8] bg-[#fbf7f0] p-4 sm:p-5">
+        <noscript>{zh ? '請啟用 JavaScript 以送出表單。' : 'Enable JavaScript to submit this form.'}</noscript>
         {!sent ? (
-          <fieldset className="space-y-4" disabled={busy}>
+          <fieldset className="space-y-4" disabled={!ready || busy}>
             <p className="leading-6">
-              {zh
+              {intakeOnly
+                ? (zh ? '回報內容將私下儲存，待審核。請勿填寫私人聯絡資料。' : 'Corrections are saved privately for review. Leave out personal contact details.')
+                : zh
                 ? '不需登入。編輯會先核對資料，回報內容不會公開。請勿填寫私人聯絡資料。'
                 : 'No sign-in needed. An editor will check your report privately. Leave out personal contact details.'}
             </p>

@@ -24,6 +24,18 @@ function run(action, env = {}) {
 }
 
 describe('deployment directory settings', () => {
+  it('binds intake-only operation to the local release and rollback', () => {
+    const env = { DIRECTORY_SOURCE: 'local', DIRECTORY_PUBLIC_INTAKE_ONLY: '1' };
+    set('DIRECTORY_SOURCE=local\nDIRECTORY_PUBLIC_INTAKE_ONLY=1');
+    expect(run('prepare').stdout).toBe('local|local||1\n');
+    expect(run('record', env).status).toBe(0);
+    set('DIRECTORY_SOURCE=local');
+    expect(run('activate').status).not.toBe(0);
+    expect(run('restore').stdout).toBe('local|local||1\n');
+    set('DIRECTORY_SOURCE=snapshot\nDIRECTORY_PUBLIC_INTAKE_ONLY=1');
+    expect(run('prepare').status).not.toBe(0);
+  });
+
   it('honors production Next file order, comments and quotes without running commands or exposing secrets', () => {
     set("export DIRECTORY_SOURCE='snapshot' # selected\r\n", '.env.production.local');
     set('DIRECTORY_SOURCE=local\nSMOKE_MIN_DIRECTORY_COUNT="18"\nSECRET=$(touch leaked)\n');

@@ -8,6 +8,7 @@ import { resolveLocalizedTextList } from '@/lib/article-localization';
 import { isNewsFresh } from '@/lib/news-freshness';
 import { getCurrentArticlesAsync } from '@/lib/content';
 import { getRadarHeroImageFallback } from '@/lib/radar';
+import { isPublicIntakeOnly } from '@/lib/directory-mode';
 import { shouldRenderAdSensePlacement } from '@/lib/adsense';
 import { formatDate, radarLaneLabel } from '@/lib/i18n';
 import { getLocalizedNewsArticlePath, getLocalizedNewsPath } from '@/lib/arizona-news';
@@ -128,7 +129,7 @@ export async function CommunityRadarPageView({
   const feedArticles = allFeedArticles.slice(startFeedIndex, endFeedIndex);
   const localizedFeedArticles = await localizeArticleSummaries(feedArticles, locale);
   const displayFeedArticles = localizedFeedArticles.map(cleanLocalizedArticleSummary);
-  const showSidebarAd = shouldRenderAdSensePlacement('community_radar_sidebar');
+  const showSidebarAd = !isPublicIntakeOnly() && shouldRenderAdSensePlacement('community_radar_sidebar');
   const previousFeedHref =
     currentFeedPage > 1 ? buildRadarHref(locale, site, activeLane, currentFeedPage - 1) : null;
   const nextFeedHref =

@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { BusinessClaimForm } from '@/components/forms/BusinessClaimForm';
 import { advertisePath } from '@/lib/advertise';
 import { authLoginOptions } from '@/lib/auth-login-options';
-import { isReadOnlyDirectory } from '@/lib/directory-mode';
+import { isPublicIntakeOnly, isReadOnlyDirectory } from '@/lib/directory-mode';
 import { getBusinessCategories } from '@/lib/content';
 import { getDirectoryBusinessBySlug, getDirectoryBusinesses } from '@/lib/directory';
 import { t } from '@/lib/i18n';
@@ -25,7 +25,7 @@ export async function AddBusinessPageView({
   };
   site?: SiteProfile;
 }) {
-  if (site.key === defaultSiteProfile.key && isReadOnlyDirectory()) {
+  if (site.key === defaultSiteProfile.key && (isReadOnlyDirectory() || isPublicIntakeOnly())) {
     return (
       <section className="mx-auto max-w-2xl space-y-4 px-4 py-12">
         <h1 className="text-3xl font-semibold">{locale === 'zh' ? '暫停受理商家申請' : 'Business requests are paused'}</h1>

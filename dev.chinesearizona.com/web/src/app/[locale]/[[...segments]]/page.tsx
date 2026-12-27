@@ -75,8 +75,8 @@ import { hasOnlineCheckout } from '@/lib/advertise';
 import { getFoundingSpotsLeft } from '@/lib/listing-plans';
 import { CommunityPageView } from '@/views/community-page';
 import { HomePageView } from '@/views/home-page';
-import { isReadOnlyDirectory } from '@/lib/directory-mode';
-import { PublisherPageView } from '@/views/publisher-pages';
+import { isPublicIntakeOnly, isReadOnlyDirectory } from '@/lib/directory-mode';
+import { intakeContactMetadata, PublisherPageView } from '@/views/publisher-pages';
 import type { DiscoveryCategory, HiddenArizonaKind } from '@/lib/types';
 
 type PageProps = {
@@ -271,6 +271,7 @@ export async function generateMetadata({ params, searchParams }: PageProps) {
   }
 
   if (segments[0] && segments.length === 1 && isPublisherPageSlug(segments[0])) {
+    if (segments[0] === 'contact' && isPublicIntakeOnly()) return intakeContactMetadata(locale, site);
     return publisherPageMetadata(locale, segments[0], site, isReadOnlyDirectory());
   }
 

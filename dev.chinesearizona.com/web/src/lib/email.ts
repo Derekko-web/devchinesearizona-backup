@@ -37,7 +37,8 @@ function mailConfiguration(): MailConfig | undefined {
 
   // Existing Resend deployments retain their behavior. An explicitly selected
   // transport never falls through to another provider on failure.
-  if (process.env.DIRECTORY_SOURCE === 'snapshot') return;
+  if (process.env.DIRECTORY_SOURCE === 'snapshot' ||
+    (process.env.DIRECTORY_SOURCE === 'local' && process.env.DIRECTORY_PUBLIC_INTAKE_ONLY === '1')) return;
   const transport = process.env.EMAIL_TRANSPORT?.trim() ||
     (process.env.DIRECTORY_SOURCE === 'local' ? 'disabled' : 'resend');
   const captureMode = process.env.SMTP_LOCAL_CAPTURE?.trim();

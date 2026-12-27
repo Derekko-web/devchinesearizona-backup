@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 
+import { intakePostDenied, savedForReview, intakePaused } from '@/app/api/public-intake';
 import {
   AdvertiseInquiryError,
   parseAdvertiseInquiryInput,
@@ -7,6 +8,8 @@ import {
   submitAdvertiseInquiry,
 } from '@/lib/advertise-inquiries';
 import { INQUIRY_HONEYPOT_FIELD } from '@/lib/business-inquiry-fields';
+import { readJsonObject } from '@/lib/bounded-json';
+import { isPublicIntakeOnly } from '@/lib/directory-mode';
 import { resolveLocale } from '@/lib/i18n';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { getClientAddress } from '@/lib/request-url';
@@ -18,6 +21,7 @@ const INQUIRY_LIMIT = 5;
 const INQUIRY_WINDOW_MS = 10 * 60_000;
 
 function successMessage(locale: Locale, kind: 'advertise' | 'contact' = 'advertise') {
+  if (isPublicIntakeOnly()) return savedForReview(locale);
   if (kind === 'contact') {
     return locale === 'zh'
       ? '謝謝！我們已收到你的訊息，會透過你留下的 Email 或電話回覆你。'
@@ -34,6 +38,8 @@ function successMessage(locale: Locale, kind: 'advertise' | 'contact' = 'adverti
 // General messages from the /contact form (#541) come here too, with
 // `kind: 'contact'`, so they share the same storage, rate limit and bot field.
 export async function POST(request: NextRequest) {
+  const denied = intakePostDenied(request, '/api/advertise/inquiries');
+  if (denied) return denied;
   const locale = resolveLocale(request.headers.get('x-locale') ?? undefined);
   const visitorAddress = getClientAddress(request);
 
@@ -51,7 +57,8 @@ export async function POST(request: NextRequest) {
 
   let body: unknown;
   try {
-    body = await request.json();
+    body = isPublicIntakeOnly() ? await readJsonObject(request) : await request.json();
+    if (isPublicIntakeOnly() && !body) throw new Error('Invalid form');
   } catch {
     return NextResponse.json(
       { message: locale === 'zh' ? '無法讀取表單內容。' : 'Unable to read the form.' },
@@ -60,6 +67,7 @@ export async function POST(request: NextRequest) {
   }
 
   const record = body as Record<string, unknown> | null;
+  if (isPublicIntakeOnly() && record?.kind !== 'contact') return intakePaused();
   const kind = record?.kind === 'contact' ? 'contact' : 'advertise';
   const honeypot = record?.[INQUIRY_HONEYPOT_FIELD];
   if (typeof honeypot === 'string' && honeypot.trim().length > 0) {

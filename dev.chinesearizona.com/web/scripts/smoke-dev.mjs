@@ -82,6 +82,55 @@ function expectedDirectoryModeFromEnv(env) {
   return mode;
 }
 
+function expectedIntakeFromEnv(env, mode) {
+  const selected = env.DIRECTORY_PUBLIC_INTAKE_ONLY || '';
+  const expected = env.SMOKE_EXPECTED_PUBLIC_INTAKE_ONLY || '';
+  if (![selected, expected].every((flag) => ['', '0', '1'].includes(flag)) ||
+      (selected && expected && selected !== expected)) {
+    throw new Error('Invalid or conflicting public intake setting.');
+  }
+  const enabled = (expected || selected) === '1';
+  if (enabled && (mode !== 'local' || (env.DIRECTORY_SOURCE && env.DIRECTORY_SOURCE !== 'local'))) {
+    throw new Error('Public intake requires local directory mode.');
+  }
+  return enabled;
+}
+
+function intakeChecks(origin) {
+  // Probe the middleware with anonymous GETs only. Do not call a callback,
+  // submit a lead, follow a redirect or consume a one-time token.
+  const closed = [
+    ['login', '/auth/login'],
+    ['owner', '/add-business'],
+    ['advertise', '/advertise'],
+    ['admin', '/api/admin/inquiries'],
+    ['plans', '/api/directory/listing-plans/checkout'],
+    ['ads', '/api/directory/ads/checkout'],
+    ['report', '/api/report'],
+    ['newsletter', '/api/newsletter/subscribe'],
+    ['auth', '/api/auth/login'],
+  ];
+  return [
+    ...['', '/zh'].map((prefix) => route(origin, prefix + '/contact', {
+      id: prefix ? 'dev:intake-chinese-contact' : 'dev:intake-contact',
+      requiredText: ['id="contact-message-form"'],
+      expectedContentType: 'text/html',
+    })),
+    ...closed.map(([label, path]) => {
+      const api = path.startsWith('/api/');
+      return route(origin, path, {
+        id: 'dev:intake-paused-' + label,
+        kind: 'text',
+        expectedStatuses: [503],
+        followRedirects: false,
+        expectPaused: true,
+        expectedContentType: api ? 'application/json' : 'text/html',
+        requiredText: api ? [] : ['Accounts and listing changes are paused'],
+      });
+    }),
+  ];
+}
+
 function directoryChecks(origin, mode, env) {
   if (!mode) {
     // Older deployments predate both the mode field and the read-only banner.
@@ -258,6 +307,7 @@ export function pinnedCityChecks(env = process.env) {
 export function buildSmokeChecks(env = process.env) {
   const baseUrl = normalizeOrigin(env.SMOKE_BASE_URL || env.DEV_SITE_URL || DEFAULT_BASE_URL);
   const expectedDirectoryMode = expectedDirectoryModeFromEnv(env);
+  const expectedPublicIntakeOnly = expectedIntakeFromEnv(env, expectedDirectoryMode);
   if (env.SMOKE_CITY_ROUTING === 'separate' && !/^[a-f0-9]{40}$/.test(expectedGitShaFromEnv(env) ?? '')) {
     throw new Error('Separate city routing also requires a full Arizona revision');
   }
@@ -274,6 +324,7 @@ export function buildSmokeChecks(env = process.env) {
       requiredText: ['ChineseArizona'],
     }),
     ...directoryChecks(baseUrl, expectedDirectoryMode, env),
+    ...(expectedPublicIntakeOnly ? intakeChecks(baseUrl) : []),
     redirect(baseUrl, '/directory', '/business', 'dev:directory-redirect'),
     route(baseUrl, '/news', {
       id: 'dev:news',
@@ -282,6 +333,7 @@ export function buildSmokeChecks(env = process.env) {
     route(baseUrl, '/api/health', {
       checkDeployId: false,
       expectedDirectoryMode,
+      expectedPublicIntakeOnly,
       followRedirects: !expectedDirectoryMode,
       id: 'dev:health',
       kind: 'health',
@@ -302,6 +354,13 @@ export function buildSmokeChecks(env = process.env) {
     }),
   ];
 
+  if (expectedPublicIntakeOnly) {
+    for (const check of checks) {
+      if (check.kind !== 'html') continue;
+      check.checkIntakeLinks = true;
+      check.followRedirects = false;
+    }
+  }
   return [...checks, ...cityChecks(env)];
 }
 
@@ -331,6 +390,9 @@ function checkDeployIdShouldRun(check) {
 }
 
 function addTextAssertions(result, body, check) {
+  if (check.checkIntakeLinks && /\b(?:href|action)\s*=\s*["']\/(?:zh\/)?(?:auth|dashboard|admin|add-business|advertise|profile|newsletter)(?=[/"'?#])/i.test(body)) {
+    result.errors.push('Found a link to a paused account, owner, advertising or newsletter page');
+  }
   for (const expectedText of check.requiredText || []) {
     if (!body.includes(expectedText)) {
       result.errors.push(`Missing required text: ${expectedText}`);
@@ -377,7 +439,7 @@ async function readBody(response, kind) {
   return response.text();
 }
 
-function addModeAssertions(result, body, expected) {
+function addModeAssertions(result, body, expected, intakeOnly) {
   const snapshot = expected === 'snapshot';
   result.expectedDirectoryMode = expected;
   result.mode = body.mode;
@@ -388,7 +450,16 @@ function addModeAssertions(result, body, expected) {
   if (body.readOnly !== snapshot) {
     result.errors.push(`Expected readOnly=${snapshot} for directory mode ${expected}`);
   }
-  for (const name of REQUIRED_DIRECTORY_PROBES[expected]) {
+  if (intakeOnly) {
+    const account = body.checks?.accountService;
+    if (expected !== 'local' || account?.required !== false || account.ok !== false) {
+      result.errors.push('Public intake must report disabled local accounts');
+    }
+    if (body.checks?.loginEmail?.ok === true || body.checks?.loginGoogle?.ok === true) {
+      result.errors.push('Public intake must keep both sign-in options disabled');
+    }
+  }
+  for (const name of intakeOnly ? ['postgres', 'writes'] : REQUIRED_DIRECTORY_PROBES[expected]) {
     const probe = body.checks?.[name];
     if (probe?.required !== true || probe.ok !== true) {
       result.errors.push(`Expected a passing required health check for ${name}`);
@@ -419,7 +490,7 @@ function addModeAssertions(result, body, expected) {
   }
 }
 
-function addHealthAssertions(result, body, expectedGitSha, expectedMode) {
+function addHealthAssertions(result, body, expectedGitSha, expectedMode, intakeOnly = false) {
   result.healthOk = body.ok === true;
   result.gitSha = body.gitSha;
   result.buildTime = body.buildTime;
@@ -428,7 +499,13 @@ function addHealthAssertions(result, body, expectedGitSha, expectedMode) {
   if (!result.healthOk) {
     result.errors.push('Health endpoint returned ok=false');
   }
-  if (expectedMode) addModeAssertions(result, body, expectedMode);
+  if (body.publicIntakeOnly !== undefined || intakeOnly) {
+    result.publicIntakeOnly = body.publicIntakeOnly;
+    if (body.publicIntakeOnly !== intakeOnly || (intakeOnly && expectedMode !== 'local')) {
+      result.errors.push('Public intake mode does not match the expected release');
+    }
+  }
+  if (expectedMode) addModeAssertions(result, body, expectedMode, intakeOnly);
 
   if (expectedGitSha && body.gitSha !== expectedGitSha) {
     result.errors.push(`Health gitSha ${body.gitSha} does not match expected ${expectedGitSha}`);
@@ -519,7 +596,7 @@ export async function runSmokeCheck(check, options) {
       const body = await readBody(response, check.kind);
 
       if (check.kind === 'health') {
-        addHealthAssertions(result, body, expectedGitSha, check.expectedDirectoryMode);
+        addHealthAssertions(result, body, expectedGitSha, check.expectedDirectoryMode, check.expectedPublicIntakeOnly);
       } else {
         addTextAssertions(result, body, check);
         if (check.expectPaused) {

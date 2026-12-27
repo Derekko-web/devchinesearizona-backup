@@ -348,15 +348,15 @@ jobs:
             else
               # Releases predating the mode gate used the hosted directory.
               [ ! -e "$record" ] || return 1
-              if [ "$action" != restore ] && grep -qsE '^[[:space:]]*(export[[:space:]]+)?(DIRECTORY_SOURCE|SMOKE_EXPECTED_DIRECTORY_MODE|SMOKE_MIN_DIRECTORY_COUNT)[[:space:]]*=' .env.production.local .env.local .env.production .env; then
+              if [ "$action" != restore ] && grep -qsE '^[[:space:]]*(export[[:space:]]+)?(DIRECTORY_SOURCE|SMOKE_EXPECTED_DIRECTORY_MODE|SMOKE_MIN_DIRECTORY_COUNT|DIRECTORY_PUBLIC_INTAKE_ONLY)[[:space:]]*=' .env.production.local .env.local .env.production .env; then
                 echo "This build cannot check the configured directory settings." >&2
                 return 1
               fi
               values='||'
             fi
-            IFS='|' read -r DIRECTORY_SOURCE SMOKE_EXPECTED_DIRECTORY_MODE SMOKE_MIN_DIRECTORY_COUNT <<< "$values" || return 1
+            IFS='|' read -r DIRECTORY_SOURCE SMOKE_EXPECTED_DIRECTORY_MODE SMOKE_MIN_DIRECTORY_COUNT DIRECTORY_PUBLIC_INTAKE_ONLY <<< "$values" || return 1
             # An explicit empty value clears any stale PM2 reload environment.
-            export DIRECTORY_SOURCE SMOKE_EXPECTED_DIRECTORY_MODE SMOKE_MIN_DIRECTORY_COUNT
+            export DIRECTORY_SOURCE SMOKE_EXPECTED_DIRECTORY_MODE SMOKE_MIN_DIRECTORY_COUNT DIRECTORY_PUBLIC_INTAKE_ONLY
           }
 
           # HEAD changes before the in-place build is running. Preserve the old

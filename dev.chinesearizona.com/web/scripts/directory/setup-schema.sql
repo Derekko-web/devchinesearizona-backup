@@ -21,6 +21,11 @@ alter table public.profiles
 \ir ../../supabase/migrations/20260417_setup_discover_arizona.sql
 \ir ../../supabase/migrations/20260417_discover_arizona_policies.sql
 \ir ../../supabase/migrations/20260418_setup_arizona_radar.sql
+-- The news reader supports the Chinese language news lane in both tables.
+alter table public.radar_candidates drop constraint radar_candidates_lane_check,
+   add constraint radar_candidates_lane_check check (lane in ('chinese','housing','openings','community','official','social'));
+alter table public.radar_articles drop constraint radar_articles_lane_check,
+   add constraint radar_articles_lane_check check (lane in ('chinese','housing','openings','community','official','social'));
 -- A copy target receives the original category UUIDs.
 \if :{?copy_target}
 -- The preceding schema file seeds a default on a new, empty cluster.

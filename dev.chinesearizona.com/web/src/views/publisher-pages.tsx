@@ -2,12 +2,57 @@ import { Mail } from 'lucide-react';
 import Link from 'next/link';
 
 import { ContactMessageForm } from '@/components/forms/ContactMessageForm';
-import { isReadOnlyDirectory } from '@/lib/directory-mode';
+import { isPublicIntakeOnly, isReadOnlyDirectory } from '@/lib/directory-mode';
 import { publicContactEmail } from '@/lib/contact-email';
-import { getPublisherPageCopy, type PublisherPageSlug } from '@/lib/publisher-pages';
+import { getPublisherPageCopy, type PublisherPageCopy, type PublisherPageSlug } from '@/lib/publisher-pages';
 import { withLocale } from '@/lib/routing';
+import { buildMetadata } from '@/lib/seo';
+import type { SiteProfile } from '@/lib/site-config';
 import { getCurrentSiteProfile } from '@/lib/site-config.server';
 import type { Locale } from '@/lib/types';
+
+const intakeDescription = {
+  zh: '本頁可提交更正建議、隱私問題及一般意見。訊息會儲存在本站，待審核。',
+  en: 'Send corrections, privacy questions or general feedback. The directory saves your message for review.',
+};
+
+export function intakeContactMetadata(locale: Locale, site: SiteProfile) {
+  const page = getPublisherPageCopy('contact', locale, site);
+  return buildMetadata({
+    title: page.title + ' | ' + site.brandName,
+    description: intakeDescription[locale],
+    path: '/contact',
+    locale,
+    site,
+  });
+}
+
+function intakeCopy(page: PublisherPageCopy, locale: Locale): PublisherPageCopy {
+  const zh = locale === 'zh';
+  const corrections = {
+    heading: zh ? '商家資料修正' : 'Listing corrections',
+    body: [zh
+      ? '如要更正商家資料，請在商家頁面選擇「回報資料異動」。目前暫停新增與認領商家。'
+      : 'To correct a listing, open its page and choose “Report a change”. New listings and ownership claims are paused.'],
+  };
+
+  if (page.slug === 'about') return { ...page, sections: [...page.sections.slice(0, -1), corrections] };
+  if (page.slug !== 'contact') return page;
+  return {
+    ...page,
+    eyebrow: zh ? '目錄服務' : 'Directory support',
+    description: intakeDescription[locale],
+    sections: [
+      corrections,
+      {
+        heading: zh ? '送出前請注意' : 'Before you send',
+        body: [zh
+          ? '請勿填寫密碼、付款資料、證件號碼或醫療資訊。如有急事，請直接聯絡商家。'
+          : 'Leave out passwords, payment details, ID numbers and medical information. For urgent questions, contact the business directly.'],
+      },
+    ],
+  };
+}
 
 export async function PublisherPageView({
   locale,
@@ -19,7 +64,9 @@ export async function PublisherPageView({
   const site = await getCurrentSiteProfile();
   // The message store is shared across every site on this process.
   const paused = isReadOnlyDirectory();
-  const page = getPublisherPageCopy(slug, locale, site, paused);
+  const intakeOnly = isPublicIntakeOnly();
+  const copy = getPublisherPageCopy(slug, locale, site, paused);
+  const page = intakeOnly ? intakeCopy(copy, locale) : copy;
   // Null while the mailbox cannot receive mail (#541).
   const contactEmail = publicContactEmail(site);
 
@@ -79,12 +126,14 @@ export async function PublisherPageView({
               {locale === 'zh' ? '留言給我們' : 'Send us a message'}
             </h2>
             <p className="mt-2 text-sm leading-6 text-[#6b5a50]">
-              {locale === 'zh'
+              {intakeOnly
+                ? (locale === 'zh' ? '如有相關的公開頁面，請附上網址並說明問題。' : 'If relevant, include the public page URL and describe the issue.')
+                : locale === 'zh'
                 ? '請附上頁面網址與具體問題，方便我們快速核對。'
                 : 'Include the page URL and the specific issue so we can review it quickly.'}
             </p>
             <div className="mt-5">
-              <ContactMessageForm locale={locale} />
+              <ContactMessageForm locale={locale} intakeOnly={intakeOnly} />
             </div>
             </>}
             {contactEmail ? (
