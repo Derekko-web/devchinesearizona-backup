@@ -1,4 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import {
+  closeSync, constants, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, writeFileSync,
+} from 'node:fs';
 import { dirname } from 'node:path';
 
 export const defaultRuntimeLogPatterns = [
@@ -26,91 +28,48 @@ function writeJsonFile(path, value) {
   writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
 }
 
-function getLogState(path) {
-  if (!existsSync(path)) {
-    return {
-      exists: false,
-      mtimeMs: 0,
-      size: 0,
-    };
-  }
-
-  const stats = statSync(path);
-  return {
-    exists: true,
-    ino: stats.ino,
-    mtimeMs: stats.mtimeMs,
-    size: stats.size,
-  };
+// Read the same private checkpoint bytes as before without loading the log.
+// A short read indicates rotation during the sample. Do not advance its cursor.
+function endingAt(fd, end, maximum) {
+  const size = Math.min(end, maximum);
+  if (!size) return Buffer.alloc(0);
+  const bytes = Buffer.alloc(size);
+  if (readSync(fd, bytes, 0, size, end - size) !== size) throw new Error('Log changed during sample.');
+  return bytes;
 }
 
-function isValidPreviousState(value, logPath) {
-  return (
-    value &&
-    value.path === logPath &&
-    typeof value.size === 'number' &&
-    Number.isFinite(value.size) &&
-    value.size >= 0
-  );
-}
-
-function endSample(buffer, size = buffer.length) {
-  if (size <= 0) {
-    return '';
-  }
-
-  const start = Math.max(0, size - END_SAMPLE_BYTES);
-  return buffer.subarray(start, size).toString('base64');
-}
-
-function previousLogContentStillPresent(previousState, currentState, currentBuffer) {
-  if (
-    !isValidPreviousState(previousState, currentState.path) ||
-    previousState.size > currentState.size
-  ) {
-    return false;
-  }
-
-  if (typeof previousState.endSample === 'string') {
-    return endSample(currentBuffer, previousState.size) === previousState.endSample;
-  }
-
-  return previousState.ino === currentState.ino;
+function previousLogContentStillPresent(previous, state, fd) {
+  if (previous.size > state.size) return false;
+  if (typeof previous.endSample !== 'string') return previous.ino === state.ino;
+  return endingAt(fd, previous.size, END_SAMPLE_BYTES).toString('base64') === previous.endSample;
 }
 
 export function readRuntimeLogAppend(logPath, statePath, options = {}) {
   const maxBytes = options.maxBytes ?? 6000;
-  const now = options.now ?? Date.now();
-  const previousState = readJsonFile(statePath);
-  const currentState = getLogState(logPath);
-  const currentBuffer = currentState.exists ? readFileSync(logPath) : Buffer.alloc(0);
-  const nextState = {
-    checkedAt: new Date(now).toISOString(),
-    endSample: endSample(currentBuffer),
-    ino: currentState.ino ?? null,
-    mtimeMs: currentState.mtimeMs,
-    path: logPath,
-    size: currentState.size,
-  };
-
-  writeJsonFile(statePath, nextState);
-
-  if (!currentState.exists || !isValidPreviousState(previousState, logPath)) {
-    return '';
+  const previous = readJsonFile(statePath);
+  const fd = existsSync(logPath) ? openSync(logPath, constants.O_RDONLY | constants.O_NONBLOCK) : null;
+  try {
+    const file = fd === null ? null : fstatSync(fd);
+    if (file && !file.isFile()) throw new Error('Runtime log unavailable.');
+    const size = file?.size ?? 0;
+    const state = {
+      checkedAt: new Date(options.now ?? Date.now()).toISOString(),
+      endSample: endingAt(fd, size, END_SAMPLE_BYTES).toString('base64'),
+      ino: file?.ino ?? null,
+      mtimeMs: file?.mtimeMs ?? 0,
+      path: logPath,
+      size,
+    };
+    let append = '';
+    if (file && previous?.path === logPath && Number.isSafeInteger(previous.size) && previous.size >= 0) {
+      const start = previousLogContentStillPresent(previous, state, fd) ? previous.size : 0;
+      append = endingAt(fd, size, Math.min(size - start, maxBytes)).toString('utf8');
+    }
+    writeJsonFile(statePath, state);
+    return append;
+  } finally {
+    if (fd !== null) closeSync(fd);
   }
-
-  const start = previousLogContentStillPresent(previousState, nextState, currentBuffer)
-    ? previousState.size
-    : 0;
-  if (start === currentState.size) {
-    return '';
-  }
-
-  const appended = currentBuffer.subarray(start);
-  const capped =
-    appended.length > maxBytes ? appended.subarray(appended.length - maxBytes) : appended;
-
-  return capped.toString('utf8');
 }
 
 export function hasRuntimeLogPattern(log, patterns = defaultRuntimeLogPatterns) {

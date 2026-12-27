@@ -1,5 +1,7 @@
 import { resolve } from 'node:path';
 
+import { publicFinding } from './issue-sync.mjs';
+import { routeResultHealthy } from './route-check.mjs';
 import { recentServerErrorLines } from './access-log-health.mjs';
 import { evaluatePm2Health, pm2ProcessState } from './pm2-health.mjs';
 import { defaultRuntimeLogPatterns, hasRuntimeLogPattern } from './runtime-log.mjs';
@@ -44,44 +46,16 @@ export function prodSettings(env = process.env, { appRoot }) {
   };
 }
 
-function prodFinding(key, title, body) {
-  return {
-    body,
-    key,
-    labels: ['loop/prod', 'agent-ready', 'runtime'],
-    title,
-  };
+export function smokeFindings(results, key = 'smoke') {
+  const failures = results.filter((result) => !routeResultHealthy(result));
+  return failures.length ? [publicFinding(key, {
+    count: failures.length,
+    modeMismatch: failures.some((result) => result.modeMismatch === true),
+  })] : [];
 }
 
-function smokeResultHealthy(result) {
-  if (!result.ok) {
-    return false;
-  }
-
-  // Production health must be proven by the JSON body, not just a 200.
-  return result.path !== '/api/health' || result.healthOk === true;
-}
-
-export function prodSmokeFindings(results, { baseUrl }) {
-  const failures = results.filter((result) => !smokeResultHealthy(result));
-  if (failures.length === 0) {
-    return [];
-  }
-
-  return [
-    prodFinding(
-      'prod-smoke',
-      'Production smoke check is failing (chinesearizona.com)',
-      [
-        'The required production smoke routes did not all return healthy responses.',
-        '`/api/health` must answer with JSON that reports `ok: true`.',
-        '',
-        '```json',
-        JSON.stringify({ baseUrl, failures, results }, null, 2),
-        '```',
-      ].join('\n')
-    ),
-  ];
+export function prodSmokeFindings(results) {
+  return smokeFindings(results, 'prod-smoke');
 }
 
 // `pm2Output` is the raw `pm2 jlist` text. An unreadable list is a PM2 daemon
@@ -102,13 +76,7 @@ export function prodPm2Findings(pm2Output, options = {}) {
   const app = processes.find((processInfo) => processInfo?.name === PROD_PROCESS_NAME);
   if (!app) {
     return {
-      findings: [
-        prodFinding(
-          'prod-pm2-missing',
-          `${PROD_PROCESS_NAME} (production) is missing from PM2`,
-          `PM2 did not report a ${PROD_PROCESS_NAME} process, so chinesearizona.com has no app server.`
-        ),
-      ],
+      findings: [publicFinding('prod-pm2-missing')],
       state: null,
     };
   }
@@ -128,69 +96,18 @@ export function prodPm2Findings(pm2Output, options = {}) {
   }
 
   return {
-    findings: [
-      prodFinding(
-        'prod-pm2-restarts',
-        `${PROD_PROCESS_NAME} (production) PM2 process needs attention`,
-        [
-          `Status: ${health.status}`,
-          `Restarts: ${health.restarts}`,
-          `Restart delta: ${health.restartDelta}`,
-          `Delta window minutes: ${health.deltaWindowMinutes ?? 'unknown'}`,
-          `Threshold: ${threshold}`,
-          `Stable window minutes: ${health.stableWindowMinutes}`,
-          `Unstable restarts: ${health.unstableRestarts}`,
-          `Uptime: ${health.uptimeIso}`,
-          `Node: ${app.pm2_env?.node_version ?? 'unknown'}`,
-        ].join('\n')
-      ),
-    ],
+    findings: [publicFinding('prod-pm2-restarts', { count: health.restartDelta })],
     state,
   };
 }
 
 export function prodAccessLogFindings(lines, options = {}) {
-  const threshold = options.threshold ?? 5;
-  const windowMinutes = options.windowMinutes ?? 60;
-  const failures = recentServerErrorLines(lines, { now: options.now, windowMinutes });
-
-  if (failures.length < threshold) {
-    return [];
-  }
-
-  return [
-    prodFinding(
-      'prod-nginx-5xx',
-      'chinesearizona.com (production) has elevated 5xx responses',
-      [
-        `5xx responses in the last ${windowMinutes} minutes (from the last ${lines.length} access-log lines): ${failures.length}`,
-        '',
-        'Recent samples:',
-        '',
-        '```',
-        failures.slice(-25).join('\n'),
-        '```',
-      ].join('\n')
-    ),
+  const failures = recentServerErrorLines(lines, options);
+  return failures.length < (options.threshold ?? 5) ? [] : [
+    publicFinding('prod-nginx-5xx', { count: failures.length }),
   ];
 }
 
 export function prodRuntimeLogFindings(log, patterns = defaultRuntimeLogPatterns) {
-  if (!log || !hasRuntimeLogPattern(log, patterns)) {
-    return [];
-  }
-
-  return [
-    prodFinding(
-      'prod-runtime-errors',
-      'Recent production runtime errors are present (chinesearizona.com)',
-      [
-        `The ${PROD_PROCESS_NAME} PM2 error log contains new runtime error patterns since the last closed-loop sample.`,
-        '',
-        '```',
-        log.slice(-6000),
-        '```',
-      ].join('\n')
-    ),
-  ];
+  return log && hasRuntimeLogPattern(log, patterns) ? [publicFinding('prod-runtime-errors')] : [];
 }

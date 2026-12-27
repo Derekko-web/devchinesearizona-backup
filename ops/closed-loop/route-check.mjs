@@ -16,10 +16,22 @@ export function routeResultHealthy(result) {
   return result.path !== '/api/health' || result.healthOk === true;
 }
 
+function expectedHealth(health, expectedMode) {
+  if (health?.ok !== true) return false;
+  if (!expectedMode) return true;
+  if (health.mode !== expectedMode || health.checks?.app?.ok !== true) return false;
+  if (expectedMode === 'snapshot') {
+    return health.readOnly === true && health.checks.publicSnapshot?.ok === true &&
+      Number.isSafeInteger(health.snapshot?.rows) && health.snapshot.rows > 0;
+  }
+  return expectedMode === 'local' && health.readOnly === false && health.publicIntakeOnly === true &&
+    health.checks.postgres?.ok === true && health.checks.writes?.ok === true;
+}
+
 export async function checkRoute(
   path,
   baseUrl,
-  { fetchImpl = fetch, timeoutMs = DEFAULT_TIMEOUT_MS, now = Date.now } = {}
+  { fetchImpl = fetch, timeoutMs = DEFAULT_TIMEOUT_MS, now = Date.now, expectedMode } = {}
 ) {
   const startedAt = now();
   const controller = new AbortController();
@@ -35,18 +47,25 @@ export async function checkRoute(
     });
     const result = {
       durationMs: now() - startedAt,
-      ok: response.status >= 200 && response.status < 400,
+      ok: response.status >= 200 && response.status < (expectedMode ? 300 : 400) &&
+        (!expectedMode || !response.url || new URL(response.url).origin === baseUrl),
       path,
       status: response.status,
       url,
     };
 
-    if (path === '/api/health' && response.headers.get('content-type')?.includes('application/json')) {
+    if (path === '/api/health' && /^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type') ?? '')) {
       const health = await response.json();
-      result.healthOk = Boolean(health.ok);
+      result.healthOk = expectedHealth(health, expectedMode) && (!expectedMode || response.status === 200);
+      if (expectedMode && typeof health?.mode === 'string' && health.mode !== expectedMode) {
+        result.modeMismatch = true;
+      }
       result.gitSha = health.gitSha;
       result.buildTime = health.buildTime;
       result.ok = result.ok && result.healthOk;
+    } else {
+      await response.body?.cancel();
+      if (path === '/api/health') result.ok = false;
     }
 
     return result;

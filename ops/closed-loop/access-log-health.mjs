@@ -1,3 +1,5 @@
+import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs';
+
 const DEFAULT_WINDOW_MINUTES = 60;
 const MONTHS = {
   Jan: 0,
@@ -39,6 +41,55 @@ export function timestampFromAccessLogLine(line) {
   );
   const offsetMs = (Number(offsetHours) * 60 + Number(offsetMinutes)) * 60 * 1000;
   return sign === '+' ? utc - offsetMs : utc + offsetMs;
+}
+
+// Read status from the outer nginx combined record, never its referrer or agent.
+const combined = /^\S+\s+\S+\s+\S+\s+(\[[^\]]+\])\s+"([^"]*)"\s+(\d{3})(?:\s|$)/;
+const heldRequest = /^(?:GET|HEAD) \/(?:zh\/)?(?:advertise|add-business) HTTP\/(?:1\.[01]|[23](?:\.0)?)$/;
+const maxTail = 4 * 1024 * 1024;
+
+function accessTail(path, sampleSize) {
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
+  try {
+    const file = fstatSync(fd);
+    if (!file.isFile() || file.size === 0) return [];
+    const start = Math.max(0, file.size - maxTail);
+    const data = Buffer.alloc(file.size - start);
+    if (readSync(fd, data, 0, data.length, start) !== data.length) return [];
+    const lines = data.toString('utf8').split(/\r?\n/);
+    if (start) lines.shift(); // The first record may be partial.
+    if (!lines.at(-1)) lines.pop();
+    return lines.slice(-sampleSize);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+// Expected holds never apply to a broken site, a query string, an alias, a
+// non-503 response or a different HTTP method. Keep them visible as a count.
+export function independentAccessSample(path, { healthy, now = Date.now(), sampleSize, windowMinutes }) {
+  let lines;
+  try {
+    lines = accessTail(path, sampleSize);
+  } catch {
+    return { unavailable: true };
+  }
+  if (!lines.length) return { unavailable: true };
+  let count = 0;
+  let held = 0;
+  let unavailable = false;
+  for (const line of lines) {
+    const match = combined.exec(line);
+    const timestamp = match && timestampFromAccessLogLine(match[1]);
+    if (timestamp === null) {
+      unavailable = true;
+      continue;
+    }
+    if (now - timestamp > windowMinutes * 60_000 || !match[3].startsWith('5')) continue;
+    if (healthy === true && match[3] === '503' && heldRequest.test(match[2])) held += 1;
+    else count += 1;
+  }
+  return { count, held, unavailable };
 }
 
 function isServerError(line) {

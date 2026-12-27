@@ -235,8 +235,8 @@ describe('closed-loop production smoke', () => {
 
     expect(findings).toHaveLength(1);
     expectProdFinding(findings[0], 'prod-smoke');
-    expect(findings[0].body).toContain('https://chinesearizona.com');
-    expect(findings[0].body).toContain('"/zh"');
+    expect(findings[0].body).toContain('Failed routes: 1');
+    expect(JSON.stringify(findings)).not.toMatch(/chinesearizona\.com|\/zh|abc123/);
   });
 
   it('fails when /api/health answers but does not report ok: true', () => {
@@ -276,7 +276,8 @@ describe('closed-loop production PM2', () => {
 
     expect(pm2.findings).toHaveLength(1);
     expectProdFinding(pm2.findings[0], 'prod-pm2-restarts');
-    expect(pm2.findings[0].body).toContain('Status: errored');
+    expect(pm2.findings[0].body).toContain('PM2 process is offline or restarting repeatedly');
+    expect(pm2.findings[0].body).not.toMatch(/errored|20\.20\.2/);
   });
 
   it('reports restart churn since the previous production sample', () => {
@@ -327,8 +328,8 @@ describe('closed-loop production access log', () => {
 
     expect(findings).toHaveLength(1);
     expectProdFinding(findings[0], 'prod-nginx-5xx');
-    expect(findings[0].body).toContain('in the last 60 minutes');
-    expect(findings[0].body).toContain('"GET /business HTTP/1.1" 502');
+    expect(findings[0].body).toContain('Unexpected server errors: 5');
+    expect(JSON.stringify(findings)).not.toMatch(/127\.0\.0\.1|GET|HTTP|\/business|Mozilla/);
   });
 
   it('stays quiet below the threshold', () => {
@@ -348,6 +349,7 @@ describe('closed-loop production runtime log', () => {
 
     expect(findings).toHaveLength(1);
     expectProdFinding(findings[0], 'prod-runtime-errors');
-    expect(findings[0].body).toContain('Failed to find Server Action');
+    expect(findings[0].body).toContain('new runtime error pattern detected');
+    expect(findings[0].body).not.toMatch(/Failed to find Server Action|abc/);
   });
 });
