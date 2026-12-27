@@ -1,0 +1,89 @@
+/* Public information and feedback */
+[data-site="arizona"] :is(.publisher, .suggestion) {
+  background: var(--az-paper);
+  color: var(--az-ink);
+  min-height: auto;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+[data-site="arizona"] :is(.publisher, .suggestion) h1 {
+  font: 580 clamp(2.2rem, 4.1vw, 3.5rem)/1.1 var(--az-serif);
+  letter-spacing: -.035em;
+  color: var(--az-ink);
+}
+[data-site="arizona"] .publisher > section:first-child {
+  background: #fbf6ee;
+  border-color: var(--az-line);
+}
+[data-site="arizona"] .publisher > section:first-child > div,
+[data-site="arizona"] .publisher > section:last-child {
+  max-width: 54rem;
+  padding: clamp(2rem, 4vw, 3.5rem) var(--az-gutter);
+  width: 100%;
+}
+[data-site="arizona"] .publisher > section:last-child { padding-top: 0; }
+[data-site="arizona"] .publisher > section:last-child > div:first-child { gap: 0; }
+[data-site="arizona"] .publisher article {
+  border: none;
+  border-bottom: 1px solid var(--az-line);
+  box-shadow: none;
+  border-radius: 0;
+  background: transparent;
+  padding: 2rem 0;
+}
+[data-site="arizona"] .publisher h2 {
+  font: 600 1.7rem/1.25 var(--az-serif);
+  letter-spacing: -.018em;
+}
+[data-site="arizona"] .publisher :is(p, li) { color: #51493f; }
+[data-site="arizona"] .publisher article > div { margin-top: .6rem; gap: .75rem; }
+[data-site="arizona"] .publisher article ul { font-size: 1rem; line-height: 1.75; }
+[data-site="arizona"] .publisher :global(#contact-message) {
+  border: none;
+  background: none;
+  padding: 0;
+}
+[data-site="arizona"] :is(.publisher, .suggestion) form {
+  border-radius: 1rem;
+  padding: clamp(1rem, 2.2vw, 2rem);
+  border-color: var(--az-line);
+  box-shadow: 0 12px 32px rgb(81 60 35 / 5%);
+}
+[data-site="arizona"] :is(.publisher, .suggestion) form :is(input, textarea) {
+  min-height: 2.875rem;
+  font-size: 1rem;
+  background: #fffdfa;
+  border-color: #baafa1;
+  border-radius: .55rem;
+}
+[data-site="arizona"] :is(.publisher, .suggestion) form button { border-radius: .65rem; }
+[data-site="arizona"] .suggestion > div { padding-top: 2rem; padding-bottom: 3rem; }
+[data-site="arizona"] .suggestion h1 { margin-top: .7rem; }
+@media (max-width: 40rem) {
+  [data-site="arizona"] :is(.publisher, .suggestion) form button { width: 100%; }
+  [data-site="arizona"] .suggestion > div { padding-top: .9rem; }
+  [data-site="arizona"] .publisher article { padding-block: 1.45rem; }
+}
+
+/* The news index may be an archive, so the existing freshness notice stays visible. */
+[data-site="arizona"] .news { padding-block: 2rem; }
+[data-site="arizona"] .news :global(#radar-feed) h2 {
+  font: 590 clamp(2rem, 3.8vw, 3.3rem)/1.1 var(--az-serif);
+  letter-spacing: -.025em;
+}
+[data-site="arizona"] .news nav > div > div {
+  flex-wrap: wrap;
+  overflow: visible;
+}
+[data-site="arizona"] .news nav a { min-height: 2.75rem; padding-inline: .75rem; }
+[data-site="arizona"] .news :global(#radar-feed) h3 {
+  font: 590 clamp(1.32rem, 2vw, 1.65rem)/1.28 var(--az-serif);
+  letter-spacing: -.015em;
+}
+[data-site="arizona"] .news :global(#radar-feed) :is(h3, p) { max-width: 72ch; }
+[data-site="arizona"] .news :global(#radar-feed) .newsMeta { color: var(--az-quiet); font-size: .8rem; }
+[data-site="arizona"] .news :global(#radar-feed) a > div:first-child { border-radius: .75rem; }
+@media (min-width: 48rem) {
+  [data-site="arizona"] .news :global(#radar-feed) :global(a.group) { grid-template-columns: 10.5rem minmax(0, 1fr) auto; gap: 1.5rem; }
+  [data-site="arizona"] .news :global(#radar-feed) :global(a.group) > div:first-child { height: 7.5rem; }
+}

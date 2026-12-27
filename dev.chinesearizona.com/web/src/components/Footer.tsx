@@ -4,6 +4,8 @@ import { Heart, Languages, MapPin, Tag } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
+import { ArizonaBrand } from '@/components/ArizonaBrand';
+import styles from './ArizonaChrome.module.css';
 import { NewsletterSignupForm } from '@/components/NewsletterSignupForm';
 import { localeFromPath, withLocale } from '@/lib/routing';
 import { defaultSiteProfile, type SiteProfile } from '@/lib/site-config';
@@ -83,6 +85,72 @@ export default function Footer({
         ].filter((item) => site.directory.categorySlugs.includes(item.slug) && linkedCategorySlugs.includes(item.slug))
       : [];
 
+  const newsletter = !readOnly && (
+    <div className="lg:border-l lg:border-[#e5d8ca] lg:pl-4">
+      <div className="grid gap-1.5">
+        <div className="min-w-0">
+          <h4 className="flex flex-wrap items-center gap-1.5 text-[12px] font-semibold tracking-tight text-[#2d211b]">
+            <span>{locale === 'zh' ? '訂閱社區資訊' : 'Stay Connected'}</span>
+            <span className="text-[10px] font-medium text-[#705e52]">
+              {locale === 'zh' ? 'Stay Connected' : '訂閱社區資訊'}
+            </span>
+          </h4>
+          <p className="mt-1 text-[10px] leading-[1.25] text-[#6f5b50]">
+            {newsIsFresh
+              ? locale === 'zh'
+                ? '接收最新新聞、活動與商家更新。'
+                : 'Get the latest news, events, and business updates.'
+              : locale === 'zh'
+                ? '接收活動與商家更新。'
+                : 'Get event and business updates.'}
+          </p>
+        </div>
+
+        <NewsletterSignupForm
+          locale={locale}
+          brandName={site.brandName}
+          privacyHref={withLocale(locale, '/privacy')}
+        />
+      </div>
+    </div>
+  );
+
+  if (site.key === 'arizona') {
+    const zh = locale === 'zh';
+    return (
+      <footer className={styles.footer}>
+        <div className="az-wrap">
+          <div className={styles.footerMain}>
+            <div>
+              <ArizonaBrand locale={locale} />
+              <nav aria-label={zh ? '常用連結' : 'Explore'}>
+                {[...footerLinks, { href: '/relocation-guide', label: zh ? '搬家指南' : 'Relocation Guide' }].map(item => (
+                  <Link key={item.href} href={withLocale(locale, item.href)}>{item.label}</Link>
+                ))}
+              </nav>
+            </div>
+            {professionalCategoryLinks.length > 0 && (
+              <nav aria-label={zh ? '專業服務分類' : 'Professional services'} className={styles.professionals}>
+                <p>{zh ? '找專業服務' : 'Find a professional'}</p>
+                {professionalCategoryLinks.map(item => (
+                  <Link key={item.slug} href={withLocale(locale, '/business/category/' + item.slug)} prefetch={false}>
+                    {item.label}
+                  </Link>
+                ))}
+              </nav>
+            )}
+            {newsletter && <div className={styles.newsletter}>{newsletter}</div>}
+          </div>
+          <nav aria-label={zh ? '關於本站' : 'About this site'} className={styles.legal}>
+            {publisherLinks.map(item => (
+              <Link key={item.href} href={withLocale(locale, item.href)} prefetch={false}>{item.label}</Link>
+            ))}
+          </nav>
+        </div>
+      </footer>
+    );
+  }
+
   return (
     <footer className="w-full border-t border-[#dccab6] bg-[#faf6f0] text-[#4a382d]">
       <div className="px-3 py-2.5 sm:px-4 lg:py-2 xl:px-5">
@@ -106,33 +174,7 @@ export default function Footer({
             );
           })}
 
-          {!readOnly && <div className="lg:border-l lg:border-[#e5d8ca] lg:pl-4">
-            <div className="grid gap-1.5">
-              <div className="min-w-0">
-                <h4 className="flex flex-wrap items-center gap-1.5 text-[12px] font-semibold tracking-tight text-[#2d211b]">
-                  <span>{locale === 'zh' ? '訂閱社區資訊' : 'Stay Connected'}</span>
-                  <span className="text-[10px] font-medium text-[#705e52]">
-                    {locale === 'zh' ? 'Stay Connected' : '訂閱社區資訊'}
-                  </span>
-                </h4>
-                <p className="mt-1 text-[10px] leading-[1.25] text-[#6f5b50]">
-                  {newsIsFresh
-                    ? locale === 'zh'
-                      ? '接收最新新聞、活動與商家更新。'
-                      : 'Get the latest news, events, and business updates.'
-                    : locale === 'zh'
-                      ? '接收活動與商家更新。'
-                      : 'Get event and business updates.'}
-                </p>
-              </div>
-
-              <NewsletterSignupForm
-                locale={locale}
-                brandName={site.brandName}
-                privacyHref={withLocale(locale, '/privacy')}
-              />
-            </div>
-          </div>}
+          {newsletter}
         </div>
         {professionalCategoryLinks.length > 0 ? (
           <nav

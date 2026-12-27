@@ -55,15 +55,15 @@ export function AppShell({ children, site, readOnly = false, sharedFormsPaused =
         {locale === 'zh' ? '跳至主要內容' : 'Skip to main content'}
       </a>
       <Suspense fallback={null}>
-        <Navbar readOnly={readOnly} site={site} newsIsFresh={newsIsFresh} />
+        <Navbar readOnly={readOnly} allowSuggestions={site.key === 'arizona' && readOnly && !sharedFormsPaused} site={site} newsIsFresh={newsIsFresh} />
       </Suspense>
       <main id="main-content" tabIndex={-1} lang={lang} className="flex flex-1 scroll-mt-24 flex-col">
         {readOnly && date ? (
-          <aside className="border-b border-[#e5d7c5] bg-[#fff8ed] px-4 py-2 text-center text-sm leading-5 text-[#63462c]">
+          <div role="note" className="border-b border-[#e5d7c5] bg-[#fff8ed] px-4 py-2 text-center text-sm leading-5 text-[#63462c]">
             {locale === 'zh'
               ? `商家資料截至 ${date}。帳號與資料更新暫停，請直接聯絡商家確認營業時間。`
               : `Directory as of ${date}. Account changes are paused. Confirm hours directly with the business.`}
-          </aside>
+          </div>
         ) : null}
         {children}
       </main>

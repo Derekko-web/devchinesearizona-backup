@@ -1,7 +1,7 @@
 'use client';
 
 import { SlidersHorizontal } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 
 // The directory's one search row with a Filters button (#600). On a phone the
 // filters stay folded away so results come first; from lg up they always show
@@ -23,12 +23,14 @@ export function DirectoryFilterDisclosure({
   panelClassName?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const toggleRef = useRef<HTMLButtonElement>(null);
 
   return (
     <>
       <div className="flex items-stretch gap-2">
         {searchField}
         <button
+          ref={toggleRef}
           type="button"
           onClick={() => setOpen((value) => !value)}
           aria-expanded={open}
@@ -50,7 +52,16 @@ export function DirectoryFilterDisclosure({
         </button>
         {submitButton}
       </div>
-      <div id="directory-filter-panel" className={`${open ? 'grid' : 'hidden lg:grid'} ${panelClassName}`}>
+      <div
+        id="directory-filter-panel"
+        className={`${open ? 'grid' : 'hidden lg:grid'} ${panelClassName}`}
+        onKeyDown={(event) => {
+          if (open && event.key === 'Escape' && toggleRef.current?.offsetWidth) {
+            setOpen(false);
+            toggleRef.current.focus();
+          }
+        }}
+      >
         {panel}
       </div>
     </>

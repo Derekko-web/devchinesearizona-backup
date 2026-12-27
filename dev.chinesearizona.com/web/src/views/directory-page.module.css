@@ -1,0 +1,197 @@
+.directory {
+  color: var(--az-ink);
+  background: var(--az-paper);
+  font-variant-numeric: tabular-nums;
+}
+
+.heading {
+  font-family: var(--az-serif, var(--font-display));
+  font-size: clamp(2rem, 4vw, 3.25rem);
+  line-height: 1.1;
+  font-weight: 600;
+  letter-spacing: -.035em;
+  text-wrap: balance;
+}
+
+.heading:lang(zh) {
+  letter-spacing: .02em;
+}
+
+.tools {
+  padding-block: clamp(0rem, 1.2vw, .875rem) 1rem;
+  border-bottom: 1px solid var(--az-line);
+}
+
+.tools form {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.tools :is(select, button, form a, div:has(> input)) {
+  min-height: 2.75rem;
+  box-shadow: none;
+  border-radius: .6875rem;
+  transition: background-color .16s, border-color .16s;
+}
+
+.tools button {
+  min-width: 2.75rem;
+}
+
+.tools :is(select, div:has(> input)) {
+  background-color: white;
+  border-color: #c7bfb4;
+  color: #39342e;
+}
+
+.tools :is(select, div:has(> input)):hover {
+  border-color: #978d83;
+}
+
+.tools :is(select:focus, div:has(> input:focus)) {
+  border-color: var(--color-brand-600);
+  outline: 2px solid var(--color-brand-600);
+  outline-offset: 2px;
+}
+
+.tools input {
+  color: inherit;
+  font-size: 1rem;
+}
+
+/* Focus is drawn around the entire search field, including its icon. */
+.tools input[type='search']:focus-visible {
+  outline: none;
+}
+
+.tools form a {
+  border: 0;
+  color: var(--az-quiet);
+  background-color: transparent;
+}
+
+.tools form a:hover {
+  background-color: var(--color-brand-50);
+  color: var(--color-brand-700);
+}
+
+.shortcuts {
+  display: flex;
+  gap: 1.25rem;
+  overflow-x: auto;
+  margin: .5rem calc(-1 * var(--az-gutter)) -.5rem;
+  padding-inline: var(--az-gutter);
+  scrollbar-width: thin;
+}
+
+.shortcuts a,
+.listingAction {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: .45rem;
+  min-height: 2.75rem;
+  font-size: .875rem;
+  font-weight: 550;
+  color: #544c42;
+  text-underline-offset: .25em;
+}
+
+.tools .shortcuts a:focus-visible {
+  outline-offset: -2px;
+}
+
+.shortcuts svg, .listingAction {
+  color: var(--color-brand-600);
+}
+
+.shortcuts a:hover,
+.listingAction:hover {
+  color: var(--color-brand-700);
+  text-decoration: underline;
+}
+
+.results {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.empty {
+  overflow-wrap: anywhere;
+  max-width: 48rem;
+  padding: clamp(1.25rem, 5vw, 3.5rem) 0;
+  margin: auto;
+  text-align: center;
+}
+
+.empty h2 {
+  font: 600 clamp(1.5rem, 2.5vw, 2rem)/1.25 var(--az-serif, var(--font-display));
+}
+
+.pages {
+  display: flex;
+  align-items: center;
+  gap: .25rem;
+  font-weight: 550;
+  font-size: .875rem;
+}
+
+.pages :is(a, span) {
+  display: grid;
+  place-items: center;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  border-radius: .625rem;
+  transition: background-color .16s;
+}
+
+.pages span {
+  color: #aaa39b;
+}
+
+.pages a:hover {
+  background: var(--color-brand-50);
+  color: var(--color-brand-700);
+}
+
+.pages a[aria-current] {
+  color: white;
+  background: var(--color-brand-600);
+}
+
+@media (max-width: 29rem) {
+  .shortcuts {
+    justify-content: space-between;
+    gap: .5rem;
+  }
+
+  .shortcuts svg {
+    display: none;
+  }
+}
+
+@media (min-width: 40rem) {
+  .tools form > div:has(input) {
+    min-height: 3.125rem;
+  }
+
+  .tools form > div:has(input) button[type='submit'] {
+    padding-inline: 2rem;
+    font-size: .9375rem;
+  }
+
+  .shortcuts {
+    gap: 1.625rem;
+    flex-wrap: wrap;
+    margin-inline: 0;
+    padding-inline: 0;
+  }
+}
+
+@media (min-width: 64rem) {
+  .tools form {
+    grid-template-columns: auto minmax(0, 1fr);
+    row-gap: 1.5rem;
+  }
+}

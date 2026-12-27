@@ -58,6 +58,18 @@ const listings: Business[] = [
 const slugsFor = (query: string) => filterBusinessesBySearch(listings, query, context).map((business) => business.slug);
 
 describe('Chinese search (#545)', () => {
+  it('connects the bilingual dim sum shortcut to dining listings that mention it', () => {
+    const restaurants = [
+      listing({ slug: 'palace', description: { en: 'Weekend dim sum' } }),
+      listing({ slug: 'garden', description: { en: 'Lunch', zh: '港式點心' } }),
+      listing({ slug: 'tea-shop', categorySlug: 'shopping', description: { en: 'Dim sum supplies' } }),
+      listing({ slug: 'noodles' }),
+    ];
+    for (const term of ['港式點心', 'Dim sum']) {
+      expect(filterBusinessesBySearch(restaurants, term, context).map(item => item.slug)).toEqual(['palace', 'garden']);
+    }
+  });
+
   it('finds listings for the Chinese words readers type, on English-only listings', () => {
     expect(slugsFor('醫生')).toEqual(['family-md', 'smile-dds', 'gilbert-dentist']);
     expect(slugsFor('醫師')).toEqual(['family-md', 'smile-dds', 'gilbert-dentist']);

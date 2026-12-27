@@ -1,4 +1,4 @@
-import { ExternalLink, Navigation, Phone } from 'lucide-react';
+import { ChevronRight, ExternalLink, Navigation, Phone } from 'lucide-react';
 import { useId } from 'react';
 
 import { CategoryIcon } from '@/components/CategoryIcon';
@@ -9,13 +9,14 @@ import { getBusinessDirectionsUrl, getBusinessMenuUrl } from '@/lib/business-dis
 import { getBusinessCategories } from '@/lib/content';
 import { getDirectoryAiReplacementCardObjectPosition, isIllustrationImageUrl } from '@/lib/directory-ai-replacements';
 import { isMostPopularDirectoryBusiness } from '@/lib/directory-highlights';
-import { descriptiveImageAlt, t } from '@/lib/i18n';
+import { descriptiveImageAlt, localeLangAttribute, t } from '@/lib/i18n';
 import { directoryLanguageNote, getListingTrustLevel } from '@/lib/listing-trust';
 import { getLocalizedCityName } from '@/lib/metro-categories';
 import { phoneHref } from '@/lib/phone';
 import { withLocale } from '@/lib/routing';
 import { defaultSiteProfile } from '@/lib/site-config';
 import type { Business, BusinessCategory, Locale } from '@/lib/types';
+import styles from './BusinessCard.module.css';
 
 type BusinessCardProps = {
   business: Business;
@@ -55,10 +56,17 @@ export function BusinessCard({
   const headingId = useId();
   const category = providedCategory ?? getBusinessCategories().find((item) => item.slug === business.categorySlug);
   const detailHref = withLocale(locale, `/business/${business.slug}`);
-  const name = t(business.name, locale);
+  // Some Arizona records already contain both names in their Chinese
+  // field. Split that exact pair so each language is only printed once.
+  const names = business.name;
+  const prefix = `${names.en} / `;
+  const chineseName = (stateLabel === 'AZ' || stateLabel === 'Arizona') && names.zh?.startsWith(prefix)
+    ? names.zh.slice(prefix.length).trim() || names.zh
+    : names.zh;
+  const name = t({ en: names.en, zh: chineseName }, locale);
   // On Chinese pages the Chinese name leads and the English name follows, and
   // the other way round on English pages; one line when both are the same.
-  const otherName = (locale === 'zh' ? business.name.en : business.name.zh)?.trim();
+  const otherName = (locale === 'zh' ? names.en : chineseName)?.trim();
   const showOtherName = Boolean(otherName) && otherName !== name.trim();
   const candidatePhoto = imageUrlOverride === undefined ? business.heroImage : imageUrlOverride;
   const photo = candidatePhoto && !isIllustrationImageUrl(candidatePhoto) ? candidatePhoto : undefined;
@@ -93,7 +101,7 @@ export function BusinessCard({
     'relative z-10 inline-flex min-h-11 items-center gap-1.5 rounded-[12px] border border-[#dfd0c0] bg-white px-3 py-1.5 text-sm font-semibold text-[#5f4c40] transition-colors hover:border-brand-200 hover:text-brand-700';
 
   return (
-    <article data-contact-business={business.slug} className="group relative flex min-w-0 flex-col gap-3 [overflow-wrap:anywhere] rounded-[18px] border border-[#e3d3c2] bg-[#fffdfa] p-4 shadow-[0_20px_48px_-44px_rgba(74,49,27,0.54)] transition-colors hover:border-brand-200">
+    <article data-contact-business={business.slug} className={`${styles.card} group relative flex min-w-0 flex-col gap-3 [overflow-wrap:anywhere] rounded-[18px] border border-[#e3d3c2] bg-[#fffdfa] p-4 shadow-[0_20px_48px_-44px_rgba(74,49,27,0.54)] transition-colors hover:border-brand-200`}>
       <div className="flex items-start gap-3">
         {photo ? (
           <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-[14px] bg-[#eadccb] sm:h-20 sm:w-20">
@@ -112,7 +120,7 @@ export function BusinessCard({
           <span
             aria-hidden="true"
             data-testid="business-card-icon"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#f2e6d9] text-brand-700"
+            className={`${styles.icon} flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#f2e6d9] text-brand-700`}
           >
             <CategoryIcon icon={category?.icon ?? 'briefcase'} className="h-5 w-5" />
           </span>
@@ -130,9 +138,14 @@ export function BusinessCard({
               {name}
             </TrackedLink>
           </h3>
-          {showOtherName ? <p className="truncate text-sm text-[#7b685c]">{otherName}</p> : null}
-          {placeLine ? <p className="mt-0.5 text-[13px] text-[#786153]">{placeLine}</p> : null}
+          {showOtherName ? (
+            <p lang={localeLangAttribute(locale === 'zh' ? 'en' : 'zh')} className={`${styles.translation} truncate text-sm text-[#7b685c]`}>
+              {otherName}
+            </p>
+          ) : null}
+          {placeLine ? <p className={`${styles.place} mt-0.5 text-[13px] text-[#786153]`}>{placeLine}</p> : null}
         </div>
+        <ChevronRight size={19} aria-hidden="true" className={`${styles.arrow} hidden shrink-0`} />
       </div>
 
       {hasBadges ? (
@@ -154,7 +167,7 @@ export function BusinessCard({
       ) : description ? <p className="line-clamp-2 text-sm leading-6 text-[#625044]">{description}</p> : null}
 
       {phoneLink || directionsHref || menuHref || websiteHref ? (
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2" data-listing-actions>
           {phoneLink ? (
             <a href={phoneLink} data-contact-action="call" aria-describedby={headingId} className={actionClassName}>
               <Phone className="h-3.5 w-3.5" aria-hidden="true" />
@@ -168,7 +181,7 @@ export function BusinessCard({
             </a>
           ) : null}
           {menuHref ? (
-            <a href={menuHref} target="_blank" rel="noreferrer" className={actionClassName}>
+            <a href={menuHref} aria-describedby={headingId} target="_blank" rel="noreferrer" className={actionClassName}>
               <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
               {locale === 'zh' ? '菜單' : 'Menu'}
             </a>

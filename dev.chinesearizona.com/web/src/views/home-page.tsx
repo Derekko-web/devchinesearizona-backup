@@ -10,7 +10,7 @@ import {
 import { getImageProps } from 'next/image';
 import Link from 'next/link';
 
-import { LocalGuideLinks } from '@/components/LocalGuideLinks';
+import { ArizonaHome } from './arizona-home';
 import { CategoryIcon } from '@/components/CategoryIcon';
 import { getLocalizedNewsArticlePath, getLocalizedNewsPath } from '@/lib/arizona-news';
 import { canServeArizonaOnlyContent } from '@/lib/arizona-only-routes';
@@ -498,6 +498,39 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
       return { card: current, listing, photo, score: featuredCardScore(listing, photo), index };
     })
     .sort((a, b) => b.score - a.score || a.index - b.index);
+  if (canShowArizonaOnlyLinks) {
+    return (
+      <>
+        <JsonLd data={buildHomeJsonLd(site, locale)} />
+        <ArizonaHome
+          site={site}
+          locale={locale}
+          listings={directoryListings}
+          categories={linkedCategories}
+          landscape={<img {...foregroundProps} alt={foregroundAlt} loading="lazy" />}
+          featured={featuredCards.length ? featuredCards.map(({ card, listing, photo }) => (
+            <FeaturedBusinessCard key={card.slug} card={card} locale={locale}
+              trustLevel={listing ? getListingTrustLevel(listing) : undefined} photoUrl={photo}
+              icon={(listing && iconBySlug.get(listing.categorySlug)) ?? 'briefcase'} />
+          )) : null}
+          news={showNews && (
+            <section className="border-t border-[#e7e1d8] py-9">
+              <HomeSectionHeading
+                title={copy(locale, 'News & Community', '新聞與社區')}
+                subtitle={oppositeCopy(locale, 'News & Community', '新聞與社區')}
+                href={getLocalizedNewsPath(locale, site)}
+                hrefLabel={copy(locale, 'View all', '查看全部')}
+              />
+              <div className="mt-5 grid gap-4 md:grid-cols-3">
+                {storyCards.map(story => <StoryCard key={story.href} story={story} />)}
+              </div>
+            </section>
+          )}
+        />
+      </>
+    );
+  }
+
   const popularCategories = popularSearchSlugs
     .map((slug) => categoryBySlug.get(slug))
     .filter((category): category is BusinessCategory => category !== undefined && linkedCategories.has(category.slug));
@@ -629,12 +662,6 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
                 </div>
               </div>
 
-              {canShowArizonaOnlyLinks ? (
-                <div className="mt-5 border-y border-[#e4d5c5] py-2 sm:hidden">
-                  <LocalGuideLinks locale={locale} />
-                </div>
-              ) : null}
-
               <div className="mt-5 grid gap-3 sm:grid-cols-3 sm:divide-x sm:divide-[#e7d8ca]">
                 <div className="flex items-start gap-3 sm:pr-3">
                   <ListedBusinessIcon className="h-14 w-14 flex-shrink-0" />
@@ -722,12 +749,6 @@ export async function HomePageView({ locale, site = defaultSiteProfile }: HomePa
             </div>
           </div>
         </section>
-
-        {canShowArizonaOnlyLinks ? (
-          <div className="hidden border-b border-[#dccbbb] bg-[#fffaf3] px-4 py-3 sm:block">
-            <LocalGuideLinks locale={locale} />
-          </div>
-        ) : null}
 
         <section className="overflow-hidden border-b border-[#dccbbb] bg-[#fcf8f1]">
           <div className="grid xl:grid-cols-[1.24fr_0.86fr]">

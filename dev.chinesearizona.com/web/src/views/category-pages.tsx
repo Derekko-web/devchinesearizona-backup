@@ -1,4 +1,4 @@
-import { Building2, ChevronRight } from 'lucide-react';
+import { Building2, ChevronDown, ChevronRight, MapPin, Search } from 'lucide-react';
 import Link from 'next/link';
 
 import { EmptyState } from '@/components/EmptyState';
@@ -46,6 +46,7 @@ import {
   DirectoryListingCard,
   sectionContainer,
 } from '@/views/site-page-shared';
+import styles from './category-pages.module.css';
 
 function DirectorySponsoredDisclosure({ locale }: { locale: Locale }) {
   return (
@@ -65,6 +66,15 @@ function DirectorySponsoredDisclosure({ locale }: { locale: Locale }) {
 
 function localeCanonicalPath(locale: Locale, path: string): string {
   return locale === 'zh' ? withLocale('zh', path) : path;
+}
+
+function CategorySearchLink({ locale, category, city }: { locale: Locale; category: string; city?: string }) {
+  return (
+    <Link href={buildDirectoryHref(locale, { category, city })} className={styles.search}>
+      <Search aria-hidden="true" size={17} />
+      {locale === 'zh' ? '搜尋與篩選' : 'Search & filter'}
+    </Link>
+  );
 }
 
 function CategoryCityFilters({
@@ -90,15 +100,17 @@ function CategoryCityFilters({
     }`;
   const countClassName = (active: boolean) => `text-xs font-medium ${active ? 'text-white' : 'text-[#705e52]'}`;
   const slug = summary.category.slug;
-
-  return (
-    <nav aria-label={locale === 'zh' ? '依城市篩選' : 'Filter by city'} className="flex flex-wrap gap-2">
+  const allCities = locale === 'zh' ? '全部城市' : 'All cities';
+  const filterLabel = locale === 'zh' ? '依城市篩選' : 'Filter by city';
+  const activeCity = summary.cities.find((city) => city.slug === activeCitySlug);
+  const links = (
+    <nav aria-label={filterLabel} className={site.key === 'arizona' ? styles.choices : 'flex flex-wrap gap-2'}>
       <Link
         href={withLocale(locale, metroCategoryPath(slug))}
         aria-current={activeCitySlug ? undefined : 'page'}
         className={chipClassName(!activeCitySlug)}
       >
-        {locale === 'zh' ? '全部城市' : 'All cities'}
+        {allCities}
         <span className={countClassName(!activeCitySlug)}>{summary.count}</span>
       </Link>
       {summary.cities.map((city) => {
@@ -116,6 +128,25 @@ function CategoryCityFilters({
         );
       })}
     </nav>
+  );
+
+  if (site.key !== 'arizona') return links;
+
+  // Keep the current choice visible without requiring a horizontal swipe. The
+  // full list is made of normal, localized links and works without JavaScript.
+  return (
+    <div className={styles.tools}>
+      <details key={`${slug}-${activeCitySlug ?? 'all'}`}>
+        <summary>
+          <MapPin size={17} aria-hidden="true" />
+          <span className="sr-only">{filterLabel} </span>
+          {activeCity ? getLocalizedCityName(activeCity.city, site, locale) : allCities}
+          <ChevronDown size={17} aria-hidden="true" />
+        </summary>
+        {links}
+      </details>
+      <CategorySearchLink locale={locale} category={slug} city={activeCity?.city} />
+    </div>
   );
 }
 
@@ -186,7 +217,7 @@ function CategoryBreadcrumb({
               {item.label}
             </Link>
           ) : (
-            <span className="text-[#2c2722]">{item.label}</span>
+            <span className="text-[#2c2722]" aria-current="page">{item.label}</span>
           )}
         </span>
       ))}
@@ -343,7 +374,8 @@ export async function MetroCategoryPageView({
   // From ?page=; 24 listings per page (#619).
   page?: number;
 }) {
-  const readOnly = site.key === 'arizona' && (isReadOnlyDirectory() || isPublicIntakeOnly());
+  const isArizona = site.key === 'arizona';
+  const readOnly = isArizona && (isReadOnlyDirectory() || isPublicIntakeOnly());
   if (!hasLiveDirectoryData(site)) {
     return null;
   }
@@ -398,11 +430,11 @@ export async function MetroCategoryPageView({
   ];
 
   return (
-    <div className="flex-grow overflow-x-hidden bg-transparent text-[#261b15]">
+    <div className={isArizona ? styles.page : 'flex-grow overflow-x-hidden bg-transparent text-[#261b15]'}>
       <JsonLd data={jsonLd} />
 
-      <section className="bg-[#fcf8f1]">
-        <div className="mx-auto max-w-7xl space-y-5 px-4 py-7 sm:px-6 sm:py-8 lg:px-8">
+      <section className={isArizona ? styles.header : 'bg-[#fcf8f1]'}>
+        <div className={isArizona ? 'az-wrap' : 'mx-auto max-w-7xl space-y-5 px-4 py-7 sm:px-6 sm:py-8 lg:px-8'}>
           <CategoryBreadcrumb
             locale={locale}
             items={[
@@ -412,10 +444,10 @@ export async function MetroCategoryPageView({
             ]}
           />
 
-          <div className="max-w-4xl">
+          <div className={isArizona ? styles.intro : 'max-w-4xl'}>
             <h1
               className="text-[2.6rem] font-black leading-[0.95] tracking-tight text-[#2c2019] sm:text-[3.4rem] [font-family:var(--font-display)]"
-              style={{ WebkitTextStroke: '0.35px rgba(44, 32, 25, 0.42)' }}
+              style={isArizona ? undefined : { WebkitTextStroke: '0.35px rgba(44, 32, 25, 0.42)' }}
             >
               {title}
             </h1>
@@ -425,7 +457,7 @@ export async function MetroCategoryPageView({
             <p className="mt-4 max-w-3xl text-base leading-7 text-[#665247]">
               {getMetroCategoryIntro(categoryRecord, site, locale)}
             </p>
-            <p className="mt-3 text-sm font-semibold text-[#30231c]">{formatListingCountLine(summary, locale)}</p>
+            {!isArizona ? <p className="mt-3 text-sm font-semibold text-[#30231c]">{formatListingCountLine(summary, locale)}</p> : null}
           </div>
 
           <CategoryCityFilters locale={locale} site={site} summary={summary} />
@@ -451,8 +483,9 @@ export async function MetroCategoryPageView({
         </div>
       </section>
 
-      <section className="border-b border-[#dccbbb] bg-[#fcf8f1]">
-        <div className="mx-auto max-w-7xl space-y-6 px-4 pb-10 sm:px-6 lg:px-8">
+      <section className={isArizona ? styles.results : 'border-b border-[#dccbbb] bg-[#fcf8f1]'}>
+        <div className={isArizona ? 'az-wrap space-y-6 pb-10' : 'mx-auto max-w-7xl space-y-6 px-4 pb-10 sm:px-6 lg:px-8'}>
+          {isArizona ? <p className={styles.count}>{formatListingCountLine(summary, locale)}</p> : null}
           {sponsored.length > 0 && listingPage.currentPage === 1 ? (
             <SponsoredCategorySpots
               locale={locale}
@@ -463,8 +496,8 @@ export async function MetroCategoryPageView({
             />
           ) : null}
 
-          <div className="space-y-4">
-            <h2 className="text-2xl font-semibold text-[#2c2722]">
+          <div className={isArizona ? styles.list : 'space-y-4'}>
+            <h2 className={isArizona && !sponsored.length ? 'sr-only' : 'text-2xl font-semibold text-[#2c2722]'}>
               {locale === 'zh' ? `全部${heading}` : `All ${heading}`}
             </h2>
             {organic.length === 0 ? (
@@ -504,7 +537,7 @@ export async function MetroCategoryPageView({
 
           <ListingPager locale={locale} page={listingPage} basePath={pagePath} />
 
-          <div className="flex flex-wrap items-center justify-between gap-4 rounded-[22px] border border-[#e1d0bd] bg-[#fffaf3] px-4 py-4 text-sm text-[#6d584c]">
+          <div className={isArizona ? styles.links : 'flex flex-wrap items-center justify-between gap-4 rounded-[22px] border border-[#e1d0bd] bg-[#fffaf3] px-4 py-4 text-sm text-[#6d584c]'}>
             {!readOnly && <p>
               {locale === 'zh'
                 ? '知道這裡還少了哪家商家？歡迎新增或認領。'
@@ -569,7 +602,8 @@ export async function CityCategoryPageView({
   // From ?page=; 24 listings per page (#619).
   page?: number;
 }) {
-  const readOnly = site.key === 'arizona' && (isReadOnlyDirectory() || isPublicIntakeOnly());
+  const isArizona = site.key === 'arizona';
+  const readOnly = isArizona && (isReadOnlyDirectory() || isPublicIntakeOnly());
   if (!hasLiveDirectoryData(site)) {
     return null;
   }
@@ -628,15 +662,15 @@ export async function CityCategoryPageView({
     },
   ];
 
-  return sectionContainer(
-    <div className="space-y-8 py-12">
+  const content = (
+    <div className={isArizona ? `${styles.page} ${styles.city} az-wrap` : 'space-y-8 py-12'}>
       <JsonLd data={jsonLd} />
-      <div className="max-w-3xl space-y-3">
+      <div className={isArizona ? styles.intro : 'max-w-3xl space-y-3'}>
         <CategoryBreadcrumb
           locale={locale}
           items={[
             { label: locale === 'zh' ? '華人商家' : 'Chinese Businesses', href: withLocale(locale, '/business') },
-            { label: metroTitle, href: withLocale(locale, metroCategoryPath(categoryRecord.slug)) },
+            { label: isArizona ? getMetroCategoryHeading(categoryRecord, locale) : metroTitle, href: withLocale(locale, metroCategoryPath(categoryRecord.slug)) },
             { label: cityLabel },
           ]}
         />
@@ -648,8 +682,9 @@ export async function CityCategoryPageView({
 
       <CategoryCityFilters locale={locale} site={site} summary={summary} activeCitySlug={resolvedCity?.slug} />
 
-      <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
-        <div className="text-sm text-slate-600">
+      {isArizona ? <h2 className="sr-only">{locale === 'zh' ? '商家列表' : 'Business listings'}</h2> : null}
+      <div className={isArizona ? styles.count : 'rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3'}>
+        <div className={isArizona ? undefined : 'text-sm text-slate-600'}>
           {listingPage.totalPages > 1
             ? locale === 'zh'
               ? `顯示 ${listingPage.firstNumber}-${listingPage.lastNumber}，共 ${listings.length} 筆符合這個城市與分類的公開商家。`
@@ -677,7 +712,7 @@ export async function CityCategoryPageView({
           }
         />
       ) : groupChineseSpeaking ? (
-        <div className="space-y-8">
+        <div className={isArizona ? styles.list : 'space-y-8'}>
           <ChineseSpeakingListingGroups
             locale={locale}
             site={site}
@@ -688,7 +723,7 @@ export async function CityCategoryPageView({
           />
         </div>
       ) : (
-        <div className="space-y-4">
+        <div className={isArizona ? styles.list : 'space-y-4'}>
           {listingPage.items.map((business) => (
             <DirectoryListingCard
               key={business.id}
@@ -708,6 +743,7 @@ export async function CityCategoryPageView({
       {!readOnly && <AdvertiseInCategoryLink locale={locale} />}
     </div>
   );
+  return isArizona ? content : sectionContainer(content);
 }
 
 // One profession across the metro, e.g. dentists (#533). Built only with 3+
@@ -728,7 +764,8 @@ export async function ProfessionPageView({
   // From ?page=; 24 listings per page (#619).
   page?: number;
 }) {
-  const readOnly = site.key === 'arizona' && (isReadOnlyDirectory() || isPublicIntakeOnly());
+  const isArizona = site.key === 'arizona';
+  const readOnly = isArizona && (isReadOnlyDirectory() || isPublicIntakeOnly());
   const data = await getProfessionPageData(category, profession, site);
   if (!data) {
     return null;
@@ -799,11 +836,11 @@ export async function ProfessionPageView({
     ));
 
   return (
-    <div className="flex-grow overflow-x-hidden bg-transparent text-[#261b15]" data-profession={definition.value}>
+    <div className={isArizona ? styles.page : 'flex-grow overflow-x-hidden bg-transparent text-[#261b15]'} data-profession={definition.value}>
       <JsonLd data={jsonLd} />
 
-      <section className="bg-[#fcf8f1]">
-        <div className="mx-auto max-w-7xl space-y-5 px-4 py-7 sm:px-6 sm:py-8 lg:px-8">
+      <section className={isArizona ? styles.header : 'bg-[#fcf8f1]'}>
+        <div className={isArizona ? 'az-wrap' : 'mx-auto max-w-7xl space-y-5 px-4 py-7 sm:px-6 sm:py-8 lg:px-8'}>
           <CategoryBreadcrumb
             locale={locale}
             items={[
@@ -813,20 +850,25 @@ export async function ProfessionPageView({
               { label: t(definition.label, locale) },
             ]}
           />
-          <div className="max-w-3xl space-y-3">
+          <div className={isArizona ? styles.intro : 'max-w-3xl space-y-3'}>
             <h1 className="text-[2.4rem] font-black leading-[0.95] tracking-tight text-[#2c2019] sm:text-[3.2rem] [font-family:var(--font-display)]">
               {title}
             </h1>
-            <p className="text-base leading-7 text-[#665247]">{description}</p>
+            <p className="text-base leading-7 text-[#665247]">
+              {/* The metadata description starts by repeating the profession and metro from the heading. */}
+              {isArizona ? description.replace(/^[^:：]+[:：]\s*/, '') : description}
+            </p>
+            {isArizona ? <CategorySearchLink locale={locale} category={categoryRecord.slug} /> : null}
             {showSponsored ? <DirectorySponsoredDisclosure locale={locale} /> : null}
           </div>
         </div>
       </section>
 
-      <section className="border-b border-[#dccbbb] bg-[#fcf8f1]">
-        <div className="mx-auto max-w-7xl space-y-6 px-4 pb-10 sm:px-6 lg:px-8">
-          {showSponsored ? <div className="space-y-4">{renderCards(sponsored)}</div> : null}
-          <div className="space-y-4">
+      <section className={isArizona ? styles.results : 'border-b border-[#dccbbb] bg-[#fcf8f1]'}>
+        <div className={isArizona ? 'az-wrap space-y-6 pb-10' : 'mx-auto max-w-7xl space-y-6 px-4 pb-10 sm:px-6 lg:px-8'}>
+          {isArizona ? <h2 className="sr-only">{locale === 'zh' ? '商家列表' : 'Business listings'}</h2> : null}
+          {showSponsored ? <div className={isArizona ? styles.list : 'space-y-4'}>{renderCards(sponsored)}</div> : null}
+          <div className={isArizona ? styles.list : 'space-y-4'}>
             {chineseSpeaking ? (
               <ChineseSpeakingListingGroups
                 locale={locale}
@@ -844,7 +886,7 @@ export async function ProfessionPageView({
 
           <ListingPager locale={locale} page={listingPage} basePath={pagePath} />
 
-          <div className="flex flex-wrap items-center justify-between gap-4 rounded-[22px] border border-[#e1d0bd] bg-[#fffaf3] px-4 py-4 text-sm text-[#6d584c]">
+          <div className={isArizona ? styles.links : 'flex flex-wrap items-center justify-between gap-4 rounded-[22px] border border-[#e1d0bd] bg-[#fffaf3] px-4 py-4 text-sm text-[#6d584c]'}>
             {!readOnly && <p>
               {locale === 'zh'
                 ? '是這裡的業者，或知道還少了哪一家？歡迎新增或免費認領。'

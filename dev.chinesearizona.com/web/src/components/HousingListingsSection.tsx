@@ -584,7 +584,7 @@ export function HousingListingsSection({ locale, regions }: HousingListingsSecti
   return (
     <section className="space-y-7">
       <div className="grid gap-8 lg:grid-cols-[280px_minmax(0,1fr)] xl:grid-cols-[280px_minmax(0,1fr)_360px]">
-        <aside className="space-y-7">
+        <div className="space-y-7">
           <div className="space-y-4">
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.2em] text-brand-700">
               <Building2 className="h-4 w-4" aria-hidden="true" />
@@ -604,17 +604,17 @@ export function HousingListingsSection({ locale, regions }: HousingListingsSecti
                 {liveListingsEnabled
                   ? locale === 'zh'
                     ? '用區域、城市、價格帶與代表性房源快速建立方向，再進入完整城市搜尋。'
-                    : 'Use metro slices, city rhythm, price bands, and representative listings to orient the housing search before opening the full city view.'
+                    : 'Choose an area and a city to compare prices and sample listings.'
                   : locale === 'zh'
-                    ? '用區域、城市節奏與生活圈位置快速建立方向，再進入完整城市搜尋。'
-                    : 'Use metro slices, city rhythm, and community anchors to orient the housing search before opening the full city view.'}
+                    ? '選擇區域和城市，看看附近的地標與目前的房源。'
+                    : 'Pick an area and a city to see nearby landmarks and current homes.'}
               </p>
             </div>
           </div>
 
           <div className="space-y-2">
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#806c5f]">
-              {locale === 'zh' ? '先選區域' : 'Choose a metro'}
+              {locale === 'zh' ? '先選區域' : 'Choose an area'}
             </p>
             <div className="space-y-1">
               {availableGroups.map((group) => {
@@ -624,6 +624,7 @@ export function HousingListingsSection({ locale, regions }: HousingListingsSecti
                   <button
                     key={group}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => {
                       const nextRegion = regions.find((region) => region.metroGroup === group);
                       if (nextRegion) {
@@ -653,9 +654,9 @@ export function HousingListingsSection({ locale, regions }: HousingListingsSecti
                 ? `涵蓋 ${regions.length} 個城市。地圖是示意圖，用來比較生活圈；目前的房源請點各城市的連結查看。`
                 : `${regions.length} cities covered. The map is a sketch for comparing areas; open each city's link for current homes.`}
           </p>
-        </aside>
+        </div>
 
-        <div className="space-y-6 border-l border-[#decbb8] pl-6">
+        <div className="min-w-0 space-y-6 lg:border-l lg:border-[#decbb8] lg:pl-6">
           <div className="space-y-3">
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#806c5f]">
               {locale === 'zh' ? '再選城市' : 'Then choose a city'}
@@ -668,6 +669,7 @@ export function HousingListingsSection({ locale, regions }: HousingListingsSecti
                   <button
                     key={region.id}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => setSelectedRegionId(region.id)}
                     className={
                       active
@@ -805,7 +807,7 @@ export function HousingListingsSection({ locale, regions }: HousingListingsSecti
           )}
         </div>
 
-        <aside className="space-y-5 border-l border-[#decbb8] pl-6">
+        <div className="space-y-5 xl:border-l xl:border-[#decbb8] xl:pl-6">
           <GreaterPhoenixMap locale={locale} regions={regions} selectedRegion={selectedRegion} />
 
           {liveListingsEnabled ? (
@@ -876,7 +878,7 @@ export function HousingListingsSection({ locale, regions }: HousingListingsSecti
               </div>
             </div>
           )}
-        </aside>
+        </div>
       </div>
 
       {liveListingsEnabled && !hasListings ? (

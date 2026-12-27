@@ -85,6 +85,13 @@ describe('business cards (#603)', () => {
     expect(same.match(/Hedy Li/g)).toHaveLength(1);
   });
 
+  it.each(['en', 'zh'] as const)('prints a combined Arizona name once per language in %s', async (locale) => {
+    const html = await card(listing({ name: { en: 'Lotus Kitchen', zh: 'Lotus Kitchen / 蓮花小館' } }), locale);
+    expect(html.match(/Lotus Kitchen/g)).toHaveLength(1);
+    expect(html.match(/蓮花小館/g)).toHaveLength(1);
+    expect(html.indexOf('Lotus Kitchen') < html.indexOf('蓮花小館')).toBe(locale === 'en');
+  });
+
   it('opens the listing from the whole card, offers Call / Directions / Website, and drops the footer row', async () => {
     const html = await card(listing());
     expect(html).toContain('href="/business/lotus-kitchen"');

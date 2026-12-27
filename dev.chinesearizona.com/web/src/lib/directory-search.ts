@@ -279,6 +279,12 @@ const SEARCH_CONCEPTS: SearchConcept[] = [
       !business.searchAliases.some((word) => word.toLowerCase() === 'supermarket'),
   },
   {
+    terms: ['港式點心', '飲茶', '早茶', 'dim sum', 'dimsum'],
+    categories: ['dining'],
+    requires: (business, listing) => business.categorySlug === 'dining' &&
+      /\bdim[ -]?sum\b|港式點心|飲茶|早茶/.test(listing.all.text),
+  },
+  {
     terms: ['火鍋', '涮涮鍋', '麻辣鍋', '麻辣火鍋', 'hot pot', 'hotpot', 'shabu'],
     categories: ['dining'],
     keywords: ['hot pot', 'hotpot', 'shabu', '火鍋', '涮涮鍋', '麻辣鍋'],

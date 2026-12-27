@@ -1,0 +1,157 @@
+[data-site="arizona"] .card {
+  gap: .6875rem;
+  padding: 1rem 1rem .375rem;
+  border-radius: .875rem;
+  border-color: var(--az-line);
+  background: #fff;
+  box-shadow: none;
+  container-type: inline-size;
+  transition: border-color .18s, box-shadow .18s;
+}
+
+[data-site="arizona"] .card:hover {
+  border-color: #d9bcad;
+  box-shadow: 0 .25rem 1rem rgb(86 62 39 / 6%);
+}
+
+[data-site="arizona"] .card h3 {
+  color: var(--az-ink);
+  font-size: 1.125rem;
+  font-weight: 650;
+  line-height: 1.32;
+  letter-spacing: -.02em;
+}
+
+[data-site="arizona"] .card h3 a::after {
+  border-radius: .875rem;
+}
+
+[data-site="arizona"] .card h3 a:focus-visible {
+  outline: none;
+}
+
+[data-site="arizona"] .card h3 a:focus-visible::after {
+  outline: 2px solid var(--color-brand-600);
+  outline-offset: 2px;
+}
+
+[data-site="arizona"] .icon {
+  color: var(--color-brand-600);
+  background: #faf1e6;
+  border-radius: .75rem;
+  width: 2.875rem;
+  height: 2.875rem;
+}
+
+[data-site="arizona"] .icon svg {
+  width: 1.375rem;
+  height: 1.375rem;
+  stroke-width: 1.7;
+}
+
+[data-site="arizona"] .translation {
+  color: #6c665e;
+  white-space: normal;
+}
+
+[data-site="arizona"] .place {
+  color: #625a52;
+  font-size: .875rem;
+}
+
+[data-site="arizona"] .arrow {
+  display: block;
+  margin-top: .25rem;
+  color: #80766b;
+  transition: transform .18s, color .18s;
+  pointer-events: none;
+}
+
+[data-site="arizona"] .card:hover .arrow {
+  color: var(--color-brand-600);
+  transform: translateX(2px);
+}
+
+[data-site="arizona"] .card > p {
+  color: #554f48;
+  line-height: 1.55;
+}
+
+/* Preserve the meaning of the listing badges while keeping the longer
+   language note readable at narrow widths. */
+[data-site="arizona"] .card > div > span:not(.icon) {
+  border-radius: .375rem;
+  line-height: 1.45;
+}
+
+[data-site="arizona"] .card > div > :global(.bg-blue-50) {
+  color: #356255;
+  background: #eff6f1;
+}
+
+[data-site="arizona"] .card [data-listing-actions] {
+  margin-top: auto;
+  padding-top: .25rem;
+  border-top: 1px solid var(--az-line);
+  gap: .125rem .875rem;
+}
+
+[data-site="arizona"] .card [data-listing-actions] a {
+  border: none;
+  border-radius: .5rem;
+  padding-inline: .125rem;
+  font-size: .875rem;
+  font-weight: 550;
+  color: #484039;
+}
+
+[data-site="arizona"] .card [data-listing-actions] svg {
+  color: var(--color-brand-600);
+  width: 1rem;
+  height: 1rem;
+  stroke-width: 1.8;
+}
+
+[data-site="arizona"] .card [data-listing-actions] a:hover {
+  color: var(--color-brand-700);
+  text-decoration: underline;
+  text-underline-offset: .25em;
+}
+
+@container (min-width: 26rem) {
+  [data-site="arizona"] .card h3 {
+    font-size: 1.25rem;
+    display: inline;
+    margin-inline-end: .625rem;
+  }
+
+  [data-site="arizona"] .translation {
+    display: inline;
+  }
+
+  [data-site="arizona"] .card [data-listing-actions] {
+    column-gap: 1.625rem;
+  }
+}
+
+@container (max-width: 18rem) {
+  [data-site="arizona"] .card [data-listing-actions] {
+    column-gap: .6875rem;
+  }
+
+  [data-site="arizona"] .card [data-listing-actions] a {
+    font-size: .8125rem;
+    padding-inline: 0;
+  }
+}
+
+@media (min-width: 40rem) {
+  [data-site="arizona"] .card {
+    padding: 1.25rem 1.25rem .5rem;
+    gap: .875rem;
+  }
+
+  [data-site="arizona"] .card > p {
+    font-size: .9375rem;
+  }
+}

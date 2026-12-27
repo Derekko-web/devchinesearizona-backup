@@ -132,6 +132,31 @@ test.describe('directory on a phone', () => {
     await expect(page).toHaveURL(/city=Phoenix/);
     await expect(page.getByRole('button', { name: /篩選\s*1/ })).toBeVisible();
   });
+
+  test('counts pending filters and clears them without a submitted search', async ({ page }) => {
+    await page.goto('/business');
+    const form = page.getByRole('search', { name: 'Search businesses' });
+    const toggle = form.getByRole('button', { name: /Filters/ });
+    await form.getByLabel('Search', { exact: true }).fill('noodles');
+    await toggle.click();
+    const city = form.getByLabel('City');
+    const category = form.getByLabel('Category');
+    const sort = form.getByLabel('Sort');
+    await city.selectOption('Phoenix');
+    await category.selectOption('dining');
+    await sort.selectOption('distance');
+    await sort.press('Escape');
+    await expect(toggle).toBeFocused();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(toggle).toHaveAccessibleName(/Filters\s*3/);
+    await toggle.click();
+    await form.getByRole('link', { name: 'Clear filters' }).click();
+    await expect(form.getByLabel('Search', { exact: true })).toHaveValue('');
+    await expect(city).toHaveValue('');
+    await expect(category).toHaveValue('');
+    await expect(sort).toHaveValue('featured');
+    await expect(toggle).toHaveAccessibleName('Filters');
+  });
 });
 
 test.describe('directory discovery', () => {

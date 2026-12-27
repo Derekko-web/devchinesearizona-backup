@@ -4,6 +4,7 @@ import { Suspense } from 'react';
 import { DirectoryMetricsTracker } from '@/components/directory/DirectoryMetricsTracker';
 import { directoryMetricsEnabled } from '@/lib/directory-metrics.server';
 import '@fontsource-variable/inter/wght.css';
+import '@fontsource-variable/newsreader/wght.css';
 import '@fontsource-variable/noto-sans-tc/wght.css';
 import '@fontsource-variable/cormorant-garamond/wght.css';
 import './globals.css';

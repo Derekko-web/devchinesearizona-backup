@@ -1,3 +1,4 @@
+import styles from './reader-extras.module.css';
 import { ChevronRight, Newspaper } from 'lucide-react';
 import Link from 'next/link';
 
@@ -178,7 +179,7 @@ export async function CommunityRadarPageView({
   ];
 
   return sectionContainer(
-    <div className="py-10 md:py-14">
+    <div className={`${styles.news} py-10 md:py-14`}>
       {/* Page-level heading for search engines and screen readers; the visible layout starts with the topic bar. */}
       <h1 className="sr-only">{siteNewsLabel(site, locale)}</h1>
       <div className={showSidebarAd ? 'grid gap-8 xl:grid-cols-[minmax(0,1fr),320px] xl:items-start' : ''}>
@@ -262,7 +263,7 @@ export async function CommunityRadarPageView({
                         />
                       </div>
                       <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-[#8b6e5d]">
+                        <div className={`${styles.newsMeta} flex flex-wrap items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-[#8b6e5d]`}>
                           <span>{article.radarLane ? radarLaneLabel(article.radarLane, locale) : locale === 'zh' ? '新聞' : 'News'}</span>
                           {article.sourceName ? (
                             <>

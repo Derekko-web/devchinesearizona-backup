@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { ChevronDown, RotateCcw, Search } from 'lucide-react';
-import { useState, type ComponentProps } from 'react';
+import { useRef, useState, type ComponentProps, type ReactNode } from 'react';
 
 import { DirectoryFilterDisclosure } from '@/components/DirectoryFilterDisclosure';
 import { paymentFilterOptions, paymentLabels, spokenLanguageOptions, type PaymentFilter } from '@/lib/business-bilingual';
@@ -11,6 +11,7 @@ import { withLocale } from '@/lib/routing';
 import type { BusinessCategory, Locale, SortOption } from '@/lib/types';
 
 type DirectoryFiltersProps = {
+  heading?: ReactNode;
   locale: Locale;
   categories: BusinessCategory[];
   cities: string[];
@@ -58,6 +59,7 @@ function SelectField({ id, label, name, children, ...selection }: SelectFieldPro
 }
 
 export function DirectoryFilters({
+  heading,
   locale,
   categories,
   cities,
@@ -68,7 +70,11 @@ export function DirectoryFilters({
   values,
 }: DirectoryFiltersProps) {
   const resetHref = withLocale(locale, '/business');
+  const formRef = useRef<HTMLFormElement>(null);
   const [city, setCity] = useState(values.city ?? '');
+  const [category, setCategory] = useState(values.category ?? '');
+  const [language, setLanguage] = useState(values.language ?? '');
+  const [payment, setPayment] = useState<string>(values.payment ?? '');
   const hasPins = (name: string) => Boolean(name) &&
     (mappedCities === undefined || mappedCities.some((entry) => entry.toLowerCase() === name.trim().toLowerCase()));
   const canOrderByMap = hasPins(city);
@@ -86,26 +92,42 @@ export function DirectoryFilters({
 
   // The badge on the phone's Filters button counts the folded-away filters, not the keyword.
   const panelFilterCount =
-    [values.city, values.category, values.language, values.payment].filter(Boolean).length +
-    (values.sort && values.sort !== 'featured' ? 1 : 0);
+    [city, category, language, payment].filter(Boolean).length + (sort !== 'featured' ? 1 : 0);
   const hasActiveFilters = panelFilterCount > 0 || Boolean(values.q?.trim());
+
+  // Visiting the current URL does not remount the form. Clear any edits
+  // even if the reader hasn't submitted their first search yet.
+  function clearDraft() {
+    formRef.current?.reset();
+    setCity('');
+    setCategory('');
+    setLanguage('');
+    setPayment('');
+    setSort('featured');
+  }
 
   // One form for the whole page (#600): the keyword box, then city, category,
   // language, payment and sort. Phones fold the filters behind a button.
   return (
     <form
+      ref={formRef}
       action={resetHref}
       method="get"
       role="search"
       aria-label={locale === 'zh' ? '搜尋商家' : 'Search businesses'}
-      className="rounded-[22px] border border-[#e1d0bd] bg-[#fffaf3] p-3 shadow-[0_24px_54px_-48px_rgba(72,49,27,0.48)] sm:p-4"
+      className={heading ? 'grid items-center gap-y-4 gap-x-8' : 'rounded-[22px] border border-[#e1d0bd] bg-[#fffaf3] p-3 shadow-[0_24px_54px_-48px_rgba(72,49,27,0.48)] sm:p-4'}
     >
+      {heading}
       <DirectoryFilterDisclosure
         label={locale === 'zh' ? '篩選' : 'Filters'}
         activeCount={panelFilterCount}
-        panelClassName={paymentChoices.length
-          ? 'mt-3 grid-cols-2 gap-3 lg:grid-cols-[repeat(5,minmax(0,1fr))_auto] lg:items-end'
-          : 'mt-3 grid-cols-2 gap-3 lg:grid-cols-[repeat(4,minmax(0,1fr))_auto] lg:items-end'}
+        panelClassName={[
+          heading ? 'col-span-full grid-cols-1 sm:grid-cols-2' : 'mt-3 grid-cols-2 lg:items-end',
+          'gap-3',
+          paymentChoices.length
+            ? 'lg:grid-cols-[repeat(5,minmax(0,1fr))_auto]'
+            : 'lg:grid-cols-[repeat(4,minmax(0,1fr))_auto]',
+        ].join(' ')}
         searchField={
           <div className="flex min-w-0 flex-1 items-center rounded-[14px] border border-[#dfd0c0] bg-[#fffdfa] px-0.5 shadow-[0_12px_28px_-24px_rgba(72,49,27,0.5)] focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-100 sm:px-3">
             <Search className="hidden h-4 w-4 shrink-0 text-[#9a8575] sm:block" aria-hidden="true" />
@@ -118,7 +140,9 @@ export function DirectoryFilters({
               type="search"
               defaultValue={values.q}
               enterKeyHint="search"
-              placeholder={locale === 'zh' ? '例：國語牙醫' : 'Mandarin dentist'}
+              placeholder={heading
+                ? locale === 'zh' ? '商家名稱或服務' : 'Name or service'
+                : locale === 'zh' ? '例：國語牙醫' : 'Mandarin dentist'}
               className="w-full min-w-0 bg-transparent px-2.5 py-2.5 text-base text-[#58463a] outline-none placeholder:text-[#79665a] sm:text-sm"
             />
           </div>
@@ -128,7 +152,7 @@ export function DirectoryFilters({
             type="submit"
             className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-[14px] bg-brand-600 px-3 text-sm sm:px-4 font-semibold text-white shadow-[0_18px_36px_-26px_rgba(187,61,41,0.9)] transition-colors hover:bg-brand-700"
           >
-            <Search className="h-5 w-5 sm:h-4 sm:w-4" aria-hidden="true" />
+            <Search className={heading ? 'size-5 sm:hidden' : 'h-5 w-5 sm:h-4 sm:w-4'} aria-hidden="true" />
             <span className="sr-only sm:not-sr-only">{locale === 'zh' ? '搜尋' : 'Search'}</span>
           </button>
         }
@@ -158,7 +182,8 @@ export function DirectoryFilters({
               id="category"
               name="category"
               label={locale === 'zh' ? '分類' : 'Category'}
-              defaultValue={values.category ?? ''}
+              value={category}
+              onChange={(event) => setCategory(event.currentTarget.value)}
             >
               <option value="">{locale === 'zh' ? '不限分類' : 'Any category'}</option>
               {values.category && !categories.some((category) => category.slug === values.category) ? (
@@ -175,7 +200,8 @@ export function DirectoryFilters({
               id="language"
               name="language"
               label={locale === 'zh' ? '語言' : 'Language'}
-              defaultValue={values.language ?? ''}
+              value={language}
+              onChange={(event) => setLanguage(event.currentTarget.value)}
             >
               <option value="">{locale === 'zh' ? '不限語言' : 'Any language'}</option>
               {spokenLanguageOptions
@@ -196,7 +222,8 @@ export function DirectoryFilters({
                 id="payment"
                 name="payment"
                 label={locale === 'zh' ? '付款方式' : 'Payment'}
-                defaultValue={values.payment ?? ''}
+                value={payment}
+                onChange={(event) => setPayment(event.currentTarget.value)}
               >
                 <option value="">{locale === 'zh' ? '不限付款方式' : 'Any payment'}</option>
                 {paymentChoices.map((payment) => (
@@ -207,7 +234,7 @@ export function DirectoryFilters({
               </SelectField>
             )}
 
-            <div className="space-y-2">
+            <div className={heading ? 'min-w-0' : 'space-y-2'}>
               <SelectField
                 id="sort"
                 name="sort"
@@ -231,7 +258,7 @@ export function DirectoryFilters({
                 </option>
                 <option value="newest">{locale === 'zh' ? '最近更新' : 'Newest'}</option>
               </SelectField>
-              {mapHint ? (
+              {mapHint && !heading ? (
                 <p id="directory-map-hint" className="text-xs leading-5 text-[#6d584c]">
                   {mapHint}
                 </p>
@@ -240,7 +267,7 @@ export function DirectoryFilters({
 
             {/* Phones get their own Apply button at the end of the folded panel;
             from lg up the Search button above submits everything. */}
-            <div className="col-span-2 flex items-center gap-2 lg:col-span-1">
+            <div className={`col-span-full flex items-center gap-2 lg:col-span-1 ${heading ? 'lg:self-end' : ''}`}>
               <button
                 type="submit"
                 className="inline-flex min-w-0 flex-1 items-center justify-center rounded-[14px] bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-brand-700 lg:hidden"
@@ -249,6 +276,7 @@ export function DirectoryFilters({
               </button>
               <Link
                 href={resetHref}
+                onNavigate={heading ? clearDraft : undefined}
                 className={[
                   'inline-flex shrink-0 items-center justify-center gap-1.5 rounded-[14px] border px-3 py-2.5 text-sm font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-200',
                   hasActiveFilters
@@ -260,6 +288,11 @@ export function DirectoryFilters({
                 {locale === 'zh' ? '清除篩選' : 'Clear filters'}
               </Link>
             </div>
+            {mapHint && heading ? (
+              <p id="directory-map-hint" className="col-span-full text-sm leading-5 text-[#645d54]" role="status">
+                {mapHint}
+              </p>
+            ) : null}
           </>
         }
       />

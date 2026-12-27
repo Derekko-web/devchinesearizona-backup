@@ -1,4 +1,4 @@
-import { Building2, X } from 'lucide-react';
+import { Building2, ChevronLeft, ChevronRight, SearchX, X } from 'lucide-react';
 import Link from 'next/link';
 import { Suspense } from 'react';
 
@@ -7,6 +7,7 @@ import { searchMetric } from '@/lib/directory-metrics';
 import { directoryMetricsEnabled } from '@/lib/directory-metrics.server';
 
 import { GuideSuggestion } from '@/components/LocalGuideLinks';
+import { CategoryIcon } from '@/components/CategoryIcon';
 import { CopySearchLink } from '@/components/CopySearchLink';
 import { DirectoryFilters } from '@/components/DirectoryFilters';
 import { TrackedLink } from '@/components/TrackedLink';
@@ -33,6 +34,7 @@ import {
   DirectoryListingCard,
   parsePageNumber,
 } from '@/views/site-page-shared';
+import styles from './directory-page.module.css';
 
 // No rating or review sorts: the stored numbers are not from reviews on this
 // site, so they may not order listings either (issue #457).
@@ -112,7 +114,8 @@ export async function DirectoryPageView({
     payment: isPaymentFilter(params.payment) ? params.payment : undefined,
     sort: parseDirectorySortOption(params.sort),
   };
-  const intakeOnly = site.key === 'arizona' && isPublicIntakeOnly();
+  const isArizona = site.key === 'arizona';
+  const intakeOnly = isArizona && isPublicIntakeOnly();
   const readOnly = intakeOnly || (site.key === 'arizona' && isReadOnlyDirectory());
   const directoryPagePath = withLocale(locale, '/business');
   const [{ categories, cities, categoryCounts, payments, mappedCities }, directoryPage] = await Promise.all([
@@ -248,19 +251,54 @@ export async function DirectoryPageView({
   const summaryLine = locale === 'zh'
     ? hasListings ? `顯示 ${startListingNumber}-${endListingNumber}，共 ${directoryPage.totalCount} 筆` : '共 0 筆'
     : hasListings ? `Showing ${startListingNumber}-${endListingNumber} of ${directoryPage.totalCount}` : '0 results';
-  const renderDirectoryNavigation = () =>
-    directoryPage.totalPages > 1 ? (
+  const { currentPage, totalPages } = directoryPage;
+  // Keep the compact page control the same width on small screens. The
+  // numbered links always preserve the submitted filters, never a draft.
+  const firstPage = Math.max(1, Math.min(currentPage - 1, totalPages - 2));
+  const visiblePages = Array.from({ length: Math.min(3, totalPages) }, (_, index) => firstPage + index);
+  const previousLabel = locale === 'zh' ? '上一頁' : 'Previous page';
+  const nextLabel = locale === 'zh' ? '下一頁' : 'Next page';
+  const renderDirectoryNavigation = (position: 'before' | 'after') =>
+    totalPages <= 1 ? null : isArizona ? (
+      <nav
+        className={styles.pages}
+        aria-label={locale === 'zh'
+          ? position === 'before' ? '商家搜尋結果上方分頁' : '商家搜尋結果下方分頁'
+          : position === 'before' ? 'Pages above business results' : 'Pages below business results'}
+      >
+        {previousPageHref ? (
+          <Link href={previousPageHref} rel="prev" aria-label={previousLabel}>
+            <ChevronLeft size={18} aria-hidden="true" />
+          </Link>
+        ) : <span aria-hidden="true"><ChevronLeft size={18} /></span>}
+        {visiblePages.map((page) => (
+          <Link
+            key={page}
+            href={buildDirectoryHref(locale, { ...filters, page })}
+            aria-current={currentPage === page ? 'page' : undefined}
+            aria-label={locale === 'zh' ? `第 ${page} 頁，共 ${totalPages} 頁` : `Page ${page} of ${totalPages}`}
+          >
+            {page}
+          </Link>
+        ))}
+        {nextPageHref ? (
+          <Link href={nextPageHref} rel="next" aria-label={nextLabel}>
+            <ChevronRight size={18} aria-hidden="true" />
+          </Link>
+        ) : <span aria-hidden="true"><ChevronRight size={18} /></span>}
+      </nav>
+    ) : (
       <div className="flex flex-wrap gap-3">
         {previousPageHref ? (
           <Link
             href={previousPageHref}
             className="inline-flex items-center rounded-[14px] border border-[#d9c8b6] bg-white px-4 py-2 text-sm font-semibold text-[#5c493d] transition-colors hover:border-brand-200 hover:text-brand-700"
           >
-            {locale === 'zh' ? '上一頁' : 'Previous page'}
+            {previousLabel}
           </Link>
         ) : (
           <span className="inline-flex items-center rounded-[14px] border border-[#eadfd4] bg-[#fffaf3] px-4 py-2 text-sm font-semibold text-[#705e52]">
-            {locale === 'zh' ? '上一頁' : 'Previous page'}
+            {previousLabel}
           </span>
         )}
         {nextPageHref ? (
@@ -268,15 +306,46 @@ export async function DirectoryPageView({
             href={nextPageHref}
             className="inline-flex items-center rounded-[14px] bg-brand-600 px-4 py-2 text-sm font-semibold text-white shadow-[0_18px_36px_-26px_rgba(187,61,41,0.9)] transition-colors hover:bg-brand-700"
           >
-            {locale === 'zh' ? '下一頁' : 'Next page'}
+            {nextLabel}
           </Link>
         ) : (
           <span className="inline-flex items-center rounded-[14px] border border-brand-100 bg-brand-50 px-4 py-2 text-sm font-semibold text-brand-300">
-            {locale === 'zh' ? '下一頁' : 'Next page'}
+            {nextLabel}
           </span>
         )}
       </div>
-    ) : null;
+    );
+
+  const heading = (
+    <div className="min-w-0">
+      <h1
+        className={isArizona ? styles.heading : 'text-[2.4rem] font-black leading-[0.95] tracking-tight text-[#2c2019] sm:text-[3.4rem] lg:text-[4rem] [font-family:var(--font-display)]'}
+        style={isArizona ? undefined : { WebkitTextStroke: '0.35px rgba(44, 32, 25, 0.42)' }}
+      >
+        {headingTitle}
+      </h1>
+      {headingDescription ? (
+        <p className="mt-3 max-w-2xl text-sm leading-6 text-[#665247] sm:text-base sm:leading-7">
+          {headingDescription}
+        </p>
+      ) : null}
+    </div>
+  );
+  const listingAction = intakeOnly ? (
+    <Link href={withLocale(locale, '/contact?topic=listing')} className={styles.listingAction}>
+      <Building2 size={17} aria-hidden="true" />
+      {locale === 'zh' ? '推薦商家' : 'Suggest a business'}
+    </Link>
+  ) : !readOnly ? (
+    <TrackedLink
+      href={withLocale(locale, '/add-business')}
+      eventType="claim_click"
+      className={isArizona ? styles.listingAction : 'inline-flex items-center justify-center gap-2 rounded-[14px] bg-brand-600 px-3.5 py-2 text-sm font-semibold text-white shadow-[0_20px_40px_-26px_rgba(187,61,41,0.9)] transition-colors hover:bg-brand-700 sm:rounded-[16px] sm:px-5 sm:py-3'}
+    >
+      <Building2 className="h-4 w-4" aria-hidden="true" />
+      {locale === 'zh' ? '新增／認領商家' : 'Add or claim a business'}
+    </TrackedLink>
+  ) : null;
 
   return (
     <div className="flex-grow overflow-x-hidden bg-transparent text-[#261b15]">
@@ -287,48 +356,19 @@ export async function DirectoryPageView({
 
       {/* Results first (#600): a short heading, one search box with the filters
           folded behind a button on phones, then the listings. */}
-      <section className="border-b border-[#dccbbb] bg-[#fcf8f1]">
-        <div className="mx-auto max-w-7xl px-4 pb-8 pt-5 sm:px-6 sm:pt-7 lg:px-8">
-          <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
-            <div className="min-w-0">
-              <h1
-                className="text-[2.4rem] font-black leading-[0.95] tracking-tight text-[#2c2019] sm:text-[3.4rem] lg:text-[4rem] [font-family:var(--font-display)]"
-                style={{
-                  WebkitTextStroke: '0.35px rgba(44, 32, 25, 0.42)',
-                }}
-              >
-                {headingTitle}
-              </h1>
-              {headingDescription ? (
-                <p className="mt-3 max-w-2xl text-sm leading-6 text-[#665247] sm:text-base sm:leading-7">
-                  {headingDescription}
-                </p>
-              ) : null}
+      <section className={isArizona ? styles.directory : 'border-b border-[#dccbbb] bg-[#fcf8f1]'}>
+        <div className={isArizona ? 'az-wrap pb-8 pt-5 sm:pt-7' : 'mx-auto max-w-7xl px-4 pb-8 pt-5 sm:px-6 sm:pt-7 lg:px-8'}>
+          {!isArizona ? (
+            <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
+              {heading}
+              {listingAction}
             </div>
+          ) : null}
 
-            {intakeOnly ? (
-              <Link
-                href={withLocale(locale, '/contact?topic=listing')}
-                className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#cfb29d] bg-[#fffaf3] px-4 py-2 text-sm font-semibold text-brand-700 hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-4"
-              >
-                <Building2 className="h-4 w-4" aria-hidden="true" />
-                {locale === 'zh' ? '推薦商家' : 'Suggest a business'}
-              </Link>
-            ) : !readOnly ? (
-              <TrackedLink
-                href={withLocale(locale, '/add-business')}
-                eventType="claim_click"
-                className="inline-flex items-center justify-center gap-2 rounded-[14px] bg-brand-600 px-3.5 py-2 text-sm font-semibold text-white shadow-[0_20px_40px_-26px_rgba(187,61,41,0.9)] transition-colors hover:bg-brand-700 sm:rounded-[16px] sm:px-5 sm:py-3"
-              >
-                <Building2 className="h-4 w-4" aria-hidden="true" />
-                {locale === 'zh' ? '新增／認領商家' : 'Add or claim a business'}
-              </TrackedLink>
-            ) : null}
-          </div>
-
-          <div className="mt-4">
+          <div className={isArizona ? styles.tools : 'mt-4'}>
             <DirectoryFilters
               key={publicSearchHref}
+              heading={isArizona ? heading : undefined}
               locale={locale}
               categories={filterCategories}
               cities={cities}
@@ -338,40 +378,41 @@ export async function DirectoryPageView({
               readOnly={readOnly}
               values={filters}
             />
+
+            {removableFilters.length > 0 ? (
+              <div className="mt-3 flex flex-wrap gap-2">
+                {removableFilters.map(({ key, label, href }) => (
+                  <Link
+                    key={key}
+                    href={href}
+                    aria-label={locale === 'zh' ? `移除篩選「${label}」` : `Remove ${label} filter`}
+                    className="inline-flex min-h-10 max-w-full items-center gap-1.5 rounded-full border border-brand-200 bg-brand-50 px-3 text-sm font-semibold text-brand-900 hover:bg-brand-100 focus-visible:outline-2 focus-visible:outline-brand-500"
+                  >
+                    <span className="truncate">{label}</span>
+                    <X className="size-4 shrink-0" aria-hidden="true" />
+                  </Link>
+                ))}
+              </div>
+            ) : !activeFilterCount && quickCategories.length > 0 ? (
+              // One swipeable row on phones, so the chips cost one line, not three.
+              <div className={isArizona ? styles.shortcuts : '-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0'}>
+                {quickCategories.map((category) => (
+                  <Link
+                    key={category.slug}
+                    // Each chip's category has an indexable landing page; send shoppers
+                    // (and search engines) there instead of a filtered copy of /business.
+                    href={withLocale(locale, metroCategoryPath(category.slug))}
+                    className={isArizona ? undefined : 'inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-[#f2e6d9] px-3.5 py-1.5 text-sm font-semibold text-[#5f4b3f] transition-colors hover:bg-[#ecdbc9] hover:text-brand-700'}
+                  >
+                    {isArizona ? <CategoryIcon icon={category.icon} className="size-4" /> : null}
+                    {t(category.name, locale)}
+                  </Link>
+                ))}
+              </div>
+            ) : null}
           </div>
 
-          {removableFilters.length > 0 ? (
-            <div className="mt-3 flex flex-wrap gap-2">
-              {removableFilters.map(({ key, label, href }) => (
-                <Link
-                  key={key}
-                  href={href}
-                  aria-label={locale === 'zh' ? `移除篩選「${label}」` : `Remove ${label} filter`}
-                  className="inline-flex min-h-10 max-w-full items-center gap-1.5 rounded-full border border-brand-200 bg-brand-50 px-3 text-sm font-semibold text-brand-900 hover:bg-brand-100 focus-visible:outline-2 focus-visible:outline-brand-500"
-                >
-                  <span className="truncate">{label}</span>
-                  <X className="size-4 shrink-0" aria-hidden="true" />
-                </Link>
-              ))}
-            </div>
-          ) : !activeFilterCount && quickCategories.length > 0 ? (
-            // One swipeable row on phones, so the chips cost one line, not three.
-            <div className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
-              {quickCategories.map((category) => (
-                <Link
-                  key={category.slug}
-                  // Each chip's category has an indexable landing page; send shoppers
-                  // (and search engines) there instead of a filtered copy of /business.
-                  href={withLocale(locale, metroCategoryPath(category.slug))}
-                  className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-[#f2e6d9] px-3.5 py-1.5 text-sm font-semibold text-[#5f4b3f] transition-colors hover:bg-[#ecdbc9] hover:text-brand-700"
-                >
-                  {t(category.name, locale)}
-                </Link>
-              ))}
-            </div>
-          ) : null}
-
-          <div className="mt-5 space-y-4">
+          <div className={isArizona ? styles.results : 'mt-5 space-y-4'}>
             {/* Count and "no results" come before the listings (#545). */}
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
               <p className="text-sm font-semibold text-[#30231c]" data-testid="directory-summary" role="status">
@@ -381,7 +422,7 @@ export async function DirectoryPageView({
                 <CopySearchLink key={publicSearchHref} href={publicSearchHref} locale={locale} />
               ) : null}
               {directoryPage.totalPages > 1 ? (
-                <div className="hidden lg:block">{renderDirectoryNavigation()}</div>
+                <div className="hidden lg:block">{renderDirectoryNavigation('before')}</div>
               ) : null}
             </div>
 
@@ -398,8 +439,9 @@ export async function DirectoryPageView({
             {!hasListings ? (
               <div
                 data-testid="directory-no-results"
-                className="rounded-[22px] border border-dashed border-[#d9c8b6] bg-white p-5 text-center shadow-sm sm:p-8"
+                className={isArizona ? styles.empty : 'rounded-[22px] border border-dashed border-[#d9c8b6] bg-white p-5 text-center shadow-sm sm:p-8'}
               >
+                {isArizona ? <SearchX className="mx-auto mb-3 size-8 text-brand-600" strokeWidth={1.6} aria-hidden="true" /> : null}
                 <h2 className="break-words text-lg font-semibold text-[#30231c]">
                   {locale === 'zh'
                     ? filters.q ? `找不到符合「${filters.q}」的商家` : '目前沒有符合條件的商家'
@@ -468,6 +510,7 @@ export async function DirectoryPageView({
             {listings.length > 0 ? (
               // Two columns from lg up, so a desktop screen shows twice the listings.
               <div className="grid gap-4 lg:grid-cols-2">
+                {isArizona ? <h2 className="sr-only">{locale === 'zh' ? '商家搜尋結果' : 'Business listings'}</h2> : null}
                 {listings.map((business) => (
                   <DirectoryListingCard
                     key={business.id}
@@ -483,7 +526,13 @@ export async function DirectoryPageView({
             ) : null}
 
             {directoryPage.totalPages > 1 ? (
-              <div className="flex justify-end pt-2">{renderDirectoryNavigation()}</div>
+              <div className={isArizona ? 'flex justify-center pt-3' : 'flex justify-end pt-2'}>{renderDirectoryNavigation('after')}</div>
+            ) : null}
+            {isArizona && listingAction ? (
+              <div className="flex flex-wrap items-center justify-center gap-x-3 border-t border-[#e7e1d8] pt-4 text-sm text-[#645d54]">
+                <span>{locale === 'zh' ? '找不到您要的商家嗎？' : 'Missing a business?'}</span>
+                {listingAction}
+              </div>
             ) : null}
           </div>
         </div>

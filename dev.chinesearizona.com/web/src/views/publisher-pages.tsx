@@ -1,3 +1,4 @@
+import styles from './reader-extras.module.css';
 import { ArrowLeft, Mail } from 'lucide-react';
 import Link from 'next/link';
 
@@ -51,7 +52,7 @@ function SuggestionView({ locale }: { locale: Locale }) {
   const copy = suggestionCopy[locale];
   const linkStyle = 'font-semibold text-brand-700 underline underline-offset-4';
   return (
-    <section className="min-h-screen bg-[#fbf7f0] text-[#2d211b]">
+    <section className={styles.suggestion}>
       <div className="mx-auto max-w-6xl px-4 py-7 sm:px-6 lg:px-8 lg:py-12">
         <Link href={withLocale(locale, '/business')} className="inline-flex min-h-10 items-center gap-2 text-sm font-semibold text-brand-700 hover:underline">
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
@@ -125,7 +126,7 @@ export async function PublisherPageView({
   const contactEmail = publicContactEmail(site);
 
   return (
-    <div className="min-h-screen bg-[#fbf7f0] text-[#2d211b]">
+    <div className={`${styles.publisher} min-h-screen bg-[#fbf7f0] text-[#2d211b]`}>
       <section className="border-b border-[#e1d2c1] bg-[#fffaf3]">
         <div className="mx-auto max-w-6xl px-5 py-14 sm:px-6 lg:px-8 lg:py-18">
           <div>
