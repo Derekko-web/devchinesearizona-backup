@@ -4,6 +4,7 @@ import { PencilLine } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 
 import { correctionFields } from '@/lib/correction-fields';
+import { correctionEmailNotice, publicFormHeaders } from '@/lib/public-intake-notice';
 import type { Locale } from '@/lib/types';
 
 import { useFormReady } from './useFormReady';
@@ -27,7 +28,7 @@ export function BusinessCorrectionForm({ slug, locale, intakeOnly = false }: { s
       const response = await fetch('/api/directory/corrections', {
         method: 'POST',
         referrerPolicy: intakeOnly ? 'origin' : undefined,
-        headers: { 'Content-Type': 'application/json', 'x-locale': locale },
+        headers: publicFormHeaders(locale, intakeOnly),
         body: JSON.stringify({ ...fields, slug }),
       });
       const data = await response.json();
@@ -78,6 +79,7 @@ export function BusinessCorrectionForm({ slug, locale, intakeOnly = false }: { s
               <input name="source" type="url" maxLength={300} placeholder="https://" className={input} />
             </label>
             <input hidden name="fax" autoComplete="off" tabIndex={-1} aria-hidden="true" />
+            {intakeOnly && <p className="text-sm leading-6">{correctionEmailNotice[locale]}</p>}
             <button type="submit" className="min-h-11 rounded-lg bg-[#a51f28] px-5 text-base font-semibold text-white disabled:opacity-60">
               {busy ? (zh ? '送出中…' : 'Sending…') : (zh ? '送交審核' : 'Send for review')}
             </button>

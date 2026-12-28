@@ -96,9 +96,13 @@ describe('listing suggestion form', () => {
   it('keeps the ordinary required message and fields unless both flags are true', () => {
     const normal = renderToStaticMarkup(<ContactMessageForm locale="en" />);
     expect(renderToStaticMarkup(<ContactMessageForm locale="en" suggestListing />)).toBe(normal);
-    expect(renderToStaticMarkup(<ContactMessageForm locale="en" intakeOnly />)).toBe(normal);
-    expect(normal).not.toContain('businessSource');
-    expect(normal).toContain('Send message');
-    expect(normal).toMatch(/<textarea [^>]*name="message"[^>]*required[^>]*maxlength="2000"/i);
+    const intake = renderToStaticMarkup(<ContactMessageForm locale="en" intakeOnly />);
+    expect(normal).not.toContain('Gmail');
+    expect(intake).toContain('private Gmail inbox');
+    for (const html of [normal, intake]) {
+      expect(html).not.toContain('businessSource');
+      expect(html).toContain('Send message');
+      expect(html).toMatch(/<textarea [^>]*name="message"[^>]*required[^>]*maxlength="2000"/i);
+    }
   });
 });

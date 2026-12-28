@@ -4,7 +4,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 
 import { isPublicIntakeOnly } from '@/lib/directory-mode';
 import { pausedAdvertising } from '@/lib/paused-advertising';
-import { intakeEmailNotice } from '@/lib/public-intake-notice';
+import { correctionEmailNotice, intakeEmailNotice, intakeNoticeHeader, intakeNoticeVersion } from '@/lib/public-intake-notice';
 import { resolveSiteProfileFromHost } from '@/lib/site-config';
 import type { Locale } from '@/lib/types';
 
@@ -59,10 +59,9 @@ export function unsavedIntakeMessage(locale: Locale) {
   }, { status: 400 });
 }
 
-export function savedForReview(locale: Locale) {
-  return locale === 'zh'
-    ? `已儲存，待工作人員查閱。${intakeEmailNotice.zh}本站不保證回覆。`
-    : `Saved for review. ${intakeEmailNotice.en} A reply is not guaranteed.`;
+export function savedForReview(locale: Locale, kind: 'message' | 'correction' = 'message') {
+  const notice = kind === 'correction' ? correctionEmailNotice[locale] : intakeEmailNotice[locale];
+  return locale === 'zh' ? `已儲存，待工作人員查閱。${notice}` : `Saved for review. ${notice}`;
 }
 
 // Require the configured Arizona origin even behind a TLS-terminating proxy.
@@ -90,5 +89,12 @@ export function intakePostDenied(request: NextRequest, expected?: typeof intakeR
   }
   if (!/^application\/json(?:;\s*charset=(?:"utf-8"|utf-8))?$/i.test(headers.get('content-type') ?? '')) {
     return NextResponse.json({ message: 'Expected JSON. 請使用 JSON。' }, { status: 415 });
+  }
+  if (headers.get(intakeNoticeHeader) !== intakeNoticeVersion) {
+    return NextResponse.json({
+      message: headers.get('x-locale') === 'zh'
+        ? '訊息未儲存。請先複製填寫的內容，再重新載入頁面，閱讀更新後的隱私說明，再決定是否送出。'
+        : 'Message not saved. Copy your message, reload the page and read the updated privacy notice before deciding whether to send it again.',
+    }, { status: 409 });
   }
 }

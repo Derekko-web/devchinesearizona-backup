@@ -31,7 +31,7 @@ export async function POST(request: NextRequest) {
   } catch {
     return unavailable();
   }
-  if (isPublicIntakeOnly()) return NextResponse.json({ message: savedForReview(locale) }, { status: 201 });
+  if (isPublicIntakeOnly()) return NextResponse.json({ message: savedForReview(locale, 'correction') }, { status: 201 });
   return reply(201, 'Thanks. An editor will check this change before updating the listing.',
     '謝謝你的回報。我們會先核對資料，再更新商家頁面。');
 }
