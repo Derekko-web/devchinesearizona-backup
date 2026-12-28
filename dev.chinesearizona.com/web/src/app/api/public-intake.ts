@@ -3,6 +3,7 @@ import 'server-only';
 import { NextResponse, type NextRequest } from 'next/server';
 
 import { isPublicIntakeOnly } from '@/lib/directory-mode';
+import { pausedAdvertising } from '@/lib/paused-advertising';
 import { resolveSiteProfileFromHost } from '@/lib/site-config';
 import type { Locale } from '@/lib/types';
 
@@ -22,15 +23,20 @@ export function intakePaused(head = false) {
   );
 }
 
-export function pausedPage(zh: boolean, head: boolean, suggest = false) {
-  const title = zh ? '帳號與商家更新暫停服務' : 'Accounts and listing changes are paused';
+export function pausedPage(zh: boolean, head: boolean, option?: 'suggest' | 'question') {
+  const title = option === 'question' ? pausedAdvertising[zh ? 'zh' : 'en'].title
+    : zh ? '帳號與商家更新暫停服務' : 'Accounts and listing changes are paused';
   const link = zh ? '搜尋商家' : 'Browse businesses';
   const prefix = zh ? '/zh' : '';
-  const alternative = suggest
-    ? '<p>' + (zh ? '你仍可推薦商家，供編輯查核。送出建議不會自動刊登或認領商家。'
+  let alternative = '';
+  if (option === 'suggest') {
+    alternative = '<p>' + (zh ? '你仍可推薦商家，供編輯查核。送出建議不會自動刊登或認領商家。'
       : 'You can still recommend a business for editorial review. A suggestion does not publish or claim a listing.') +
-      '</p><a class="action" href="' + prefix + '/contact?topic=listing">' + (zh ? '推薦商家' : 'Suggest a business') + ' →</a>'
-    : '';
+      '</p><a class="action" href="' + prefix + '/contact?topic=listing">' + (zh ? '推薦商家' : 'Suggest a business') + ' →</a>';
+  } else if (option === 'question') {
+    const { note, action } = pausedAdvertising[zh ? 'zh' : 'en'];
+    alternative = `<p>${note}</p><a class="action" href="${prefix}/contact#contact-message">${action} →</a>`;
+  }
   const html = `<!doctype html><html lang="${zh ? 'zh-Hant-TW' : 'en'}"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} | Chinese Arizona</title>
     <style>body{font:1.1rem/1.6 system-ui;margin:10vh auto;padding:1.5rem;max-width:38rem;background:#fbf6ee;color:#312720}

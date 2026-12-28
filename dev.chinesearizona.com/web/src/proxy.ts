@@ -136,10 +136,12 @@ function intakeDenied(request: NextRequest) {
   const section = unprefixed.split('/').find(Boolean)?.toLowerCase().replace(/\.rsc$/, '');
   if (section === 'api') return intakePaused(head);
   if (section && pausedSections.has(section)) {
-    const suggest = section === 'add-business' && resolveSiteProfileFromRequestHosts({
+    const arizona = resolveSiteProfileFromRequestHosts({
       host: request.headers.get('host'), forwardedHost: request.headers.get('x-forwarded-host'),
     }).key === 'arizona';
-    return pausedPage(/^\/zh(?:-tw)?(?:\/|$)/i.test(path), head, suggest);
+    const option = section === 'add-business' ? 'suggest'
+      : /^\/advertise\/?$/i.test(unprefixed) ? 'question' : undefined;
+    return pausedPage(/^\/zh(?:-tw)?(?:\/|$)/i.test(path), head, arizona ? option : undefined);
   }
 }
 

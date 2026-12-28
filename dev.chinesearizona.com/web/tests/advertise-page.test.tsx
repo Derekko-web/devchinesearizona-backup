@@ -66,6 +66,25 @@ function withWorkingMailbox<T extends { publisher: object }>(site: T): T {
 }
 
 describe('advertise plans', () => {
+  it.each(['en', 'zh'] as const)('keeps the paused Arizona view limited to questions and browsing in %s', async (locale) => {
+    vi.stubEnv('DIRECTORY_SOURCE', 'local');
+    vi.stubEnv('DIRECTORY_PUBLIC_INTAKE_ONLY', '1');
+    try {
+      const { AdvertisePageView } = await import('@/views/advertise-page');
+      const { siteProfiles } = await import('@/lib/site-config');
+      const html = renderToStaticMarkup(<AdvertisePageView locale={locale} searchParams={{ plan: 'boost' }} />);
+      const target = locale === 'zh' ? '/zh' : '';
+      expect(html).toContain('href="' + target + '/contact#contact-message"');
+      expect(html).toContain('href="' + target + '/business"');
+      expect(html).toContain(target ? '不保證回覆' : 'reply is not guaranteed');
+      expect(html).not.toMatch(/<form|mailto:|boost|checkout|topic=/i);
+      const other = renderToStaticMarkup(<AdvertisePageView locale={locale} site={siteProfiles.austin} />);
+      expect(other).not.toContain('contact#contact-message');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('publishes the launch prices Derek approved on Nov 25, 2026', async () => {
     const { formatAdvertisePlanPrice, getAdvertisePlans } = await import('@/lib/advertise');
     const plans = getAdvertisePlans();

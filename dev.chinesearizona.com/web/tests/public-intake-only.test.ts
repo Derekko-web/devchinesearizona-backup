@@ -122,6 +122,35 @@ describe('Arizona public intake before account migration', () => {
     }
   );
 
+  it.each(['', '/zh', '/en'])('offers only a general question link for paused Arizona advertising in %s', async (prefix) => {
+    const path = prefix + '/advertise?plan=boost&email=private-token';
+    const target = prefix === '/zh' ? '/zh' : '';
+    const response = await proxy(request(path));
+    expect(response.status).toBe(503);
+    expect(response.headers.get('referrer-policy')).toBe('no-referrer');
+    expect(response.headers.get('cache-control')).toContain('no-store');
+    expect(response.headers.get('retry-after')).toBe('120');
+    const html = await response.text();
+    expect(html).toContain('href="' + target + '/contact#contact-message"');
+    expect(html).toContain('href="' + target + '/business"');
+    expect(html).toContain(target ? '<h1>廣告服務暫停受理</h1>' : '<h1>Advertising is paused</h1>');
+    expect(html).toContain(target ? '不保證回覆' : 'reply is not guaranteed');
+    expect(html).not.toMatch(/private-token|boost|topic=|<form|mailto:|checkout/i);
+    const head = await proxy(request(path, 'HEAD'));
+    expect(head.status).toBe(503);
+    expect(head.body).toBeNull();
+    expect((await proxy(request(path, 'POST', {}))).status).toBe(503);
+    expect(mock.session).not.toHaveBeenCalled();
+  });
+
+  it('does not add the contact link to other paused routes or other metros', async () => {
+    for (const path of ['/ads', '/dashboard', '/advertise/checkout', '/zh/add-business']) {
+      expect(await (await proxy(request(path))).text()).not.toContain('contact#contact-message');
+    }
+    const other = await proxy(request('/advertise', 'GET', undefined, { host: 'chineseaustin.com' }));
+    expect(await other.text()).not.toContain('contact#contact-message');
+  });
+
   it.each(['', '/zh'])('keeps the legacy owner page paused with a clean review option in %s', async (prefix) => {
     const response = await proxy(request(prefix + '/add-business?businessName=private-token&businessSlug=secret'));
     expect(response.status).toBe(503);
