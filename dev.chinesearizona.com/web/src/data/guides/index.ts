@@ -3,6 +3,9 @@ import type { Guide } from '@/lib/types';
 import { arrivingForTsmcGuide } from './arriving-for-tsmc';
 import { chineseClassesForKidsGuide } from './chinese-classes-for-kids';
 import { chineseSpeakingDoctorDentistGuide } from './chinese-speaking-doctor-dentist';
+import { groupMealsGuide } from './group-meals-phoenix-catering-buffets';
+import { drivingLessonsGuide } from './driving-lessons-mandarin-cantonese-phoenix';
+import { communityActivitiesGuide } from './join-phoenix-chinese-community-activities';
 import { firstArizonaSummerGuide } from './first-arizona-summer-home';
 import { firstHomeMetroPhoenixGuide } from './first-home-metro-phoenix';
 import { healthInsuranceArizonaGuide } from './health-insurance-arizona';
@@ -30,6 +33,9 @@ export const newcomerGuides: Guide[] = [
   chineseSpeakingDoctorDentistGuide,
   chineseClassesForKidsGuide,
   arrivingForTsmcGuide,
+  groupMealsGuide,
+  drivingLessonsGuide,
+  communityActivitiesGuide,
   localEssentialsGuide,
 ];
 

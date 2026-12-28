@@ -26,6 +26,7 @@ import Link from 'next/link';
 import { GuideCard } from '@/components/GuideCard';
 import { GuideSuggestion } from '@/components/LocalGuideLinks';
 import { localEssentialsGuide, quickStops } from '@/data/guides/local-essentials';
+import { lunarNewYear2027Guide } from '@/data/guides/lunar-new-year-2027';
 import { LocalEssentials } from '@/views/local-essentials';
 import { BusinessCard } from '@/components/BusinessCard';
 import { HousingListingsSection } from '@/components/HousingListingsSection';
@@ -50,13 +51,22 @@ import {
 } from '@/lib/i18n';
 import { getLocalizedNewsArticlePath, getLocalizedNewsPath } from '@/lib/arizona-news';
 import { isNewsFresh } from '@/lib/news-freshness';
-import { getBuildableProfessions, getMetroCategoryHeading, metroCategoryPath } from '@/lib/metro-categories';
+import {
+  cityCategoryPath,
+  getBuildableProfessions,
+  getLocalizedCityName,
+  getMetroCategoryHeading,
+  getMetroCategorySummaries,
+  isIndexableListingCount,
+  metroCategoryPath,
+  slugifyCity,
+} from '@/lib/metro-categories';
 import { professionPath } from '@/lib/professions';
 import { absoluteUrl } from '@/lib/seo';
 import { JsonLd } from '@/lib/schema';
 import { withLocale } from '@/lib/routing';
 import { defaultSiteProfile } from '@/lib/site-config';
-import type { Business, BusinessCategory, Guide, Locale } from '@/lib/types';
+import type { Business, BusinessCategory, Event, Guide, Locale } from '@/lib/types';
 import { ArticleMetaRow } from '@/views/site-page-shared';
 import styles from './reader.module.css';
 
@@ -267,6 +277,16 @@ export async function RelocationGuidePageView({ locale }: { locale: Locale }) {
   );
 }
 
+async function lunarDiningCities(slug: string, events: Event[]) {
+  if (slug !== lunarNewYear2027Guide.slug || !events.length) return [];
+
+  // The event calendar remains useful if the optional directory lookup fails.
+  const categories = await getMetroCategorySummaries(defaultSiteProfile).catch(() => []);
+  const dining = categories.find((item) => item.category.slug === 'dining' && item.indexable);
+  const eventCities = new Set(events.map((event) => slugifyCity(event.city)));
+  return dining?.cities.filter((city) => eventCities.has(city.slug) && isIndexableListingCount(city.count)) ?? [];
+}
+
 export async function GuideDetailPageView({ locale, slug }: { locale: Locale; slug: string }) {
   const guide = getGuideBySlug(slug);
   if (!guide) {
@@ -277,6 +297,7 @@ export async function GuideDetailPageView({ locale, slug }: { locale: Locale; sl
     await Promise.all(guide.relatedBusinessSlugs.map((relatedSlug) => getDirectoryBusinessBySlug(relatedSlug)))
   ).filter((business): business is Business => Boolean(business));
   const relatedEvents = getRelatedEvents(guide.relatedEventSlugs);
+  const diningCities = await lunarDiningCities(guide.slug, relatedEvents);
   const housingRegions = guide.section === 'housing' ? await getHousingRegionSnapshots() : [];
 
   const jsonLd = [
@@ -325,9 +346,11 @@ export async function GuideDetailPageView({ locale, slug }: { locale: Locale; sl
     .filter((item): item is NonNullable<typeof item> => Boolean(item));
 
   const zh = locale === 'zh';
+  const diningHeading = zh ? '活動前後去哪裡吃？' : 'Where to eat before or after an event';
   const contents = [
     ...(quickChecklist.length ? [{ id: 'checklist', label: zh ? '快速清單' : 'Quick checklist' }] : []),
     ...detailSections.map((section, index) => ({ id: `section-${index + 1}`, label: t(section.title, locale) })),
+    ...(diningCities.length ? [{ id: 'dining', label: diningHeading }] : []),
     ...(practicalNotes.length ? [{ id: 'notes', label: zh ? '容易踩雷的地方' : 'Common mistakes to avoid' }] : []),
     ...(directoryPrompt ? [{ id: 'professionals', label: zh ? '找專業人士協助' : 'Find a professional' }] : []),
     ...(guide.officialResources.length ? [{ id: 'sources', label: zh ? '參考連結' : 'Reference links' }] : []),
@@ -440,6 +463,27 @@ export async function GuideDetailPageView({ locale, slug }: { locale: Locale; sl
                   </section>
                 ))}
               </div>
+            ) : null}
+
+            {diningCities.length > 0 ? (
+              <section id="dining" className="border-t border-[#e7e1d8] py-8">
+                <h2 className={styles.heading}>{diningHeading}</h2>
+                <p className="mt-3 text-base leading-7 text-[#49433d]">
+                  {zh
+                    ? '選擇活動所在的城市，先查餐廳與會場的距離。週末和春節期間，請先致電餐廳確認營業時間及訂位方式。'
+                    : 'Choose your event’s city and check the distance from the venue. Call the restaurant to confirm weekend and holiday hours and ask about reservations.'}
+                </p>
+                <ul className="mt-3 flex flex-wrap gap-x-6">
+                  {diningCities.map(({ city, slug: citySlug }) => (
+                    <li key={citySlug}>
+                      <Link className={styles.link} href={withLocale(locale, cityCategoryPath(city, 'dining'))}>
+                        {zh ? `${getLocalizedCityName(city, defaultSiteProfile, locale)}餐廳` : `Dining in ${city}`}
+                        <ArrowRight className="size-4" aria-hidden="true" />
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </section>
             ) : null}
 
             {practicalNotes.length > 0 ? (

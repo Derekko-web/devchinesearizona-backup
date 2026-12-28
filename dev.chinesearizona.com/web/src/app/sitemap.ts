@@ -155,6 +155,9 @@ export async function buildSitemap(site: SiteProfile = defaultSiteProfile): Prom
     noteLastModified(`/discover-arizona/${article.primaryCategory}`, article.updatedAt, article.publishedAt);
   }
   for (const entry of hiddenArizonaEntries) {
+    // Place imports can pick up a date in the historical narrative. We have
+    // no reliable local edit time for these pages, so omit optional lastmod.
+    if (entry.kind === 'place') continue;
     noteLastModified(getHiddenArizonaEntryPath(entry), entry.updatedAt, entry.publishedAt);
   }
   for (const guide of guides) {

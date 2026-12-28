@@ -13,6 +13,7 @@ import {
   type AdvertisePlan,
 } from '@/lib/advertise';
 import { isPublicIntakeOnly } from '@/lib/directory-mode';
+import { pausedAdvertising } from '@/lib/paused-advertising';
 import { withLocale } from '@/lib/routing';
 import { defaultSiteProfile, type SiteProfile } from '@/lib/site-config';
 import type { Locale } from '@/lib/types';
@@ -123,7 +124,17 @@ export function AdvertisePageView({
   if (isPublicIntakeOnly()) {
     return (
       <section className="mx-auto max-w-2xl space-y-4 px-4 py-12">
-        <h1 className="text-3xl font-semibold">{locale === 'zh' ? '廣告服務暫停受理' : 'Advertising is paused'}</h1>
+        <h1 className="text-3xl font-semibold">{pausedAdvertising[locale].title}</h1>
+        {site.key === 'arizona' ? (
+          <>
+            <p>{pausedAdvertising[locale].note}</p>
+            <p>
+              <Link className="font-semibold underline" href={withLocale(locale, '/contact#contact-message')} referrerPolicy="no-referrer">
+                {pausedAdvertising[locale].action}
+              </Link>
+            </p>
+          </>
+        ) : null}
         <Link className="font-semibold underline" href={withLocale(locale, '/business')}>
           {locale === 'zh' ? '瀏覽商家目錄' : 'Browse businesses'}
         </Link>

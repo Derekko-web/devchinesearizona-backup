@@ -68,6 +68,23 @@ describe('home page structured data', () => {
 });
 
 describe('sitemap dates and thin pages', () => {
+  it('keeps place links and their alternates without treating historical events as page edits', async () => {
+    const entries = await buildSitemap(siteProfiles.arizona);
+    const byUrl = new Map(entries.map((entry) => [entry.url, entry]));
+    const root = 'https://chinesearizona.com';
+    for (const slug of ['fort-bowie-national-historic-site', 'humphreys-peak-b-24-wreckage']) {
+      const path = '/hidden-arizona/places/' + slug;
+      const en = root + path;
+      const zh = root + '/zh' + path;
+      for (const url of [en, zh]) {
+        expect(byUrl.get(url)?.alternates?.languages).toEqual({ en, zh, 'x-default': en });
+      }
+    }
+    const places = entries.filter(({ url }) => url.includes('/hidden-arizona/places/'));
+    expect(places.every((entry) => !('lastModified' in entry))).toBe(true);
+    expect(entries.find(({ url }) => url.includes('/hidden-arizona/stories/'))?.lastModified).toBeInstanceOf(Date);
+  });
+
   it('uses real change dates, and none where there is no real date', async () => {
     const entries = await buildSitemap(siteProfiles.arizona);
     const byUrl = new Map(entries.map((entry) => [entry.url, entry]));
