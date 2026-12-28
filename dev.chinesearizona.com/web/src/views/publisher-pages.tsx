@@ -1,3 +1,4 @@
+import { CampaignPage, campaignCopy } from './campaign-page';
 import styles from './reader-extras.module.css';
 import { ArrowLeft, Mail } from 'lucide-react';
 import Link from 'next/link';
@@ -33,6 +34,10 @@ const suggestionCopy = {
 };
 
 export function intakeContactMetadata(locale: Locale, site: SiteProfile, topic?: string | string[]) {
+  if (site.key === 'arizona' && topic === 'campaign') {
+    const { title, description } = campaignCopy[locale];
+    return buildMetadata({ title: title + ' | ' + site.brandName, description, path: '/contact?topic=campaign', locale, site });
+  }
   if (site.key === 'arizona' && topic === 'listing') {
     const { title, description } = suggestionCopy[locale];
     return buildMetadata({ title: title + ' | ' + site.brandName, description, path: '/contact?topic=listing', locale, site, noIndex: true });
@@ -120,6 +125,7 @@ export async function PublisherPageView({
   const arizonaIntake = intakeOnly && site.key === 'arizona';
   // The public intake API accepts only the configured Arizona origin.
   const paused = isReadOnlyDirectory() || (slug === 'contact' && intakeOnly && !arizonaIntake);
+  if (arizonaIntake && slug === 'contact' && topic === 'campaign') return <CampaignPage locale={locale} />;
   if (arizonaIntake && slug === 'contact' && topic === 'listing') return <SuggestionView locale={locale} />;
   const copy = getPublisherPageCopy(slug, locale, site, paused);
   const page = intakeOnly && !paused ? intakeCopy(copy, locale) : copy;
@@ -144,9 +150,14 @@ export async function PublisherPageView({
               <p className="mt-5 text-sm font-medium text-[#6f5d51]">{page.updatedLabel}</p>
             ) : null}
             {arizonaIntake && (slug === 'contact' || slug === 'about') && (
-              <Link href={withLocale(locale, '/contact?topic=listing')} className="mt-4 inline-block font-semibold text-brand-700 underline underline-offset-4">
-                {locale === 'zh' ? '推薦尚未收錄的商家' : 'Suggest a missing business'}
-              </Link>
+              <div className="mt-4 flex flex-wrap gap-x-6 gap-y-3 font-semibold text-brand-700 underline underline-offset-4">
+                <Link href={withLocale(locale, '/contact?topic=listing')}>
+                  {locale === 'zh' ? '推薦尚未收錄的商家' : 'Suggest a missing business'}
+                </Link>
+                <Link href={withLocale(locale, '/contact?topic=campaign')}>
+                  {locale === 'zh' ? '商家雙語文案與免費回本試算' : 'Bilingual campaigns and free break-even check'}
+                </Link>
+              </div>
             )}
           </div>
 

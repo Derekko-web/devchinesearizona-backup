@@ -24,20 +24,24 @@ type ContactMessageFormProps = {
   locale: Locale;
   intakeOnly?: boolean;
   suggestListing?: boolean;
+  campaign?: boolean;
 };
 
-export function ContactMessageForm({ locale, intakeOnly = false, suggestListing = false }: ContactMessageFormProps) {
+export function ContactMessageForm({ locale, intakeOnly = false, suggestListing = false, campaign = false }: ContactMessageFormProps) {
   const listing = intakeOnly && suggestListing;
   // Changing topics must not carry a message or receipt into the other form.
-  return <ContactForm key={listing ? 'listing' : 'contact'} locale={locale} intakeOnly={intakeOnly} listing={listing} />;
+  const pilot = intakeOnly && !listing && campaign;
+  return <ContactForm key={listing ? 'listing' : pilot ? 'campaign' : 'contact'}
+    locale={locale} intakeOnly={intakeOnly} listing={listing} pilot={pilot} />;
 }
 
-function ContactForm({ locale, intakeOnly, listing }: { locale: Locale; intakeOnly: boolean; listing: boolean }) {
+function ContactForm({ locale, intakeOnly, listing, pilot }: { locale: Locale; intakeOnly: boolean; listing: boolean; pilot: boolean }) {
   const [state, setState] = useState<SubmitState>({ kind: 'idle' });
   const zh = locale === 'zh';
   const ready = useFormReady();
   const labels = listingSuggestionLabels[locale];
-  const sendingSuggestion = listing && state.kind === 'sending';
+  const prefix = pilot ? (zh ? '【雙語文案免費諮詢】\n' : '[Bilingual campaign check]\n') : '';
+  const lockFields = (listing || pilot) && state.kind === 'sending';
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -75,7 +79,7 @@ function ContactForm({ locale, intakeOnly, listing }: { locale: Locale; intakeOn
           kind: 'contact',
           name,
           contact,
-          message,
+          message: prefix + message,
           pagePath: window.location.pathname,
           [INQUIRY_HONEYPOT_FIELD]: String(data.get(INQUIRY_HONEYPOT_FIELD) ?? ''),
         }),
@@ -116,13 +120,13 @@ function ContactForm({ locale, intakeOnly, listing }: { locale: Locale; intakeOn
         <label htmlFor="contact-name" className={labelClassName}>
           {zh ? '你的姓名' : 'Your name'}
         </label>
-        <input id="contact-name" name="name" required maxLength={120} autoComplete="name" readOnly={sendingSuggestion} className={fieldClassName} />
+        <input id="contact-name" name="name" required maxLength={120} autoComplete="name" readOnly={lockFields} className={fieldClassName} />
       </div>
       <div>
         <label htmlFor="contact-reach" className={labelClassName}>
           {zh ? 'Email 或電話' : 'Email or phone'}
         </label>
-        <input id="contact-reach" name="contact" required maxLength={200} readOnly={sendingSuggestion}
+        <input id="contact-reach" name="contact" required maxLength={200} readOnly={lockFields}
           aria-describedby={intakeOnly ? 'contact-reach-help' : undefined} className={fieldClassName} />
         {intakeOnly && (
           <p id="contact-reach-help" className="mt-1 text-sm leading-5 text-[#624f42]">
@@ -139,7 +143,7 @@ function ContactForm({ locale, intakeOnly, listing }: { locale: Locale; intakeOn
       id="contact-message-form"
       method="post"
       onSubmit={handleSubmit}
-      onInput={listing && (state.kind === 'error' || state.kind === 'sent') ? () => setState({ kind: 'idle' }) : undefined}
+      onInput={(listing || pilot) && (state.kind === 'error' || state.kind === 'sent') ? () => setState({ kind: 'idle' }) : undefined}
       className="relative grid gap-4 rounded-[8px] border border-[#e4d6c7] bg-white p-5 shadow-sm sm:p-6"
     >
       <noscript>{zh ? '請啟用 JavaScript 以送出表單。' : 'Enable JavaScript to submit this form.'}</noscript>
@@ -155,7 +159,7 @@ function ContactForm({ locale, intakeOnly, listing }: { locale: Locale; intakeOn
             required
             maxLength={listingSuggestionLimits[field]}
             autoComplete="off"
-            readOnly={sendingSuggestion}
+            readOnly={lockFields}
             className={fieldClassName}
           />
         </div>
@@ -169,9 +173,10 @@ function ContactForm({ locale, intakeOnly, listing }: { locale: Locale; intakeOn
           id="contact-message-body"
           name="message"
           required={!listing}
-          maxLength={listing ? listingSuggestionLimits.message : 2000}
+          maxLength={listing ? listingSuggestionLimits.message : 2000 - prefix.length}
+          placeholder={pilot ? (zh ? '商家名稱、推廣項目、日期及發布管道' : 'Business, offer, dates and where you would share it') : undefined}
           rows={listing ? 3 : 5}
-          readOnly={sendingSuggestion}
+          readOnly={lockFields}
           className={fieldClassName}
         />
       </div>
@@ -207,6 +212,7 @@ function ContactForm({ locale, intakeOnly, listing }: { locale: Locale; intakeOn
         >
           <Send className="h-4 w-4" aria-hidden="true" />
           {state.kind === 'sending' ? (zh ? '送出中…' : 'Sending…')
+            : pilot ? (zh ? '送出免費諮詢' : 'Request a free check')
             : listing ? (zh ? '送出建議' : 'Send suggestion') : (zh ? '送出訊息' : 'Send message')}
         </button>
       </div>

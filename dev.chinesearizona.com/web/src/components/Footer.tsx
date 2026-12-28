@@ -18,6 +18,7 @@ export default function Footer({
   site = defaultSiteProfile,
   linkedCategorySlugs = [],
   readOnly = false,
+  showCampaign = false,
   newsIsFresh = false,
 }: {
   site?: SiteProfile;
@@ -26,6 +27,7 @@ export default function Footer({
   // Same freshness rule that hides the header's News link (#546); the newsletter
   // box promises news only while there is recent news (#614).
   readOnly?: boolean;
+  showCampaign?: boolean;
   newsIsFresh?: boolean;
 }) {
   const pathname = usePathname();
@@ -142,6 +144,11 @@ export default function Footer({
             {newsletter && <div className={styles.newsletter}>{newsletter}</div>}
           </div>
           <nav aria-label={zh ? '關於本站' : 'About this site'} className={styles.legal}>
+            {showCampaign && (
+              <Link href={withLocale(locale, '/contact?topic=campaign')} prefetch={false}>
+                {zh ? '商家雙語文案' : 'Bilingual campaigns'}
+              </Link>
+            )}
             {publisherLinks.map(item => (
               <Link key={item.href} href={withLocale(locale, item.href)} prefetch={false}>{item.label}</Link>
             ))}

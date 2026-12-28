@@ -26,6 +26,7 @@ export function AppShell({ children, site, readOnly = false, sharedFormsPaused =
   const pathname = usePathname();
   const locale = localeFromPath(pathname);
   const lang = localeLangAttribute(locale);
+  const arizonaIntake = site.key === 'arizona' && readOnly && !sharedFormsPaused;
 
   const date = snapshotDate && new Intl.DateTimeFormat(locale === 'zh' ? 'zh-TW' : 'en-US', {
     timeZone: 'America/Phoenix', year: 'numeric', month: 'short', day: 'numeric',
@@ -55,7 +56,7 @@ export function AppShell({ children, site, readOnly = false, sharedFormsPaused =
         {locale === 'zh' ? '跳至主要內容' : 'Skip to main content'}
       </a>
       <Suspense fallback={null}>
-        <Navbar readOnly={readOnly} allowSuggestions={site.key === 'arizona' && readOnly && !sharedFormsPaused} site={site} newsIsFresh={newsIsFresh} />
+        <Navbar readOnly={readOnly} allowSuggestions={arizonaIntake} site={site} newsIsFresh={newsIsFresh} />
       </Suspense>
       <main id="main-content" tabIndex={-1} lang={lang} className="flex flex-1 scroll-mt-24 flex-col">
         {readOnly && date ? (
@@ -67,7 +68,7 @@ export function AppShell({ children, site, readOnly = false, sharedFormsPaused =
         ) : null}
         {children}
       </main>
-      <Footer readOnly={readOnly || sharedFormsPaused} site={site} linkedCategorySlugs={linkedCategorySlugs} newsIsFresh={newsIsFresh} />
+      <Footer showCampaign={arizonaIntake} readOnly={readOnly || sharedFormsPaused} site={site} linkedCategorySlugs={linkedCategorySlugs} newsIsFresh={newsIsFresh} />
     </>
   );
 }
