@@ -107,8 +107,8 @@ function publicIntakePrivacy(locale: Locale, brandName: string): PublisherPageCo
         heading: copy(locale, 'How we use this information', '資料用途'),
         body: [
           copy(locale,
-            'A separate service monitors the private inbox and may email staff when a submission is waiting. The alert contains no form data. We do not send your contact details, message or other form entries by email.',
-            '另一套系統會檢查站內收件匣，有新留言或回報時，可能寄信提醒工作人員。提醒信不含任何表單資料。本站不會透過電子郵件傳送你的聯絡方式、留言或其他表單內容。'
+            'We may forward new submissions saved under this notice through Google to the directory owner’s private Gmail inbox for review and direct replies. This includes contact messages, advertising questions, business suggestions, listing inquiries and corrections. The email may include your name, email or phone number, full message or note, listing details and any links you provide.',
+            '本說明生效後，本站可能將新儲存的聯絡留言、廣告問題、商家推薦、商家詢問及資料異動回報透過 Google 轉寄至本站負責人的私人 Gmail 信箱，供查閱及直接回覆。信中可能包含你的姓名、電子郵件地址或電話號碼、完整留言或說明、商家資料及你提供的連結。'
           ),
           copy(locale,
             'Staff can use your submission to check listing details or review your request. Contact messages and business questions also record the form page and language. We use network addresses to limit repeated submissions.',

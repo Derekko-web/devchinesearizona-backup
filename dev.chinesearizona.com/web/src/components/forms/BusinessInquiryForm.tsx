@@ -4,6 +4,7 @@ import { useState, type FormEvent } from 'react';
 
 import { browserMetricContext } from '@/lib/directory-metrics.client';
 import { INQUIRY_HONEYPOT_FIELD } from '@/lib/business-inquiry-fields';
+import { intakeEmailNotice, publicFormHeaders } from '@/lib/public-intake-notice';
 import type { Locale } from '@/lib/types';
 
 import { useFormReady } from './useFormReady';
@@ -40,10 +41,7 @@ export function BusinessInquiryForm({ businessName, businessSlug, locale, privac
       const response = await fetch('/api/directory/inquiries', {
         method: 'POST',
         referrerPolicy: intakeOnly ? 'origin' : 'no-referrer',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-locale': locale,
-        },
+        headers: publicFormHeaders(locale, intakeOnly),
         body: JSON.stringify({
           ...fields,
           businessSlug,
@@ -213,9 +211,10 @@ export function BusinessInquiryForm({ businessName, businessSlug, locale, privac
       <p className="text-xs leading-5 text-[#766b61]">
         {intakeOnly ? (
           <>
+            <span className="mb-1 block text-sm leading-6 text-[#54483e]">{intakeEmailNotice[locale]}</span>
             {zh
-              ? '送出即表示你同意本站儲存姓名、聯絡方式與訊息供審核。商家帳戶恢復後，經核准的業主可能會看到這些資料。請勿填寫敏感資訊。'
-              : 'By sending, you agree to the directory storing your name, contact details and message for review. The approved owner may see them once account access resumes. Leave out sensitive information.'}
+              ? '送出即表示你同意本站儲存姓名、聯絡方式與訊息供審核。商家帳戶恢復後，該商家經核准的業主可能會看到這些資料。請勿填寫敏感資訊。'
+              : 'By sending, you agree to the directory storing your name, contact details and message for review. The approved owner of this listing may see them once account access resumes. Leave out sensitive information.'}
             <a href={privacyHref} className="ml-1 underline hover:text-[#bd2730]">
               {zh ? '隱私權政策' : 'Privacy policy'}
             </a>

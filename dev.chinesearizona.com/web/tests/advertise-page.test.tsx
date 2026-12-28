@@ -78,10 +78,11 @@ describe('advertise plans', () => {
       expect(html).toContain('href="' + target + '/business"');
       expect(html).toContain(target ? '不保證回覆' : 'reply is not guaranteed');
       expect(html).toContain(target ? '你不會收到自動確認信' : 'You will not receive an automatic confirmation email');
-      expect(html).toContain(target ? '信中不含任何表單資料' : 'The reminder contains no form data');
+      expect(html).toContain(target ? '透過 Google 轉寄至本站負責人的私人 Gmail 信箱' : 'through Google to the directory owner’s private Gmail inbox');
       expect(html).not.toMatch(/<form|mailto:|boost|checkout|topic=/i);
       const other = renderToStaticMarkup(<AdvertisePageView locale={locale} site={siteProfiles.austin} />);
       expect(other).not.toContain('contact#contact-message');
+      expect(other).not.toContain('Gmail');
     } finally {
       vi.unstubAllEnvs();
     }

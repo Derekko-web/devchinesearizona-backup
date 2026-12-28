@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { ContactMessageForm } from '@/components/forms/ContactMessageForm';
 import { isPublicIntakeOnly, isReadOnlyDirectory } from '@/lib/directory-mode';
 import { publicContactEmail } from '@/lib/contact-email';
-import { intakeEmailNotice } from '@/lib/public-intake-notice';
 import { getPublisherPageCopy, type PublisherPageCopy, type PublisherPageSlug } from '@/lib/publisher-pages';
 import { withLocale } from '@/lib/routing';
 import { buildMetadata } from '@/lib/seo';
@@ -23,13 +22,13 @@ const suggestionCopy = {
     title: 'Suggest a business',
     description: 'Know an Arizona business missing from the directory? Send its public details to our editors for review.',
     note: 'Staff check each suggestion before publishing. Your reply details stay private. Sending this form does not create a listing or grant ownership.',
-    reminder: `Leave out personal documents and payment details. ${intakeEmailNotice.en} We cannot guarantee publication or a reply.`,
+    reminder: 'Leave out personal documents and payment details. We cannot guarantee publication.',
   },
   zh: {
     title: '推薦商家',
     description: '找不到你熟悉的亞利桑那州商家嗎？歡迎提供商家的公開資料，供編輯查核。',
     note: '編輯會先查核商家資料，再決定是否刊登。你的私人聯絡資料不會公開。送出表單不會自動刊登或認領商家。',
-    reminder: `請勿提供個人證件或付款資料。${intakeEmailNotice.zh}本站不保證刊登或回覆。`,
+    reminder: '請勿提供個人證件或付款資料。本站不保證刊登。',
   },
 };
 
@@ -38,10 +37,11 @@ export function intakeContactMetadata(locale: Locale, site: SiteProfile, topic?:
     const { title, description } = suggestionCopy[locale];
     return buildMetadata({ title: title + ' | ' + site.brandName, description, path: '/contact?topic=listing', locale, site, noIndex: true });
   }
-  const page = getPublisherPageCopy('contact', locale, site);
+  const paused = site.key !== 'arizona';
+  const page = getPublisherPageCopy('contact', locale, site, paused);
   return buildMetadata({
     title: page.title + ' | ' + site.brandName,
-    description: intakeDescription[locale],
+    description: paused ? page.description : intakeDescription[locale],
     path: '/contact',
     locale,
     site,
@@ -116,13 +116,13 @@ export async function PublisherPageView({
   topic?: string | string[];
 }) {
   const site = await getCurrentSiteProfile();
-  // The message store is shared across every site on this process.
-  const paused = isReadOnlyDirectory();
   const intakeOnly = isPublicIntakeOnly();
-  const suggestions = intakeOnly && site.key === 'arizona';
-  if (suggestions && slug === 'contact' && topic === 'listing') return <SuggestionView locale={locale} />;
+  const arizonaIntake = intakeOnly && site.key === 'arizona';
+  // The public intake API accepts only the configured Arizona origin.
+  const paused = isReadOnlyDirectory() || (slug === 'contact' && intakeOnly && !arizonaIntake);
+  if (arizonaIntake && slug === 'contact' && topic === 'listing') return <SuggestionView locale={locale} />;
   const copy = getPublisherPageCopy(slug, locale, site, paused);
-  const page = intakeOnly ? intakeCopy(copy, locale) : copy;
+  const page = intakeOnly && !paused ? intakeCopy(copy, locale) : copy;
   // Null while the mailbox cannot receive mail (#541).
   const contactEmail = publicContactEmail(site);
 
@@ -143,7 +143,7 @@ export async function PublisherPageView({
             {page.updatedLabel ? (
               <p className="mt-5 text-sm font-medium text-[#6f5d51]">{page.updatedLabel}</p>
             ) : null}
-            {suggestions && (slug === 'contact' || slug === 'about') && (
+            {arizonaIntake && (slug === 'contact' || slug === 'about') && (
               <Link href={withLocale(locale, '/contact?topic=listing')} className="mt-4 inline-block font-semibold text-brand-700 underline underline-offset-4">
                 {locale === 'zh' ? '推薦尚未收錄的商家' : 'Suggest a missing business'}
               </Link>
@@ -197,14 +197,14 @@ export async function PublisherPageView({
               {intakeOnly && (
                 <p className="mb-3 text-sm leading-6 text-[#6b5a50]">
                   {locale === 'zh'
-                    ? `姓名、聯絡方式和訊息會私下儲存，供工作人員審核。${intakeEmailNotice.zh}本站不保證回覆。`
-                    : `Your name, contact details and message are saved privately for staff review. ${intakeEmailNotice.en} A reply is not guaranteed.`}{' '}
+                    ? '姓名、聯絡方式和訊息會私下儲存，供工作人員審核。'
+                    : 'Your name, contact details and message are saved privately for staff review.'}{' '}
                   <Link className="font-semibold text-brand-700 underline underline-offset-4" href={withLocale(locale, '/privacy')}>
                     {locale === 'zh' ? '隱私權政策' : 'Privacy policy'}
                   </Link>
                 </p>
               )}
-              <ContactMessageForm locale={locale} intakeOnly={intakeOnly} />
+              <ContactMessageForm locale={locale} intakeOnly={arizonaIntake} />
             </div>
             </>}
             {contactEmail ? (

@@ -6,6 +6,7 @@ import { POST as correct } from '@/app/api/directory/corrections/route';
 import { POST as inquire } from '@/app/api/directory/inquiries/route';
 import { GET as health } from '@/app/api/health/route';
 import { isPublicIntakeOnly } from '@/lib/directory-mode';
+import { publicFormHeaders } from '@/lib/public-intake-notice';
 import { proxy } from '@/proxy';
 
 const mock = vi.hoisted(() => ({
@@ -44,7 +45,7 @@ const forms = [
 function request(path: string, method = 'GET', body?: unknown, headers: Record<string, string> = {}) {
   return new NextRequest(origin + path, {
     method, body: JSON.stringify(body),
-    headers: { host: 'chinesearizona.com', origin, 'content-type': 'application/json', ...headers },
+    headers: { host: 'chinesearizona.com', origin, ...publicFormHeaders('en', method === 'POST' && isPublicIntakeOnly()), ...headers },
   });
 }
 
@@ -136,7 +137,7 @@ describe('Arizona public intake before account migration', () => {
     expect(html).toContain(target ? '<h1>廣告服務暫停受理</h1>' : '<h1>Advertising is paused</h1>');
     expect(html).toContain(target ? '不保證回覆' : 'reply is not guaranteed');
     expect(html).toContain(target ? '你不會收到自動確認信' : 'You will not receive an automatic confirmation email');
-    expect(html).toContain(target ? '信中不含任何表單資料' : 'The reminder contains no form data');
+    expect(html).toContain(target ? '透過 Google 轉寄至本站負責人的私人 Gmail 信箱' : 'through Google to the directory owner’s private Gmail inbox');
     expect(html).not.toMatch(/private-token|boost|topic=|<form|mailto:|checkout/i);
     const head = await proxy(request(path, 'HEAD'));
     expect(head.status).toBe(503);
@@ -175,7 +176,33 @@ describe('Arizona public intake before account migration', () => {
     }
   );
 
+  it('versions only public intake form requests', () => {
+    expect(publicFormHeaders('zh', true)).toEqual({
+      'Content-Type': 'application/json', 'x-locale': 'zh', 'x-intake-notice': 'gmail-v1',
+    });
+    expect(publicFormHeaders('en', false)).toEqual({ 'Content-Type': 'application/json', 'x-locale': 'en' });
+  });
+
   for (const { path, send, body, store, status } of forms) {
+    it('rejects old forms before saving on ' + path, async () => {
+      for (const locale of ['en', 'zh']) {
+        const stale = request(path, 'POST', body, { 'x-locale': locale });
+        for (const version of [null, 'obsolete']) {
+          if (version) stale.headers.set('x-intake-notice', version);
+          else stale.headers.delete('x-intake-notice');
+          for (const check of [proxy, send]) {
+            const response = await check(stale);
+            expect(response.status).toBe(409);
+            const { message } = await response.json();
+            expect(message).toContain(locale === 'zh' ? '訊息未儲存。請先複製' : 'Message not saved. Copy your message');
+            expect(message).toContain(locale === 'zh' ? '重新載入頁面' : 'reload the page');
+          }
+        }
+      }
+      expect(mock.rate).not.toHaveBeenCalled();
+      expect(store).not.toHaveBeenCalled();
+    });
+
     it('stores a same-origin JSON submission for review on ' + path, async () => {
       expect((await proxy(request(path, 'POST', body))).status).toBe(200);
       for (const locale of ['en', 'zh']) {
@@ -185,8 +212,12 @@ describe('Arizona public intake before account migration', () => {
         const zh = locale === 'zh';
         expect(message).toContain(zh ? '已儲存' : 'Saved for review');
         expect(message).toContain(zh ? '你不會收到自動確認信' : 'You will not receive an automatic confirmation email');
-        expect(message).toContain(zh ? '可能寄信提醒工作人員' : 'Staff may receive an email reminder');
-        expect(message).toContain(zh ? '信中不含任何表單資料' : 'The reminder contains no form data');
+        expect(message).toContain(zh ? '透過 Google 轉寄至本站負責人的私人 Gmail 信箱' : 'through Google to the directory owner’s private Gmail inbox');
+        if (send === correct) {
+          expect(message).toContain(zh ? '完整說明及所附來源連結' : 'full note and any source link');
+        } else {
+          expect(message).toContain(zh ? '聯絡方式、完整留言' : 'contact details, full message');
+        }
         expect(message).toContain(zh ? '不保證回覆' : 'A reply is not guaranteed');
       }
       expect(store).toHaveBeenCalledTimes(2);

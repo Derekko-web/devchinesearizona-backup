@@ -1,6 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { BusinessCorrectionForm } from '@/components/forms/BusinessCorrectionForm';
+import { BusinessInquiryForm } from '@/components/forms/BusinessInquiryForm';
 import { getPublisherPageCopy, publisherPageSlugs } from '@/lib/publisher-pages';
 import { siteProfiles, type SiteProfile } from '@/lib/site-config';
 import { publisherPageMetadata } from '@/lib/page-metadata/home';
@@ -59,6 +61,7 @@ describe('read-only publisher pages', () => {
     const html = renderToStaticMarkup(await PublisherPageView({ slug: 'contact', locale: 'en' }));
     expect(html).toContain('id="contact-message-form"');
     expect(html).toContain('use the message form');
+    expect(html).not.toContain('Gmail');
     expect(html).not.toContain('Messages are paused');
   });
 });
@@ -80,9 +83,8 @@ describe('local public intake pages', () => {
     expect(html).toContain(zh ? '推薦商家' : 'Suggest a business');
     expect(html).toContain(zh ? '你的私人聯絡資料不會公開' : 'Your reply details stay private');
     for (const page of [initial, html]) {
-      expect(page).toContain(zh ? '你不會收到自動確認信' : 'You will not receive an automatic confirmation email');
-      expect(page).toContain(zh ? '可能寄信提醒工作人員' : 'Staff may receive an email reminder');
-      expect(page).toContain(zh ? '信中不含任何表單資料' : 'The reminder contains no form data');
+      expect(page).toContain(zh ? '也可以留下電話號碼' : 'or leave a phone number');
+      expect(page).toContain('aria-describedby="contact-reach-help"');
     }
     expect(html).toContain('href="' + prefix + '/contact"');
     expect(html).toContain('href="' + prefix + '/privacy"');
@@ -96,6 +98,43 @@ describe('local public intake pages', () => {
     expect(meta.alternates?.canonical).toBe('https://chinesearizona.com' + prefix + '/contact?topic=listing');
     expect(renderToStaticMarkup(await PublisherPageView({ ...props, topic: ['listing', 'listing'] }))).toBe(initial);
     expect(renderToStaticMarkup(await PublisherPageView({ ...props, topic: 'ignore-me' }))).toBe(initial);
+  });
+
+  it.each(['en', 'zh'] as const)('shows the private Gmail disclosure before each %s intake submit button', async (locale) => {
+    const zh = locale === 'zh';
+    const contact = renderToStaticMarkup(await PublisherPageView({ slug: 'contact', locale }));
+    const suggestion = renderToStaticMarkup(await PublisherPageView({ slug: 'contact', topic: 'listing', locale }));
+    const inquiry = renderToStaticMarkup(
+      <BusinessInquiryForm businessSlug="sample" businessName="Sample" locale={locale} privacyHref="/privacy" intakeOnly />
+    );
+    const correction = renderToStaticMarkup(<BusinessCorrectionForm slug="sample" locale={locale} intakeOnly />);
+    for (const page of [contact, suggestion, inquiry, correction]) {
+      const form = page.match(/<form\b[\s\S]*?<button\b[^>]*type="submit"/)?.[0] ?? '';
+      expect(form).toContain(zh ? '透過 Google 轉寄至本站負責人的私人 Gmail 信箱' : 'through Google to the directory owner’s private Gmail inbox');
+      expect(form).toContain(zh ? '你不會收到自動確認信' : 'You will not receive an automatic confirmation email');
+      expect(form).toContain(zh ? '本站不保證回覆' : 'A reply is not guaranteed');
+      if (page === correction) {
+        expect(form).toContain(zh ? '完整說明及所附來源連結' : 'full note and any source link');
+        expect(form).toContain(zh ? '請勿填寫私人聯絡資料' : 'Leave out personal contact details');
+      } else {
+        expect(form).toContain(zh ? '聯絡方式、完整留言' : 'contact details, full message');
+        expect(form).toContain(zh ? '直接回覆' : 'direct replies');
+      }
+    }
+    expect(inquiry).toContain(zh ? '該商家經核准的業主' : 'approved owner of this listing');
+  });
+
+  it.each(['austin', 'los-angeles', 'sf-bay'] as const)('keeps the Arizona inbox off %s contact pages', async (key) => {
+    const profile = siteProfiles[key];
+    site.mockReturnValue(profile);
+    for (const locale of ['en', 'zh'] as const) {
+      for (const topic of [undefined, 'listing']) {
+        const html = renderToStaticMarkup(await PublisherPageView({ slug: 'contact', locale, topic }));
+        expect(html).toContain(locale === 'zh' ? '目前暫停接收留言' : 'Messages are paused');
+        expect(html).toContain(intakeContactMetadata(locale, profile, topic).description);
+        expect(html).not.toMatch(/<form|Gmail|contact-reach-help|topic=listing/);
+      }
+    }
   });
 
   it('keeps the suggestion form out of snapshots, regular sites, unrelated pages and other cities', async () => {
@@ -118,9 +157,10 @@ describe('local public intake pages', () => {
     expect(privacy).toContain(publisherPageMetadata(locale, 'privacy', siteProfiles.arizona).description);
     expect(privacy).toContain(zh ? '供工作人員審核' : 'privately for staff review');
     expect(privacy).toContain(zh ? '你不會收到自動確認信' : 'We do not send you an automatic confirmation email');
-    expect(privacy).toContain(zh ? '另一套系統會檢查站內收件匣' : 'A separate service monitors the private inbox');
-    expect(privacy).toContain(zh ? '提醒信不含任何表單資料' : 'The alert contains no form data');
-    expect(privacy).toContain(zh ? '不會透過電子郵件傳送你的聯絡方式、留言' : 'do not send your contact details, message');
+    expect(privacy).toContain(zh ? '透過 Google 轉寄至本站負責人的私人 Gmail 信箱' : 'through Google to the directory owner’s private Gmail inbox');
+    expect(privacy).toContain(zh ? '廣告問題、商家推薦、商家詢問及資料異動回報' : 'advertising questions, business suggestions, listing inquiries and corrections');
+    expect(privacy).toContain(zh ? '完整留言或說明、商家資料及你提供的連結' : 'full message or note, listing details and any links you provide');
+    expect(privacy).not.toMatch(/contains no form data|不含任何表單資料/);
     expect(privacy).toContain(zh ? '經核准的業主可能會看到' : 'approved owner of that listing may see');
     expect(privacy).toContain(zh ? '暫停統計搜尋、點擊與留言次數' : 'search, tap and message counters');
     expect(privacy).toContain(zh ? '暫停訂閱電子報及使用取消訂閱連結' : 'unsubscribe links are paused');

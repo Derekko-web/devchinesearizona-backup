@@ -5,6 +5,7 @@ import { useState, type FormEvent } from 'react';
 
 import { INQUIRY_HONEYPOT_FIELD } from '@/lib/business-inquiry-fields';
 import { buildListingSuggestion, listingSuggestionLabels, listingSuggestionLimits } from '@/lib/listing-suggestion';
+import { intakeEmailNotice, publicFormHeaders } from '@/lib/public-intake-notice';
 import type { Locale } from '@/lib/types';
 
 import { useFormReady } from './useFormReady';
@@ -69,7 +70,7 @@ function ContactForm({ locale, intakeOnly, listing }: { locale: Locale; intakeOn
       const response = await fetch('/api/advertise/inquiries', {
         method: 'POST',
         referrerPolicy: intakeOnly ? 'origin' : undefined,
-        headers: { 'Content-Type': 'application/json', 'x-locale': locale },
+        headers: publicFormHeaders(locale, intakeOnly),
         body: JSON.stringify({
           kind: 'contact',
           name,
@@ -121,7 +122,14 @@ function ContactForm({ locale, intakeOnly, listing }: { locale: Locale; intakeOn
         <label htmlFor="contact-reach" className={labelClassName}>
           {zh ? 'Email 或電話' : 'Email or phone'}
         </label>
-        <input id="contact-reach" name="contact" required maxLength={200} readOnly={sendingSuggestion} className={fieldClassName} />
+        <input id="contact-reach" name="contact" required maxLength={200} readOnly={sendingSuggestion}
+          aria-describedby={intakeOnly ? 'contact-reach-help' : undefined} className={fieldClassName} />
+        {intakeOnly && (
+          <p id="contact-reach-help" className="mt-1 text-sm leading-5 text-[#624f42]">
+            {zh ? '希望透過電子郵件收到回覆，請填寫電子郵件地址，也可以留下電話號碼。'
+              : 'Enter your email for a reply by email, or leave a phone number.'}
+          </p>
+        )}
       </div>
     </div>
   );
@@ -190,6 +198,7 @@ function ContactForm({ locale, intakeOnly, listing }: { locale: Locale; intakeOn
         />
       </div>
 
+      {intakeOnly && <p className="text-sm leading-6 text-[#624f42]">{intakeEmailNotice[locale]}</p>}
       <div className="flex justify-end">
         <button
           type="submit"
