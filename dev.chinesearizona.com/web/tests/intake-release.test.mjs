@@ -46,6 +46,9 @@ export default function next() {
           res.setHeader('content-type', 'application/json');
           return res.end(JSON.stringify({ ok: false }));
         }
+        if (req.url === '/advertise' && process.env.FIXTURE !== 'stale-advertise') {
+          return res.end('<h1>Advertising is paused</h1><a href="/contact#contact-message">Ask a question</a>');
+        }
         return res.end('Accounts and listing changes are paused');
       };
     },
@@ -95,6 +98,7 @@ describe('private local release probe', () => {
 
   it.each([
     { FIXTURE: 'open', DIRECTORY_PUBLIC_INTAKE_ONLY: '1' },
+    { FIXTURE: 'stale-advertise', DIRECTORY_PUBLIC_INTAKE_ONLY: '1' },
     { FIXTURE: 'ordinary', DIRECTORY_PUBLIC_INTAKE_ONLY: '1' },
     { FIXTURE: 'intake', SMOKE_EXPECTED_PUBLIC_INTAKE_ONLY: '1' },
     { FIXTURE: 'intake', DIRECTORY_PUBLIC_INTAKE_ONLY: '1', DIRECTORY_SOURCE: 'snapshot' },

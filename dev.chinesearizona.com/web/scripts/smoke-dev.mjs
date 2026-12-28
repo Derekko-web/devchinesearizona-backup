@@ -125,7 +125,9 @@ function intakeChecks(origin) {
         followRedirects: false,
         expectPaused: true,
         expectedContentType: api ? 'application/json' : 'text/html',
-        requiredText: api ? [] : ['Accounts and listing changes are paused'],
+        requiredText: path === '/advertise'
+          ? ['Advertising is paused', 'href="/contact#contact-message"']
+          : api ? [] : ['Accounts and listing changes are paused'],
       });
     }),
   ];
