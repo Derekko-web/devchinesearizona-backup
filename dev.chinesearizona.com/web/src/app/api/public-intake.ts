@@ -4,6 +4,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 
 import { isPublicIntakeOnly } from '@/lib/directory-mode';
 import { pausedAdvertising } from '@/lib/paused-advertising';
+import { intakeEmailNotice } from '@/lib/public-intake-notice';
 import { resolveSiteProfileFromHost } from '@/lib/site-config';
 import type { Locale } from '@/lib/types';
 
@@ -60,8 +61,8 @@ export function unsavedIntakeMessage(locale: Locale) {
 
 export function savedForReview(locale: Locale) {
   return locale === 'zh'
-    ? '已儲存，待工作人員查閱。系統不會自動發信，也不保證回覆。'
-    : 'Saved for review. There is no automatic email or guaranteed reply.';
+    ? `已儲存，待工作人員查閱。${intakeEmailNotice.zh}本站不保證回覆。`
+    : `Saved for review. ${intakeEmailNotice.en} A reply is not guaranteed.`;
 }
 
 // Require the configured Arizona origin even behind a TLS-terminating proxy.

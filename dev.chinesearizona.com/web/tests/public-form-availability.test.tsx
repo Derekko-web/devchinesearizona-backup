@@ -79,6 +79,11 @@ describe('local public intake pages', () => {
     const html = renderToStaticMarkup(await PublisherPageView({ ...props, topic: 'listing' }));
     expect(html).toContain(zh ? '推薦商家' : 'Suggest a business');
     expect(html).toContain(zh ? '你的私人聯絡資料不會公開' : 'Your reply details stay private');
+    for (const page of [initial, html]) {
+      expect(page).toContain(zh ? '你不會收到自動確認信' : 'You will not receive an automatic confirmation email');
+      expect(page).toContain(zh ? '可能寄信提醒工作人員' : 'Staff may receive an email reminder');
+      expect(page).toContain(zh ? '信中不含任何表單資料' : 'The reminder contains no form data');
+    }
     expect(html).toContain('href="' + prefix + '/contact"');
     expect(html).toContain('href="' + prefix + '/privacy"');
     expect(html).not.toMatch(/href="[^"]*(add-business|advertise|claim|auth)|<main/);
@@ -112,6 +117,10 @@ describe('local public intake pages', () => {
     const privacy = renderToStaticMarkup(await PublisherPageView({ slug: 'privacy', locale }));
     expect(privacy).toContain(publisherPageMetadata(locale, 'privacy', siteProfiles.arizona).description);
     expect(privacy).toContain(zh ? '供工作人員審核' : 'privately for staff review');
+    expect(privacy).toContain(zh ? '你不會收到自動確認信' : 'We do not send you an automatic confirmation email');
+    expect(privacy).toContain(zh ? '另一套系統會檢查站內收件匣' : 'A separate service monitors the private inbox');
+    expect(privacy).toContain(zh ? '提醒信不含任何表單資料' : 'The alert contains no form data');
+    expect(privacy).toContain(zh ? '不會透過電子郵件傳送你的聯絡方式、留言' : 'do not send your contact details, message');
     expect(privacy).toContain(zh ? '經核准的業主可能會看到' : 'approved owner of that listing may see');
     expect(privacy).toContain(zh ? '暫停統計搜尋、點擊與留言次數' : 'search, tap and message counters');
     expect(privacy).toContain(zh ? '暫停訂閱電子報及使用取消訂閱連結' : 'unsubscribe links are paused');

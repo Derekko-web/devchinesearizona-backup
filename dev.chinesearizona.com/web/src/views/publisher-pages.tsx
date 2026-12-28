@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { ContactMessageForm } from '@/components/forms/ContactMessageForm';
 import { isPublicIntakeOnly, isReadOnlyDirectory } from '@/lib/directory-mode';
 import { publicContactEmail } from '@/lib/contact-email';
+import { intakeEmailNotice } from '@/lib/public-intake-notice';
 import { getPublisherPageCopy, type PublisherPageCopy, type PublisherPageSlug } from '@/lib/publisher-pages';
 import { withLocale } from '@/lib/routing';
 import { buildMetadata } from '@/lib/seo';
@@ -22,13 +23,13 @@ const suggestionCopy = {
     title: 'Suggest a business',
     description: 'Know an Arizona business missing from the directory? Send its public details to our editors for review.',
     note: 'Staff check each suggestion before publishing. Your reply details stay private. Sending this form does not create a listing or grant ownership.',
-    reminder: 'Leave out personal documents and payment details. We cannot guarantee publication or a reply.',
+    reminder: `Leave out personal documents and payment details. ${intakeEmailNotice.en} We cannot guarantee publication or a reply.`,
   },
   zh: {
     title: '推薦商家',
     description: '找不到你熟悉的亞利桑那州商家嗎？歡迎提供商家的公開資料，供編輯查核。',
     note: '編輯會先查核商家資料，再決定是否刊登。你的私人聯絡資料不會公開。送出表單不會自動刊登或認領商家。',
-    reminder: '請勿提供個人證件或付款資料。本站不保證刊登或回覆。',
+    reminder: `請勿提供個人證件或付款資料。${intakeEmailNotice.zh}本站不保證刊登或回覆。`,
   },
 };
 
@@ -196,8 +197,8 @@ export async function PublisherPageView({
               {intakeOnly && (
                 <p className="mb-3 text-sm leading-6 text-[#6b5a50]">
                   {locale === 'zh'
-                    ? '姓名、聯絡方式和訊息會私下儲存，供工作人員審核。本站不保證回覆。'
-                    : 'Your name, contact details and message are saved privately for staff review. A reply is not guaranteed.'}{' '}
+                    ? `姓名、聯絡方式和訊息會私下儲存，供工作人員審核。${intakeEmailNotice.zh}本站不保證回覆。`
+                    : `Your name, contact details and message are saved privately for staff review. ${intakeEmailNotice.en} A reply is not guaranteed.`}{' '}
                   <Link className="font-semibold text-brand-700 underline underline-offset-4" href={withLocale(locale, '/privacy')}>
                     {locale === 'zh' ? '隱私權政策' : 'Privacy policy'}
                   </Link>

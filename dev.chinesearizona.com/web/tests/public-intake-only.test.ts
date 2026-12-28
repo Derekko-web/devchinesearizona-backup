@@ -135,6 +135,8 @@ describe('Arizona public intake before account migration', () => {
     expect(html).toContain('href="' + target + '/business"');
     expect(html).toContain(target ? '<h1>廣告服務暫停受理</h1>' : '<h1>Advertising is paused</h1>');
     expect(html).toContain(target ? '不保證回覆' : 'reply is not guaranteed');
+    expect(html).toContain(target ? '你不會收到自動確認信' : 'You will not receive an automatic confirmation email');
+    expect(html).toContain(target ? '信中不含任何表單資料' : 'The reminder contains no form data');
     expect(html).not.toMatch(/private-token|boost|topic=|<form|mailto:|checkout/i);
     const head = await proxy(request(path, 'HEAD'));
     expect(head.status).toBe(503);
@@ -179,7 +181,13 @@ describe('Arizona public intake before account migration', () => {
       for (const locale of ['en', 'zh']) {
         const response = await send(request(path, 'POST', body, { 'x-locale': locale, 'sec-fetch-site': 'same-origin' }));
         expect(response.status).toBe(status);
-        expect((await response.json()).message).toContain(locale === 'zh' ? '已儲存' : 'Saved for review');
+        const { message } = await response.json();
+        const zh = locale === 'zh';
+        expect(message).toContain(zh ? '已儲存' : 'Saved for review');
+        expect(message).toContain(zh ? '你不會收到自動確認信' : 'You will not receive an automatic confirmation email');
+        expect(message).toContain(zh ? '可能寄信提醒工作人員' : 'Staff may receive an email reminder');
+        expect(message).toContain(zh ? '信中不含任何表單資料' : 'The reminder contains no form data');
+        expect(message).toContain(zh ? '不保證回覆' : 'A reply is not guaranteed');
       }
       expect(store).toHaveBeenCalledTimes(2);
       expect(mock.metrics).not.toHaveBeenCalled();

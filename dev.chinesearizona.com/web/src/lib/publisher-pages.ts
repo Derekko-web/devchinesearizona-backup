@@ -85,8 +85,8 @@ function publicIntakePrivacy(locale: Locale, brandName: string): PublisherPageCo
       {
         heading: copy(locale, 'What the forms save', '表單儲存的資料'),
         body: [copy(locale,
-          'The directory saves submissions privately for staff review. Sending a form does not publish your message, send an automatic email or guarantee a reply.',
-          '本站會將表單內容私下儲存，供工作人員審核。送出表單不會公開留言或自動寄發電子郵件，也不保證收到回覆。'
+          'The directory saves submissions privately for staff review. Submitting a form does not publish your message or guarantee a reply. We do not send you an automatic confirmation email.',
+          '本站會將表單內容私下儲存，供工作人員審核。送出表單不會公開留言，本站也不保證回覆。你不會收到自動確認信。'
         )],
         bullets: [
           copy(locale,
@@ -106,6 +106,10 @@ function publicIntakePrivacy(locale: Locale, brandName: string): PublisherPageCo
       {
         heading: copy(locale, 'How we use this information', '資料用途'),
         body: [
+          copy(locale,
+            'A separate service monitors the private inbox and may email staff when a submission is waiting. The alert contains no form data. We do not send your contact details, message or other form entries by email.',
+            '另一套系統會檢查站內收件匣，有新留言或回報時，可能寄信提醒工作人員。提醒信不含任何表單資料。本站不會透過電子郵件傳送你的聯絡方式、留言或其他表單內容。'
+          ),
           copy(locale,
             'Staff can use your submission to check listing details or review your request. Contact messages and business questions also record the form page and language. We use network addresses to limit repeated submissions.',
             '工作人員可依據你提供的內容核對商家資料或審查請求。聯絡留言與商家詢問也會記錄表單所在頁面和語言。本站會根據網路位址限制重複送出表單。'

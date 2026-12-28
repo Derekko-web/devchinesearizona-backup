@@ -77,6 +77,8 @@ describe('advertise plans', () => {
       expect(html).toContain('href="' + target + '/contact#contact-message"');
       expect(html).toContain('href="' + target + '/business"');
       expect(html).toContain(target ? '不保證回覆' : 'reply is not guaranteed');
+      expect(html).toContain(target ? '你不會收到自動確認信' : 'You will not receive an automatic confirmation email');
+      expect(html).toContain(target ? '信中不含任何表單資料' : 'The reminder contains no form data');
       expect(html).not.toMatch(/<form|mailto:|boost|checkout|topic=/i);
       const other = renderToStaticMarkup(<AdvertisePageView locale={locale} site={siteProfiles.austin} />);
       expect(other).not.toContain('contact#contact-message');
