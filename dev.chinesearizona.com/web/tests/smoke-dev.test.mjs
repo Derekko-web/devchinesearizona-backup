@@ -327,7 +327,10 @@ describe('Arizona release mode checks', () => {
       }
       const headers = { 'retry-after': '120' };
       if (path.startsWith('/api/')) return Response.json({ ok: false }, { status: 503, headers });
-      return textResponse('Accounts and listing changes are paused', {
+      const body = path === '/advertise'
+        ? '<h1>Advertising is paused</h1><a href="/contact#contact-message">Ask a question</a>'
+        : 'Accounts and listing changes are paused';
+      return textResponse(body, {
         status: 503, headers: { ...headers, 'content-type': 'text/html' },
       });
     };
@@ -352,6 +355,13 @@ describe('Arizona release mode checks', () => {
       expect((await run('business-directory', textResponse(html))).errors).toContain(
         'Found a link to a paused account, owner, advertising or newsletter page'
       );
+    }
+    for (const body of [
+      'Accounts and listing changes are paused<a href="/contact#contact-message">Ask a question</a>',
+      '<h1>Advertising is paused</h1><a href="/contact">Ask a question</a>',
+    ]) {
+      const response = textResponse(body, { status: 503, headers: { 'retry-after': '120', 'content-type': 'text/html' } });
+      expect((await run('intake-paused-advertise', response)).ok).toBe(false);
     }
     for (const response of [Response.json({ ok: false }), Response.json({ ok: false }, { status: 503 }),
       Response.json({ ok: true }, { status: 503, headers: { 'retry-after': '60' } })]) {
